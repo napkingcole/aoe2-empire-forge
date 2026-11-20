@@ -589,11 +589,13 @@ def norm_tech_edits(raw) -> dict:
 # ── Added lines (the tree page's "+ Add Unit") ──────────────────────────────
 #
 # added_lines — [{id, building, base, role, appearance, description, tiers: [{age, name,
-#   edits, upgrade}]}].  A line is 1-4 tiers, each a copy of the same base unit,
+#   edits, upgrade, base?}]}].  A line is 1-4 tiers, each a copy of a unit — the
+#   line's base, or a tier's own `base` (which the tiers after it continue) —
 #   each in a later age than the one before; tier 1 is made available at its age,
 #   every later tier has its own upgrade tech (cost/time in `upgrade`).  `edits`
-#   is one unit_edits entry, and a tier's edit carries to the later tiers unless
-#   they set that field themselves (stats never fall back with an upgrade).
+#   is one unit_edits entry, and a tier's edit carries to the later tiers of the
+#   same unit unless they set that field themselves (stats never fall back with
+#   an upgrade); a tier that switches unit starts from that unit's own stats.
 #   `role` is the AI's unit line it joins (a unitlines.json LineID, None = the
 #   one holding the base unit).  Built by added_lines.apply_added_lines.
 
@@ -636,6 +638,11 @@ def norm_added_lines(raw) -> list:
                     or (len(tiers) >= 2 and tiers[-2]["age"] == age):
                 continue
             tier: dict = {"age": age, "name": norm_unit_name(t.get("name"))}
+            # This tier's own unit (Berserk -> Elite Berserk after a Norse
+            # Warrior); without one it continues the unit of the tier before.
+            # Tier 1's unit is the line's base.
+            if tiers and t.get("base") is not None and (own := _id_key(t["base"])) is not None:
+                tier["base"] = int(own)
             if t.get("appearance") is not None and (wear := _id_key(t["appearance"])) is not None:
                 tier["appearance"] = int(wear)           # this tier's own look (else the line's)
             edits = norm_unit_edits({"0": dict(t.get("edits") or {}, name=None, age=None, skin=None)}).get("0")

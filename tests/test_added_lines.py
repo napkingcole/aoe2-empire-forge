@@ -422,6 +422,11 @@ check("the game's own upgrade into a unit few civs have, at its price (Houfnice)
       == {{0: "food", 1: "wood", 2: "stone", 3: "gold"}[c.type]: c.amount for c in t787.resource_costs if c.amount > 0}, houf)
 check("an upgrade the tree has a node for is left to the node (Paladin), others offered (Savar)",
       "Paladin" not in sug(CAVALIER) and "Savar" in sug(CAVALIER), list(sug(CAVALIER)))
+tier_sug = {s["name"]: s for s in added_lines.suggested_upgrades(dat2, CAVALIER, rows, tier=True)}
+check("...but a tier of an added line has no node: it is offered the Paladin, at its price",
+      (tier_sug.get("Paladin") or {}).get("base") == PALADIN and (tier_sug.get("Paladin") or {}).get("upgrade"), list(tier_sug))
+check("the Berserk's tier picker offers the game's Elite Berserk",
+      ({s["name"]: s for s in added_lines.suggested_upgrades(dat2, 692, rows, tier=True)}.get("Elite Berserk") or {}).get("base") == 694)
 
 print("\n=== a tier after the Winged Hussar (#127) ===")
 # The Winged Hussar ships on Stable button 0, which is no button: the Poles'
@@ -465,6 +470,51 @@ tier = ((rg.get("added_lines") or [{}])[0].get("units") or [None])[0]
 hits = [round(c.d, 3) for e in dat_g.effects for c in e.effect_commands
         if c.type == 5 and int(c.a) == tier and int(c.c) == 100]
 check("the Elite Hand Cannoneer costs -20% too", hits == [0.8], (tier, hits))
+
+print("\n=== each tier its own unit (Norse Warrior -> Berserk -> Elite Berserk) ===")
+# A player asked for a line whose later tiers are the game's own Berserk and
+# Elite Berserk (2026-11-20); every tier was a copy of tier 1's unit, so the
+# "Elite Berserk" was a renamed Norse Warrior.
+NORSE, BERSERK, EBERSERK = 361, 692, 694
+nb = norm_added_lines([{"id": 1, "building": 12, "base": NORSE,
+                        "tiers": [{"age": 2, "base": BERSERK}, {"age": 3, "base": BERSERK}, {"age": 4, "base": "694"}, {"age": 4}]}])
+check("a tier keeps its own unit; tier 1's is the line's base",
+      [t.get("base") for t in nb[0]["tiers"]] == [None, BERSERK, EBERSERK, None], nb)
+check("tiers without one continue the tier before's",
+      added_lines.tier_bases(nb[0]) == [NORSE, BERSERK, EBERSERK, EBERSERK])
+check("a tier of another unit starts from its stats; the same unit carries edits on",
+      added_lines._flowed_edits([{"edits": {"attack": 20}}, {}, {"edits": {"hp": 5}}, {}],
+                                [NORSE, BERSERK, BERSERK, EBERSERK]) == [{"attack": 20}, {}, {"hp": 5}, {}])
+
+bz = {**wh, "custom_bonuses": [{"targets": [{"type": "unit", "id": BERSERK, "name": "Berserk", "kind": "unit"}],
+                                "effects": [{"attr": "hp", "op": "add", "value": 11}]}],
+      "added_lines": [{"id": 1, "building": 12, "base": NORSE,
+                       "tiers": [{"age": 2, "edits": {"attack": 20}},
+                                 {"age": 3, "base": BERSERK},
+                                 {"age": 4, "base": EBERSERK, "upgrade": {"cost": {"food": 1075, "gold": 475}, "time": 45}}]}]}
+dat_b = load_dat(str(dat_path))
+want = {u: (dat_b.civs[SLOT].units[u].hit_points, dat_b.civs[SLOT].units[u].type_50.displayed_attack)
+        for u in (BERSERK, EBERSERK)}
+with contextlib.redirect_stdout(io.StringIO()):
+    rb, _ = apply_civ_with_overrides(dat_b, _draft_to_civ_def(bz), SLOT, bz)
+lb = (rb.get("added_lines") or [{}])[0]
+ub = lb.get("units") or []
+check("built, three tiers", len(ub) == 3, rb["warnings"])
+if len(ub) == 3:
+    cu = dat_b.civs[SLOT].units
+    check("named for their units", lb["names"] == ["Norse Warrior", "Berserk", "Elite Berserk"], lb["names"])
+    check("the Berserk tier is the game's Berserk, not the Norse Warrior's +20 attack",
+          cu[ub[1]].type_50.displayed_attack == want[BERSERK][1], (cu[ub[1]].type_50.displayed_attack, want[BERSERK]))
+    check("the Elite Berserk tier has the game's Elite Berserk attack",
+          cu[ub[2]].type_50.displayed_attack == want[EBERSERK][1], (cu[ub[2]].type_50.displayed_attack, want[EBERSERK]))
+    check("...and its look", cu[ub[2]].icon_id == cu[EBERSERK].icon_id and cu[ub[1]].icon_id == cu[BERSERK].icon_id)
+    plus = {u: [c.d for e in dat_b.effects for c in e.effect_commands
+                if c.type == 4 and int(c.a) == u and int(c.c) == 0 and c.d == 11] for u in ub}
+    check("a card on the Berserk reaches the Berserk and Elite Berserk tiers, not the Norse Warrior",
+          plus[ub[0]] == [] and plus[ub[1]] == [11] and plus[ub[2]] == [11], plus)
+    up = dat_b.techs[lb["techs"][-1]]
+    check("the Elite Berserk upgrade costs what the game's does",
+          sorted((rc.type, rc.amount) for rc in up.resource_costs if rc.type >= 0) == [(0, 1075), (3, 475)])
 
 print()
 print("FAIL" if failures else "PASS", f"({failures} failure(s))")

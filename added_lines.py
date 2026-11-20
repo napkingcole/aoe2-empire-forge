@@ -211,13 +211,15 @@ def unit_catalog(dat, dat_path, name_of) -> list[dict]:
     return out
 
 
-def suggested_upgrades(dat, frm: int, catalog: list[dict]) -> list[dict]:
+def suggested_upgrades(dat, frm: int, catalog: list[dict], tier: bool = False) -> list[dict]:
     """What the "+" under a vanilla unit offers first: the bonus cards' units
     past it (Royal Battle Elephant after the Elite Battle Elephant), with their
     stats, upgrade price and look, then the game's own upgrades out of it that
     only a few civs get (Houfnice, Imperial Camel Rider, Imperial Skirmisher),
     at their own price.  An upgrade the tree has a node for (Paladin) is left
-    to that node.  [{base, name, edits?, appearance?, upgrade: {cost, time}, source}]"""
+    to that node — except for a `tier` of an added line, which has no node to
+    leave it to (a copied Man-at-Arms is offered the Long Swordsman).
+    [{base, name, edits?, appearance?, upgrade: {cost, time}, source}]"""
     from civ_appender import CARD_UPGRADE_UNITS, _display_name, _editor_nodes
     nodes = set(_editor_nodes()["units"])
     out = [{"base": frm, "name": c["name"], "edits": dict(c["edits"]),
@@ -241,7 +243,7 @@ def suggested_upgrades(dat, frm: int, catalog: list[dict]) -> list[dict]:
                 out.append(dict(rep))       # the game's own unit in the line's place
                 continue
             row = rows.get(to)
-            if row is None or to in nodes:
+            if row is None or (to in nodes and not tier):
                 continue
             seen.add(to)
             out.append({"base": to, "name": row["name"], "source": "game",
@@ -568,12 +570,37 @@ def _hotkey(grid: tuple, building: int, button: int, fallback: int) -> int:
     return by_bldg.get((building, pos), by_pos.get(pos, fallback))
 
 
-def _flowed_edits(tiers: list[dict]) -> list[dict]:
-    """Each tier's edits with every earlier tier's carried forward."""
+def tier_bases(line: dict) -> list[int]:
+    """The unit each tier copies: its own `base`, else the tier before's (the
+    line's base for tier 1).  Norse Warrior, Berserk, Elite Berserk."""
+    out, cur = [], line["base"]
+    for t in line["tiers"]:
+        cur = t.get("base", cur)
+        out.append(cur)
+    return out
+
+
+def _flowed_edits(tiers: list[dict], bases: list[int] | None = None) -> list[dict]:
+    """Each tier's edits with every earlier tier's carried forward — within one
+    unit: a tier that switches unit starts from that unit's own stats, so a
+    Norse Warrior's +2 attack doesn't shape the Berserk after it."""
     out, carried = [], {}
-    for t in tiers:
+    for i, t in enumerate(tiers):
+        if bases and i and bases[i] != bases[i - 1]:
+            carried = {}
         carried = {**carried, **(t.get("edits") or {})}
         out.append(dict(carried))
+    return out
+
+
+def _segments(bases: list[int]) -> list[tuple[int, int]]:
+    """(start, length) of each run of tiers copying one unit."""
+    out: list[tuple[int, int]] = []
+    for i, b in enumerate(bases):
+        if i and b == bases[i - 1]:
+            out[-1] = (out[-1][0], out[-1][1] + 1)
+        else:
+            out.append((i, 1))
     return out
 
 
@@ -672,9 +699,11 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
         if have and building != 109 and building not in have:
             print(f"       Added line {line['id']}: {unit_label(dat, 0, building)} isn't in the tree — skipped")
             continue
-        src = target[base] if 0 <= base < len(target) else None
-        if src is None or src.creatable is None:
-            msg = f"Added line {line['id']}: unit {base} can't be trained, so it can't be copied — skipped"
+        bases = tier_bases(line)
+        bad = next((b for b in dict.fromkeys(bases) if not (0 <= b < len(target)) or target[b] is None
+                    or target[b].creatable is None), None)
+        if bad is not None:
+            msg = f"Added line {line['id']}: unit {bad} can't be trained, so it can't be copied — skipped"
             print(f"       WARNING: {msg}")
             warnings.append(msg)
             continue
@@ -772,39 +801,46 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
             continue
         used |= {train_btn} | ({up_btn} if up_btn else set())
 
-        # One copy of the base per tier, in every civ (ids must line up).
+        # One copy per tier of the tier's unit, in every civ (ids must line up).
         first = len(template)
         ids = [first + i for i in range(len(tiers))]
         for civ in _every_civ(dat):
-            own = civ.units[base] if base < len(civ.units) else None
-            for uid in ids:
-                u = deepcopy(own if own is not None else src)
+            for uid, b in zip(ids, bases):
+                own = civ.units[b] if b < len(civ.units) else None
+                u = deepcopy(own if own is not None else target[b])
                 u.id, u.base_id, u.copy_id, u.enabled = uid, uid, uid, 0
                 civ.units.append(u)
-        if base < len(dat.unit_headers):
-            for _ in ids:
-                dat.unit_headers.append(deepcopy(dat.unit_headers[base]))
+        for b in bases:
+            if b < len(dat.unit_headers):
+                dat.unit_headers.append(deepcopy(dat.unit_headers[b]))
         added_units.update(ids)
         if not hasattr(dat, "_ef_added_lines"):
             dat._ef_added_lines = {}
         dat._ef_added_lines[(civ_index, line["id"])] = list(ids)   # custom cards' "line" target
 
-        # Unnamed tiers follow tier 1's name: "Guard" -> "Elite Guard".
+        # Unnamed tiers follow tier 1's name: "Guard" -> "Elite Guard".  A tier
+        # that switches unit starts its own run, named for that unit (Elite
+        # Berserk after a Norse Warrior is the game's own name).
         from civ_appender import _string_table
-        sid = src.language_dll_name
-        stem = (tiers[0]["name"] or _string_table().get(sid) or chronicles_strings().get(sid)
-                or _display_name(sid, src.name) or unit_label(dat, 0, base))
+
+        def game_name(uid: int) -> str:
+            s = target[uid].language_dll_name
+            return (_string_table().get(s) or chronicles_strings().get(s)
+                    or _display_name(s, target[uid].name) or unit_label(dat, 0, uid))
+        segs = _segments(bases)
+        k0 = segs[0][1]                                   # tiers copying the line's own base
+        stem = tiers[0]["name"] or game_name(base)
         if frm is not None:
-            fsid = target[frm].language_dll_name
-            fname = (_string_table().get(fsid) or chronicles_strings().get(fsid)
-                     or _display_name(fsid, target[frm].name))
+            fname = game_name(frm)
             # Tier 1 is named for its unit when that isn't the one extended
             # (Bombard Cannon -> Houfnice, not "Elite Bombard Cannon").
             first = tiers[0]["name"] or (stem if base != frm else None)
-            defaults = ([first] + extension_names(first, len(tiers) - 1) if first   # "Sergeant" -> "Elite Sergeant"
-                        else extension_names(fname, len(tiers)))
+            defaults = ([first] + extension_names(first, k0 - 1) if first   # "Sergeant" -> "Elite Sergeant"
+                        else extension_names(fname, k0))
         else:
-            defaults = default_names(stem, len(tiers))
+            defaults = default_names(stem, k0)
+        for start, length in segs[1:]:
+            defaults += default_names(tiers[start]["name"] or game_name(bases[start]), length)
         names = [t["name"] or d for t, d in zip(tiers, defaults)]
         look = line.get("appearance")
         look_last = look_elite(dat, look) if look is not None else None
@@ -812,9 +848,10 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
         if hk_train is None:
             hk_train = _hotkey(grid, building, train_btn, -1)
         unit_strings, sids = [], []
-        for n, (uid, tier, edits) in enumerate(zip(ids, tiers, _flowed_edits(tiers))):
+        for n, (uid, tier, edits) in enumerate(zip(ids, tiers, _flowed_edits(tiers, bases))):
             u = target[uid]
-            tl0 = src.creatable.train_locations[0] if src.creatable.train_locations else None
+            tsrc = target[bases[n]]
+            tl0 = tsrc.creatable.train_locations[0] if tsrc.creatable.train_locations else None
             u.creatable.train_locations = [TrainLocation(
                 train_time=tl0.train_time if tl0 else 30, unit_id=building,
                 button_id=train_btn, hot_key_id=hk_train)]
@@ -826,8 +863,8 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
             u.creatable.hero_mode = 0
             _write_edits(u, edits)
             wear = tier.get("appearance")                 # this tier's own look, else the line's
-            if wear is None:
-                wear = look_last if (n == len(ids) - 1 and look_last is not None) else look
+            if wear is None and n < k0:                   # a tier of another unit wears its own
+                wear = look_last if (n == k0 - 1 and look_last is not None) else look
             if wear is not None:
                 if appearance_ok(template[wear], u):
                     copy_unit_look(template[wear], u)
@@ -841,7 +878,7 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
                 unit.language_dll_name, unit.language_dll_creation = sid, sid + 1000
                 unit.language_dll_help = sid + 100000
             kv = names[n].replace('"', '\\"')
-            hover = _tooltip(dat, base, kv, desc) or _plain_tooltip(kv, desc)
+            hover = _tooltip(dat, bases[n], kv, desc) or _plain_tooltip(kv, desc)
             unit_strings.append({"sid": sid, "name": kv, "desc_sid": sid + 100000,
                                  "help_text": hover, "ext_sid": sid + 21000, "ext_text": hover})
 
@@ -941,7 +978,7 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
         print(f"       Added line: {' -> '.join(names)} at {unit_label(dat, 0, building)} "
               f"button {train_btn} (units {ids}"
               + (f", AI line {role}" if role else "") + ")")
-        built.append({"id": line["id"], "building": building, "base": base, "role": role,
+        built.append({"id": line["id"], "building": building, "base": base, "bases": bases, "role": role,
                       "from": frm, "from_is_upgrade": producer is not None, "replaces": rep,
                       "units": ids, "techs": techs, "names": names, "sids": sids,
                       "tech_sids": tech_sids, "ages": [t["age"] for t in tiers],
@@ -1021,16 +1058,7 @@ def extend_line_membership(dat, civ_index: int, lines: list[dict], unit_lines: l
     effects |= {t.effect_id for tid, t in enumerate(dat.techs)
                 if t.civ in (-1, civ_index) and tid not in ours}
     added = 0
-    for line in lines:
-        members = set(role_chain(unit_lines, line.get("role")))
-        # An extension continues its unit's line, and a replacement takes its
-        # unit's place: either way what names that unit, or the ones before
-        # it, names ours too — with or without an AI line (the Hand Cannoneer
-        # has none, so "Gunpowder units cost -20%" skipped its Elite, #130).
-        for own in (line.get("from"), line.get("replaces")):
-            if own is not None:
-                members |= {own, *_earlier(dat, own)}
-        members -= set(line["units"])
+    for group, members in _member_groups(dat, unit_lines, lines):
         if not members:
             continue
         for eid in sorted(e for e in effects if 0 <= e < len(dat.effects)):
@@ -1039,7 +1067,7 @@ def extend_line_membership(dat, civ_index: int, lines: list[dict], unit_lines: l
             wanted = {(c.type, c.b, c.c, c.d) for c in cmds
                       if c.type in (0, 4, 5) and int(c.a) in members and c.c in MEMBER_ATTRIBUTES}
             for typ, b, attr, d in sorted(wanted):
-                for uid in line["units"]:
+                for uid in group:
                     if (typ, uid, b, attr, d) not in have:
                         cmds.append(EffectCommand(type=typ, a=uid, b=b, c=attr, d=d))
                         added += 1
@@ -1053,12 +1081,39 @@ def extend_line_membership(dat, civ_index: int, lines: list[dict], unit_lines: l
             for u, bldg, block in blocks:
                 if u not in members:
                     continue
-                for uid in line["units"]:
+                for uid in group:
                     if (uid, bldg) not in held:
                         held.add((uid, bldg))
                         cmds.extend(EffectCommand(type=c.type, a=uid, b=c.b, c=c.c, d=c.d) for c in block)
                         added += len(block)
     return added
+
+
+def _member_groups(dat, unit_lines: list[dict], lines: list[dict]) -> list[tuple[list[int], set[int]]]:
+    """(our units, the game units whose effects they take) per run of tiers
+    copying one unit.  The line's own run joins its AI role's line; an
+    extension continues its unit's line, and a replacement takes its unit's
+    place: either way what names that unit, or the ones before it, names ours
+    too — with or without an AI line (the Hand Cannoneer has none, so
+    "Gunpowder units cost -20%" skipped its Elite, #130).  A run of another
+    unit (the Berserk after a Norse Warrior) joins that unit's own line, and
+    takes what names it and the units before it (Elite Berserk: the Berserk's)."""
+    out = []
+    for line in lines:
+        units = line["units"]
+        bases = line.get("bases") or [line["base"]] * len(units)
+        for start, length in _segments(bases):
+            run = units[start:start + length]
+            if start == 0:
+                members = set(role_chain(unit_lines, line.get("role")))
+                for own in (line.get("from"), line.get("replaces")):
+                    if own is not None:
+                        members |= {own, *_earlier(dat, own)}
+            else:
+                b = bases[start]
+                members = set(role_chain(unit_lines, default_role(unit_lines, b))) | {b, *_earlier(dat, b)}
+            out.append((run, members - set(units)))
+    return out
 
 
 def _slot_blocks(cmds) -> list[tuple[int, int, list]]:

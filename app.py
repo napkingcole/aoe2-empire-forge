@@ -3533,7 +3533,10 @@ def api_builder_unit_catalog():
             frm = int(suggest_for)
         except ValueError:
             return jsonify({"status": "error", "units": []}), 400
-        return jsonify({"status": "ok", "suggested": added_lines.suggested_upgrades(dat, frm, rows)})
+        # &tier=1: for a tier of an added line, which has no tree node to leave
+        # the game's own upgrades (Long Swordsman) to.
+        return jsonify({"status": "ok", "suggested": added_lines.suggested_upgrades(
+            dat, frm, rows, tier=request.args.get("tier") == "1")})
     real_for = request.args.get("real_for")
     if real_for not in (None, ""):
         # The "+" at a building: the game's own units it can add as themselves.
