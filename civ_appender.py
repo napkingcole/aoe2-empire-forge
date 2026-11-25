@@ -6130,6 +6130,13 @@ def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
                 dst_rc.type   = src_rc.type
                 dst_rc.amount = src_rc.amount
                 dst_rc.flag   = src_rc.flag
+        # A wall takes its piece for each direction from its graphics' angles,
+        # and vanilla City Wall is placed and built on the palisade foundation
+        # (graphic 214), which has ONE: walls went up facing one way only
+        # (#152).  Fortified Wall's construction graphic has five, as both
+        # walls' standing graphics do; this civ's copy carries its architecture.
+        if city_wall.building and fort_wall.building:
+            city_wall.building.construction_graphic_id = fort_wall.building.construction_graphic_id
         city_wall.hit_points          = 4800   # vs Fortified Wall 3000
         city_wall.blast_defense_level = 2
         if city_wall.type_50 and fort_wall.type_50:

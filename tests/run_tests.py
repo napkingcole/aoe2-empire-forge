@@ -104,6 +104,7 @@ TESTS: list[tuple[str, str, str]] = [
     ("custom bonus: auras",                "test_aura_bonus.py",        "build"),
     ("custom bonus: on-hit effects",       "test_on_hit.py",            "build"),
     ("minimum range and damage reflection", "test_min_range_reflect.py", "build"),
+    ("City Walls build in every direction", "test_city_walls.py",    "build"),
     ("Monks heal from range",              "test_monk_heal_range.py",   "build"),
     ("Headhunter kidnaps villagers",       "test_headhunter_kidnap.py", "build"),
     ("loading-screen civ tips",            "test_civ_tips.py",          "data"),
