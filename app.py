@@ -2912,6 +2912,7 @@ _HERO_CATALOG_CACHE: dict[str, list] = {}
 def api_builder_heroes():
     """The Heroes tab's catalog, from the player's DAT (heroes.hero_catalog).
     Empty when no game is found: the tab then says so instead of guessing."""
+    import added_lines
     import heroes
     from civ_appender import _string_table
     dat_path = _resolve_dat_path(request.args.get("dat_path"))
@@ -2919,9 +2920,11 @@ def api_builder_heroes():
         return jsonify({"heroes": [], "from_game": False})
     if dat_path not in _HERO_CATALOG_CACHE:
         dat = _get_dat(dat_path)
-        names = _string_table()
+        # Chronicles heroes (Alexander, Leonidas) are named in their own
+        # strings file; the build writes the hero's name as our own string.
+        names, chron = _string_table(), added_lines.chronicles_strings()
         _HERO_CATALOG_CACHE[dat_path] = heroes.hero_catalog(
-            dat, _unit_stats_block, lambda u: names.get(u.language_dll_name))
+            dat, _unit_stats_block, lambda u: names.get(u.language_dll_name) or chron.get(u.language_dll_name))
     return jsonify({"heroes": _HERO_CATALOG_CACHE[dat_path], "from_game": True})
 
 
@@ -3100,6 +3103,7 @@ def api_builder_appearances():
     """Looks a unique unit may wear (civ_appender.appearance_ok): every hero and
     every unit in the UU picker of the same kind and size.  ?unit=<game unit id>
     is the UU itself (its catalog entry's preview_unit)."""
+    import added_lines
     import heroes
     from civ_appender import appearance_ok, _string_table
     dat_path = _resolve_dat_path(request.args.get("dat_path"))
@@ -3113,14 +3117,16 @@ def api_builder_appearances():
     units = dat.civs[0].units
     if not 0 <= target < len(units) or units[target] is None:
         return jsonify({"looks": []})
-    names = _string_table()
-    hero_ids = {h["id"] for h in heroes.hero_catalog(
-        dat, _unit_stats_block, lambda u: names.get(u.language_dll_name))}
+    # The Chronicles units' names live in their own strings file: read from
+    # the main one only, the Hippeus had no name and was left out (#151).
+    names, chron = _string_table(), added_lines.chronicles_strings()
+    shown = lambda u: names.get(u.language_dll_name) or chron.get(u.language_dll_name)   # noqa: E731
+    hero_ids = {h["id"] for h in heroes.hero_catalog(dat, _unit_stats_block, shown)}
     pool = hero_ids | set(_uu_preview_units(dat).values())
     looks, seen = [], set()
     for uid in sorted(pool):
         u = units[uid] if 0 <= uid < len(units) else None
-        name = names.get(u.language_dll_name) if u is not None else None
+        name = shown(u) if u is not None else None
         if not name or name in seen or not appearance_ok(u, units[target]):
             continue
         seen.add(name)
@@ -3224,14 +3230,15 @@ def api_unit_preview(unit_id: int, kind: str):
 def _warm_previews(dat_path: str) -> None:
     """Render every hero's and unique unit's still in the background, so the
     pickers show them at once (the user's idea, 2026-10-22).  ~6 s for all."""
+    import added_lines
     import game_sprites
     import heroes
     from civ_appender import _string_table
     try:
         dat = _get_dat(dat_path)
-        names = _string_table()
+        names, chron = _string_table(), added_lines.chronicles_strings()
         ids = {h["id"] for h in heroes.hero_catalog(
-            dat, _unit_stats_block, lambda u: names.get(u.language_dll_name))}
+            dat, _unit_stats_block, lambda u: names.get(u.language_dll_name) or chron.get(u.language_dll_name))}
         ids |= set(_uu_preview_units(dat).values())
         for uid in sorted(ids):
             _render_preview(dat_path, uid, "still")

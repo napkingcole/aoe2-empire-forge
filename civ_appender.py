@@ -922,8 +922,9 @@ MAX_TOTAL_CIVS = 63
 # Three independent consumers, each given a non-overlapping block. Each unit
 # or tech now needs only ONE pool slot (the "name" id) — creation/help/
 # tech-tree are all derived from it via _creation_sid/_help_sid/_tech_tree_sid.
-#   1. KM-custom UU strings (km_custom_uu.py): 2 slots/civ — indices
-#      [civ_index*2, civ_index*2+1] (UU name, Elite name).
+#   1. KM-custom UU strings (km_custom_uu.py): 2 slots/civ (UU name, Elite
+#      name) from KM_UU_STRING_POOL, picked clear of the lobby (#147) — see
+#      there.  No longer pool indices 0-125.
 #   2. Castle/Imperial UT button names (_append_unique_tech_stubs): 2 more
 #      slots/civ, offset to start right after block 1's full reservation.
 #   3. Bonus 308/309/310 unit strings (Imperial Scorpion/Royal Battle
@@ -3466,23 +3467,30 @@ CHRONICLES_SIDS: dict = {k: _campaign_sid(CHRONICLES_UNIT_POOL_OFFSET + i)
 EXTERNAL_MOD_POOL_START = 1700
 _SID_OFFSETS = (0, DLL_CREATION_OFFSET, DLL_CREATION_OFFSET + 20000, DLL_HELP_OFFSET,
                 DLL_TECH_TREE_OFFSET)
-_UNOVERRIDABLE_SIDS = ((91000, 91734), (170000, 170999))
+# 90000-90999 is the lobby's own text too: 69800-69928's +21000 lands on
+# "Select a region filter..." (90800s).
+_UNOVERRIDABLE_SIDS = ((90000, 90999), (91000, 91734), (170000, 170999))
 
 
-def _claimed_pool_indices() -> set[int]:
+def _block_pool_indices() -> set[int]:
+    """The fixed per-civ blocks: UTs, bonus units, heroes, Chronicles, UT help,
+    and Unhinged Empires' tail."""
     per_civ = MAX_TOTAL_CIVS
-    return (set(range(0, per_civ * KM_UU_POOL_SLOTS_PER_CIV))
-            | set(range(UT_POOL_OFFSET, CHRONICLES_UNIT_POOL_OFFSET + len(CHRONICLES_SIDS)))
+    return (set(range(UT_POOL_OFFSET, CHRONICLES_UNIT_POOL_OFFSET + len(CHRONICLES_SIDS)))
             | set(range(UT_POOL_OFFSET + 0, UT_POOL_OFFSET + per_civ * UT_POOL_SLOTS_PER_CIV))
             | set(range(UT_HELP_POOL_OFFSET, UT_HELP_POOL_OFFSET + per_civ * UT_HELP_SLOTS_PER_CIV + 1))
             | set(range(EXTERNAL_MOD_POOL_START, len(CAMPAIGN_STRING_POOL))))
 
 
-def _editor_pool() -> list[int]:
-    claimed = _claimed_pool_indices()
-    taken = {CAMPAIGN_STRING_POOL[i] + o for i in claimed for o in _SID_OFFSETS}
+def _clear_pool(claimed: set[int], also_taken: set[int] = frozenset(), need: int | None = None) -> list[int]:
+    """Pool ids, in order, outside `claimed`, whose derived ids stay clear of
+    every claimed id's, of `also_taken`, of _UNOVERRIDABLE_SIDS and of each
+    other; at most `need` of them."""
+    taken = {CAMPAIGN_STRING_POOL[i] + o for i in claimed for o in _SID_OFFSETS} | set(also_taken)
     out: list[int] = []
     for i, sid in enumerate(CAMPAIGN_STRING_POOL):
+        if need is not None and len(out) >= need:
+            break
         if i in claimed:
             continue
         ids = {sid + o for o in _SID_OFFSETS}
@@ -3491,6 +3499,29 @@ def _editor_pool() -> list[int]:
         out.append(sid)
         taken |= ids
     return out
+
+
+# The custom unique units' names: two a civ slot (unit, Elite).  They were the
+# pool's first 126 ids, 69800-70738, whose derived ids are the game's own UI:
+# +100000 the lobby (70036 -> 170036 "Accept", 170037 "Decline"), +21000 the
+# civ-picker DLL a mod can't override (so the train-button hover never showed).
+# A civ in a high slot wrote its unit's text over the lobby's (#147).
+KM_UU_STRING_POOL: list[int] = _clear_pool(_block_pool_indices(),
+                                           need=MAX_TOTAL_CIVS * KM_UU_POOL_SLOTS_PER_CIV)
+
+
+def _km_uu_sid(civ_index: int, k: int) -> int:
+    """The custom unique unit's name id for this civ slot: k 0 = unit, 1 = Elite."""
+    return KM_UU_STRING_POOL[civ_index * KM_UU_POOL_SLOTS_PER_CIV + k]
+
+
+def _claimed_pool_indices() -> set[int]:
+    km = set(KM_UU_STRING_POOL)
+    return _block_pool_indices() | {i for i, sid in enumerate(CAMPAIGN_STRING_POOL) if sid in km}
+
+
+def _editor_pool() -> list[int]:
+    return _clear_pool(_claimed_pool_indices())
 
 
 EDITOR_STRING_POOL: list[int] = _editor_pool()
@@ -4530,6 +4561,9 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
         if kind == "is_building":
             u = units[arg] if 0 <= arg < n_units else None
             return u is not None and u.type == 80
+        if kind == "blast_level":
+            u = units[arg] if 0 <= arg < n_units else None
+            return u.type_50.blast_attack_level if u is not None and u.type_50 is not None else None
         if kind == "aura":
             return [] if team else aura_sources(*arg)
         if kind == "has_building":
@@ -7311,10 +7345,9 @@ def _own_renamed_uu_strings(dat: DatFile, civ_index: int, civ_def: dict,
     uu = uu if isinstance(uu, dict) else {}
     if not ((uu.get("name") or "").strip() or (uu.get("description") or "").strip()):
         return
-    pool_base = civ_index * KM_UU_POOL_SLOTS_PER_CIV
     units = dat.civs[civ_index].units
-    for uid, sid in ((uu_id, _campaign_sid(pool_base + 0)),
-                     (elite_id, _campaign_sid(pool_base + 1))):
+    for uid, sid in ((uu_id, _km_uu_sid(civ_index, 0)),
+                     (elite_id, _km_uu_sid(civ_index, 1))):
         if 0 <= uid < len(units) and units[uid] is not None:
             # For logs and warnings (unit_label): the name the routes will write.
             old = _display_name(units[uid].language_dll_name, units[uid].name)
@@ -7324,14 +7357,14 @@ def _own_renamed_uu_strings(dat: DatFile, civ_index: int, civ_def: dict,
             units[uid].language_dll_creation = _creation_sid(sid)
             units[uid].language_dll_help = _help_sid(sid)
     if 0 <= elite_tech_id < len(dat.techs) and dat.techs[elite_tech_id].civ == civ_index:
-        sid = _campaign_sid(pool_base + 1)
+        sid = _km_uu_sid(civ_index, 1)
         tech = dat.techs[elite_tech_id]
         tech.language_dll_name = sid
         tech.language_dll_description = _creation_sid(sid)
         tech.language_dll_help = _help_sid(sid)
         tech.language_dll_tech_tree = -1
     print(f"       KM UU (vanilla, renamed): units {uu_id}/{elite_id} and elite tech "
-          f"{elite_tech_id} use pool string ids from {_campaign_sid(pool_base)}")
+          f"{elite_tech_id} use pool string ids from {_km_uu_sid(civ_index, 0)}")
 
 
 def _apply_km_uu(dat: DatFile, civ_index: int, km_uu_index: int) -> tuple[int, int]:
@@ -8454,9 +8487,8 @@ def apply_civ(dat: DatFile, civ_def: dict, target_slot: int | None = None) -> di
         # 100000) — the vanilla engine convention the Castle hover tooltip
         # actually keys off, not an independent pool slot (confirmed live —
         # see _help_sid's docstring for how this was tracked down).
-        pool_base = civ_index * KM_UU_POOL_SLOTS_PER_CIV
-        uu_name_sid    = _campaign_sid(pool_base + 0)
-        elite_name_sid = _campaign_sid(pool_base + 1)
+        uu_name_sid    = _km_uu_sid(civ_index, 0)
+        elite_name_sid = _km_uu_sid(civ_index, 1)
         uu_desc_sid    = _help_sid(uu_name_sid)
         elite_desc_sid = _help_sid(elite_name_sid)
         result = km_custom_uu.append_km_custom_uu(

@@ -48,6 +48,7 @@ from civ_appender import apply_civ                          # noqa: E402
 from civ_schema import FORMAT_KEY                           # noqa: E402
 dat = load_dat(str(dat_path))
 MANGONEL, TREB, BOMBARD, SCORPION, ARCHER, SKIRM, WAR_ELE = 280, 42, 36, 279, 4, 7, 239
+CAMEL, KNIGHT = 329, 38
 
 
 def cards(target, *effs):
@@ -58,7 +59,7 @@ def built(slot, cs):
     """{(unit or resource, attr/res field): [(type, d), ...]} from the custom techs."""
     civ = {"format": FORMAT_KEY, "alias": f"RBC {slot}", "architecture": 2, "language": 0,
            "bonuses": [], "custom_bonuses": cs,
-           "tree": {"units": [83, 280, 42, 36, 279, 4, 7, 239, 125], "buildings": [49, 87, 12, 82, 104, 109, 70],
+           "tree": {"units": [83, 280, 42, 36, 279, 4, 7, 239, 125, 329, 38], "buildings": [49, 87, 12, 82, 104, 109, 70, 101],
                     "techs": [101, 102, 103]}}
     n = len(dat.techs)
     with contextlib.redirect_stdout(io.StringIO()):
@@ -95,6 +96,23 @@ both = cards(SIEGE, {"attr": "blast_radius", "op": "add", "value": 0.5}) \
 got = built(9, both)
 check("two cards stack (+0.5 and +1)", sorted(got.get((MANGONEL, 22), [])) == [(4, 0.5), (4, 1.0)],
       f"{got.get((MANGONEL, 22))}")
+# #140: blast level 0 splashes trees, gold and stone.  A unit that ships with
+# it (the Camel Rider) is set to 2, units only, with its first splash.
+HUSSITE = 1704
+check("the Mangonel (2) and Trebuchet (1, cuts trees on purpose) keep their blast level",
+      (MANGONEL, 44) not in got and (TREB, 44) not in got)
+check("a level-0 siege unit (the Hussite Wagon) is set to 2", got.get((HUSSITE, 44)) == [(0, 2.0), (0, 2.0)],
+      got.get((HUSSITE, 44)))
+lv = {u: dat.civs[1].units[u].type_50.blast_attack_level for u in (CAMEL, KNIGHT)}
+got = built(12, cards({"type": "unit", "id": CAMEL, "name": "Camel Rider", "kind": "unit"},
+                      {"attr": "blast_radius", "op": "add", "value": 1})
+              + cards({"type": "unit", "id": KNIGHT, "name": "Knight", "kind": "unit"},
+                      {"attr": "blast_radius", "op": "add", "value": 1}))
+check("the Camel Rider ships at level 0 (everything), the Knight at 2 (units)", lv == {CAMEL: 0, KNIGHT: 2}, lv)
+check("a Camel Rider given splash hits units only: SET attribute 44 to 2, as Peltasts SETs it",
+      got.get((CAMEL, 22)) == [(4, 1.0)] and got.get((CAMEL, 44)) == [(0, 2.0)], (got.get((CAMEL, 22)), got.get((CAMEL, 44))))
+check("the Knight already splashes units only: no SET", got.get((KNIGHT, 22)) == [(4, 1.0)] and (KNIGHT, 44) not in got,
+      got.get((KNIGHT, 44)))
 
 print("\n=== accuracy (#86) ===")
 ARCHERS = {"type": "group", "id": "archers"}

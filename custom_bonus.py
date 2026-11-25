@@ -570,6 +570,8 @@ _HEAL_ACTION = 105
 POP_SPACE_SKIP_CLASSES = frozenset({27, 39, 49})    # walls, gates, farms
 _POP_STORAGE = 4
 _TARGETED_ONLY = 3                     # blast attack level: no splash
+_UNITS_ONLY = 2                        # ...splash on units, not trees or resources
+_BLAST_LEVEL = 44                      # attribute: Blast Attack Level
 
 
 # The Fortified Church reaches a custom civ only by UPGRADING the Monastery
@@ -1736,6 +1738,19 @@ def _plain_commands(card: dict, line_of, resolve=None) -> list[EffectCommand]:
                         d = min(d, spec["ceiling"] - base)      # accuracy stops at 100%
                     if d:
                         cmds.extend(EffectCommand(type=EC_ADD, a=uid, b=-1, c=f, d=d) for f in spec["fields"])
+                        if eff["attr"] == "blast_radius" and d > 0:
+                            # Blast level 0 reaches everything in the radius,
+                            # trees and gold and stone included (#140): 274
+                            # units ship with it and no splash, the Camel
+                            # Rider and the villagers among them.  2 reaches
+                            # units only, as the Knight's and the Cataphract's
+                            # do; Peltasts SETs attribute 44 the same way.
+                            # Level 1 (Onager, Trebuchet) cuts trees on
+                            # purpose and stays.
+                            lvl = resolve("blast_level", uid)
+                            if lvl is not None and lvl & 3 == 0:
+                                cmds.append(EffectCommand(type=EC_SET, a=uid, b=-1, c=_BLAST_LEVEL,
+                                                          d=float((lvl & ~3) | _UNITS_ONLY)))
                         if (eff["attr"] == "projectiles" and not resolve("is_building", uid)
                                 and resolve("ability_bit", (uid, _VOLLEY_BIT, eff))):
                             cmds.append(EffectCommand(type=EC_ADD, a=uid, b=-1, c=_COMBAT_ABILITY,
