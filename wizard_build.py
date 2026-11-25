@@ -12,7 +12,7 @@ import zipfile
 from pathlib import Path
 
 from build_all import (
-    _kv_text, hero_string_lines, civ_tip_lines, civ_description, drop_unavailable,
+    _kv_text, hero_string_lines, civ_tip_lines, civ_description, drop_unavailable, age_move_texts,
     ut_name_and_desc, ut_selection_text, ut_research_label,
     _build_combined_data_zip, dat_json_files,
     _build_combined_ui_zip,
@@ -265,6 +265,7 @@ def build_wizard_mod(draft: dict, dat_path: str, replace_civ: str) -> bytes:
         if txt:
             bullets.append(txt + (f" [x{mult}]" if mult > 1 else ""))
     bullets += [custom_bonus.card_text(card) for card in card_homes(civ_def)["civ"]]
+    bullets += age_move_texts(civ_result)                   # #149
     # Team bonus ids are their own namespace, not civ bonus ids — every one
     # of the 83 resolves to different text in _BONUS_NAMES, and none are
     # missing, so reading the civ table here printed a confidently wrong

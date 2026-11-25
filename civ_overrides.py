@@ -1308,6 +1308,21 @@ def _apply_unit_skins(dat, slot: int, overrides: dict, civ_result: dict) -> int:
     return n
 
 
+def _node_name(dat, slot: int, unit: int | None = None, tech: int | None = None) -> str:
+    """A moved node's name for the civ text (#149), as the game's own lines
+    write it: "Battering Ram", "Cavalier upgrade" (a tech that upgrades a unit)."""
+    from civ_appender import _display_name
+    if unit is not None:
+        u = dat.civs[slot].units[unit]
+        return _display_name(u.language_dll_name, u.name) or u.name
+    t = dat.techs[tech]
+    name = _display_name(t.language_dll_name, t.name) or t.name
+    eff = dat.effects[t.effect_id] if 0 <= t.effect_id < len(dat.effects) else None
+    if eff is not None and any(c.type == 3 for c in eff.effect_commands) and "upgrade" not in name.lower():
+        name += " upgrade"
+    return name
+
+
 def _apply_age_moves(dat, slot: int, overrides: dict, civ_result: dict) -> int:
     """The tree page's "Available from" (an "age" in a unit or tech edit):
     the unit's enabling tech, or the tech itself, an age or more earlier for
@@ -1324,6 +1339,7 @@ def _apply_age_moves(dat, slot: int, overrides: dict, civ_result: dict) -> int:
     from civ_appender import _append_effect, _append_tech, _make_tech
     warnings = civ_result.setdefault("warnings", [])
     wants: dict[int, tuple[int, str, int]] = {}             # tech -> (age, kind, node id)
+    shown: dict[int, str | None] = {}                        # tech -> its name for the civ text, None = hidden
     for k, e in norm_unit_edits(overrides.get("unit_edits")).items():
         if "age" in e:
             tid = enabling_tech(dat, slot, int(k))
@@ -1335,9 +1351,11 @@ def _apply_age_moves(dat, slot: int, overrides: dict, civ_result: dict) -> int:
             u = dat.civs[slot].units[int(k)] if int(k) < len(dat.civs[slot].units) else None
             # The F2 tree keeps buildings apart from units (build_civ).
             wants[tid] = (e["age"], "Building" if u is not None and u.type == 80 else "Unit", int(k))
+            shown[tid] = (e.get("name") or _node_name(dat, slot, unit=int(k))) if e.get("show_bonus", True) else None
     for k, e in norm_tech_edits(overrides.get("tech_edits")).items():
         if "age" in e and 0 <= int(k) < len(dat.techs):
             wants[int(k)] = (e["age"], "Tech", int(k))
+            shown[int(k)] = _node_name(dat, slot, tech=int(k)) if e.get("show_bonus", True) else None
     moved = civ_result.setdefault("age_moves", {})
     for tid, (age, kind, node) in sorted(wants.items()):
         t = dat.techs[tid]
@@ -1358,6 +1376,8 @@ def _apply_age_moves(dat, slot: int, overrides: dict, civ_result: dict) -> int:
         reqs[reqs.index(-1)] = new
         t.required_techs = tuple(reqs)
         moved[f"{kind}:{node}"] = age
+        if shown.get(tid):
+            civ_result.setdefault("age_move_bonuses", []).append((age, shown[tid]))
         print(f"       Available earlier: {t.name} ({tid}) in age {age}, via tech {new}")
     return len(moved)
 

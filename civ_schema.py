@@ -558,6 +558,10 @@ def norm_unit_edits(raw) -> dict:
         # "Available from": the age it becomes available in (civ_overrides._apply_age_moves).
         if e.get("age") is not None and (a := _num(e["age"], int, 1, 4)) is not None:
             clean["age"] = a
+            # #149: the move is listed among the civ bonuses in game unless
+            # unticked ("Show as a civ bonus in-game"); only the opt-out is kept.
+            if e.get("show_bonus") is False:
+                clean["show_bonus"] = False
         if bonus := norm_class_map(e.get("bonus")):
             clean["bonus"] = bonus
         if armour := norm_armour_map(e.get("armour")):
@@ -584,6 +588,10 @@ def norm_tech_edits(raw) -> dict:
             clean["time"] = t
         if e.get("age") is not None and (a := _num(e["age"], int, 1, 4)) is not None:
             clean["age"] = a
+            # #149: the move is listed among the civ bonuses in game unless
+            # unticked ("Show as a civ bonus in-game"); only the opt-out is kept.
+            if e.get("show_bonus") is False:
+                clean["show_bonus"] = False
         if clean:
             out[key] = clean
     return out

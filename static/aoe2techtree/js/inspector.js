@@ -1482,10 +1482,16 @@
             const v = +e.target.value;
             const was = kind === 'building' ? (unitEdit(item.node_id).age ?? inf.age_move.age) : null;
             (kind === 'tech' ? setTechField : setUnitField)(item.node_id, 'age', v === inf.age_move.age ? null : v);
+            // Back to the game's age: nothing to list, so no opt-out to keep.
+            if (v === inf.age_move.age) (kind === 'tech' ? setTechField : setUnitField)(item.node_id, 'show_bonus', null);
             // A building moved later takes the units and techs moved earlier
             // with it, as many ages (none ends up before it).
             if (kind === 'building' && v > was) await shiftContents(item, (own, game) => Math.max(v, own + v - was));
             relayout(item.id);
+        });
+        body.querySelector('#tt-insp-age-bonus')?.addEventListener('change', e => {
+            (kind === 'tech' ? setTechField : setUnitField)(item.node_id, 'show_bonus', e.target.checked ? null : false);
+            window._ttCommit?.();
         });
         body.querySelector('#tt-insp-shift')?.addEventListener('click', async () => {
             const own = unitEdit(item.node_id).age;
@@ -1540,6 +1546,12 @@
         return `<div class="tt-insp-row"><label class="tt-insp-label" for="tt-insp-age">Available from</label>
             <select id="tt-insp-age" class="${own != null ? 'is-edited' : ''}" ${opts.length < 2 ? 'disabled' : ''}
                 title="${opts.length < 2 ? 'Its building, or what comes before it, isn\'t available any earlier' : ''}">${opts.join('')}</select></div>`
+            // #149: a move is listed among the civ bonuses in game ("Gillnets
+            // available in Feudal Age") unless unticked; only the opt-out is saved.
+            + (own != null && !addedRef(item.node_id) ? `<label class="tt-insp-include">
+                <input type="checkbox" id="tt-insp-age-bonus"
+                       ${(kind === 'tech' ? techEdit(item.node_id) : unitEdit(item.node_id)).show_bonus === false ? '' : 'checked'}>
+                <span>Show as a civ bonus in-game</span></label>` : '')
             + (n > 0 ? `<button type="button" class="tt-insp-reset" id="tt-insp-shift"
                 title="Each of its units and techs ${n} age${n > 1 ? 's' : ''} earlier than the game's, none before the building">Move its units and techs up ${n} age${n > 1 ? 's' : ''}</button>` : '');
     }
