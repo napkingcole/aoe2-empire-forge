@@ -381,8 +381,9 @@ check("each civ's string ids are its own", not set(r1["added_lines"][0]["sids"])
 print("\n=== the picker's catalog ===")
 from civ_appender import _string_table  # noqa: E402
 names, chron = _string_table(), added_lines.chronicles_strings()
+# A Chronicles civ's version shares its unit's id (#145): the unit's own row is the one by id.
 cat = {r["id"]: r for r in added_lines.unit_catalog(
-    dat2, dat_path, lambda u: names.get(u.language_dll_name) or chron.get(u.language_dll_name))}
+    dat2, dat_path, lambda u: names.get(u.language_dll_name) or chron.get(u.language_dll_name)) if not r.get("skin")}
 group = lambda uid: (cat.get(uid) or {}).get("group")      # noqa: E731
 check("standard / regional / unique / chronicles / scenario / hero",
       (group(KNIGHT), group(1132), group(SAVAR), group(2110), group(299), group(HERO))

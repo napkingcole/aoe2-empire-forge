@@ -150,7 +150,10 @@ MONK_SKIN_OPTIONS: list[dict] = [
 # Pagan Priest draws its own decay over it (an undead graphic, copied with it).
 # Same 30-task layout as the Monk, so the heal/convert graphics line up.
 SCENARIO_MONK_SKINS: dict[int, tuple[int, int, int]] = {
-    1023: (1023, 1024, 1025),     # PRIEST, PRIEST_D, RPRIEST
+    # The Priest picks a relic up into 1400 ("Priest with Relic", its own
+    # icon), not 1025 — the same art, but 1025 shows the Monk's icon (#139,
+    # read off its pick-up task: civ_overrides.relic_partner).
+    1023: (1023, 1024, 1400),     # PRIEST, PRIEST_D, RPRIEST
     1940: (1940, 1024, 1941),     # PGPRIEST, PRIEST_D, RPGPRIEST
 }
 
@@ -8053,20 +8056,26 @@ def _copy_monk_skin(src_units: list, dst_civ) -> None:
         dst = dst_units[i] if i < len(dst_units) else None
         if src is None or dst is None:
             continue
-        dst.standing_graphic = src.standing_graphic
-        dst.dying_graphic    = src.dying_graphic
-        dst.undead_graphic   = src.undead_graphic
-        # Monastery training-panel button.  _copy_architecture deliberately does
-        # not touch icon_id (it would repaint every mobile unit in the set); the
-        # Monk is the one unit whose icon really is per-skin.
-        dst.icon_id          = src.icon_id
-        if src.dead_fish is not None and dst.dead_fish is not None:
-            dst.dead_fish.walking_graphic = src.dead_fish.walking_graphic
-        if src.type_50 is not None and dst.type_50 is not None:
-            dst.type_50.attack_graphic = src.type_50.attack_graphic
-        if src.bird is not None and dst.bird is not None:
-            for st, dt in zip(src.bird.tasks, dst.bird.tasks):
-                dt.proceeding_graphic_id = st.proceeding_graphic_id
+        copy_monk_look(src, dst)
+
+
+def copy_monk_look(src, dst) -> None:
+    """One unit of a Monk skin onto another (_copy_monk_skin's fields): a
+    civ's Monk trio, or an added Monk tier and its relic carrier (#139)."""
+    dst.standing_graphic = src.standing_graphic
+    dst.dying_graphic    = src.dying_graphic
+    dst.undead_graphic   = src.undead_graphic
+    # Monastery training-panel button.  _copy_architecture deliberately does
+    # not touch icon_id (it would repaint every mobile unit in the set); the
+    # Monk is the one unit whose icon really is per-skin.
+    dst.icon_id          = src.icon_id
+    if src.dead_fish is not None and dst.dead_fish is not None:
+        dst.dead_fish.walking_graphic = src.dead_fish.walking_graphic
+    if src.type_50 is not None and dst.type_50 is not None:
+        dst.type_50.attack_graphic = src.type_50.attack_graphic
+    if src.bird is not None and dst.bird is not None:
+        for st, dt in zip(src.bird.tasks, dst.bird.tasks):
+            dt.proceeding_graphic_id = st.proceeding_graphic_id
 
 
 # ── Unique unit appearance ────────────────────────────────────────────────────

@@ -201,8 +201,21 @@ def write_unit_stats(u, stats: dict) -> None:
             if u.creatable:
                 u.creatable.displayed_pierce_armour = v
 
+    # #139.  Seconds a Monk needs before it can convert this unit, both ends
+    # of the window, as the game's War Elephant (2 and 2); "can't be
+    # converted" is both at 32767, the unique unit's trait.
+    if u.creatable is not None:
+        if "convert_resist" in stats:
+            u.creatable.min_conversion_time_mod = u.creatable.max_conversion_time_mod = float(stats["convert_resist"])
+        if stats.get("no_convert"):
+            u.creatable.min_conversion_time_mod = u.creatable.max_conversion_time_mod = 32767.0
+
     if "pop" in stats:
         write_unit_pop(u, float(stats["pop"]))
+
+    # A charge attack or a dodge on any unit (#137), as the unique unit's.
+    if stats.get("charge_pool") is not None or stats.get("defense_charge"):
+        write_charge(u, stats)
 
     if "train" in stats and u.creatable:
         # train_time is a field of each TrainLocation, not of the unit, so a
@@ -416,39 +429,14 @@ def _apply_uu_overrides(dat, slot: int, uu_info: dict | None, draft: dict,
             if u and u.type_50:
                 u.type_50.bonus_damage_resistance = resistance
 
-    # Charge Attack is the Comitatenses / Coustillier charge: event 1 (attacking
-    # spends it), type 1 "attack charge".  This wrote type 2 until 2026-10-08 —
-    # undocumented ("??? charge" in the UGC guide) and used by no vanilla unit.
-    # Type 1 is not melee-only: Alexander's Mercenary Archer and Harald are
-    # ranged units that carry it.
-    if flags.get("charge_pool") is not None:
-        pool = float(flags["charge_pool"])
-        rate = float(flags.get("charge_rate") or 0.25)
-        for u, _ in tiers:
-            if u and u.creatable:
-                u.creatable.max_charge    = pool
-                u.creatable.recharge_rate = rate
-                u.creatable.charge_event  = 1
-                u.creatable.charge_type   = 1
-
-    # Defensive Charge (#125), as the game's own: type 5 "ignore melee attack"
-    # is the Iron Pagoda (1 stored, back every 40 s), type 4 "agility" the
-    # Shrivamsha Rider's projectile dodge (5 stored, one back every 4 s).
-    # Charging is passive (event 0).  A unit has one charge, so this replaces
-    # a Charge Attack; the wizard lets only one be ticked.
-    kind = flags.get("defense_charge")
-    if kind in _DEFENSE_CHARGES:
-        ctype, stored, secs = _DEFENSE_CHARGES[kind]
-        secs = float(flags.get("defense_recharge") or secs)
-        if flags.get("charge_pool") is not None:
-            print("       WARNING: the unique unit has both Charge Attack and Defensive Charge; "
-                  "a unit has one charge, so Defensive Charge was kept.")
-        for u, _ in tiers:
-            if u and u.creatable:
-                u.creatable.max_charge    = float(stored)
-                u.creatable.recharge_rate = 1.0 / max(secs, 0.1)
-                u.creatable.charge_event  = 0
-                u.creatable.charge_type   = ctype
+    # Charge Attack and Defensive Charge: write_charge, shared with the tree's
+    # unit panel (#137).
+    if flags.get("charge_pool") is not None and flags.get("defense_charge") in _DEFENSE_CHARGES:
+        print("       WARNING: the unique unit has both Charge Attack and Defensive Charge; "
+              "a unit has one charge, so Defensive Charge was kept.")
+    for u, _ in tiers:
+        if u is not None:
+            write_charge(u, flags)
 
     if flags.get("regen_hp"):
         regen_amount   = float(flags.get("regen_amount")   or 1)
@@ -464,6 +452,38 @@ def _apply_uu_overrides(dat, slot: int, uu_info: dict | None, draft: dict,
 
 # Defensive Charge: kind -> (charge type, charges stored, seconds per charge).
 _DEFENSE_CHARGES = {"melee": (5, 1, 40.0), "ranged": (4, 5, 4.0)}
+
+
+def write_charge(u, spec: dict) -> None:
+    """A unit's charge, from a unique unit's flags or a tree unit edit (#137).
+
+    Charge Attack is the Comitatenses / Coustillier charge: event 1 (attacking
+    spends it), type 1 "attack charge", `charge_pool` the bonus damage at full
+    charge, `charge_rate` the energy back per second.  This wrote type 2 until
+    2026-10-08 — undocumented ("??? charge" in the UGC guide) and used by no
+    vanilla unit.  Type 1 is not melee-only: Alexander's Mercenary Archer and
+    Harald are ranged units that carry it.
+
+    Defensive Charge (#125), as the game's own: type 5 "ignore melee attack" is
+    the Iron Pagoda (1 stored, back every 40 s), type 4 "agility" the Shrivamsha
+    Rider's projectile dodge (5 stored, one back every 4 s); `defense_recharge`
+    the seconds per charge.  Charging is passive (event 0).  A unit has one
+    charge, so a Defensive Charge wins over a Charge Attack in the same spec."""
+    if u.creatable is None:
+        return
+    if spec.get("charge_pool") is not None:
+        u.creatable.max_charge    = float(spec["charge_pool"])
+        u.creatable.recharge_rate = float(spec.get("charge_rate") or 0.25)
+        u.creatable.charge_event  = 1
+        u.creatable.charge_type   = 1
+    kind = spec.get("defense_charge")
+    if kind in _DEFENSE_CHARGES:
+        ctype, stored, secs = _DEFENSE_CHARGES[kind]
+        secs = float(spec.get("defense_recharge") or secs)
+        u.creatable.max_charge    = float(stored)
+        u.creatable.recharge_rate = 1.0 / max(secs, 0.1)
+        u.creatable.charge_event  = 0
+        u.creatable.charge_type   = ctype
 
 
 # ── Hero unit ─────────────────────────────────────────────────────────────────
@@ -709,6 +729,44 @@ def switch_partner(units, uid: int) -> int | None:
     return p
 
 
+_RELIC = 285
+_PICK_UP, _DROP_OFF = 132, 136
+
+
+def relic_partner(units, uid: int) -> int | None:
+    """The unit `uid` becomes while it carries a relic (#139): the Monk's Monk
+    with Relic (125/286), the Warrior Priest's (1811/1831).  The DAT keeps it
+    as a number, not a unit field: the pick-up task (132, aimed at the relic)
+    holds the carrier in work_value_1, and the carrier's drop-off task (136)
+    the unit it turns back into.  Only a pair naming each other counts — the
+    Missionary picks up into the Monk's carrier, which drops off as a Monk."""
+    u = units[uid] if 0 <= uid < len(units) else None
+    t = next((t for t in (u.bird.tasks if u is not None and u.bird else ())
+              if t.action_type == _PICK_UP and t.unit_id == _RELIC), None)
+    c = int(t.work_value_1) if t is not None else -1
+    if c == uid or not 0 <= c < len(units) or units[c] is None or units[c].bird is None:
+        return None
+    if not any(d.action_type == _DROP_OFF and int(d.work_value_1) == uid for d in units[c].bird.tasks):
+        return None
+    return c
+
+
+def link_relic_pair(unit, carrier, uid: int, cid: int) -> None:
+    """Point a unit's pick-up at its carrier and the carrier's drop-off back."""
+    for t in unit.bird.tasks:
+        if t.action_type == _PICK_UP and t.unit_id == _RELIC:
+            t.work_value_1 = float(cid)
+    for t in carrier.bird.tasks:
+        if t.action_type == _DROP_OFF:
+            t.work_value_1 = float(uid)
+
+
+def form_partner(units, uid: int) -> int | None:
+    """A unit's other form: the mode it switches into, or its relic carrier."""
+    p = switch_partner(units, uid)
+    return p if p is not None else relic_partner(units, uid)
+
+
 def form_look(units, look: int) -> int:
     """The look a unit's other form wears: the look's own other form when it
     has one (an Immortal's ranged form on a ranged mode), else the same."""
@@ -751,7 +809,9 @@ def unit_forms(dat, units, uid: int) -> list[int]:
         forms += [i for i, u in enumerate(units)
                   if u is not None and i != uid and u.class_ == _CIVILIAN_CLASS]
     forms += [f for f in _UNIT_FORMS.get(uid, ()) if f not in forms]
-    p = switch_partner(units, uid)
+    # Its other form: a mode it switches into, or the unit it becomes while
+    # carrying a relic (a Monk's HP edit reaches the Monk with Relic, #139).
+    p = form_partner(units, uid)
     if p is not None and p not in forms:
         forms.append(p)
     # Each age tech upgrades from the ORIGINAL building (12 -> 498, 12 -> 132,
@@ -855,6 +915,7 @@ def read_unit_stats(u) -> dict:
                    melee=u.type_50.displayed_melee_armour)
     if u.creatable is not None:
         out["pierce"] = u.creatable.displayed_pierce_armour
+        out["convert_resist"] = u.creatable.min_conversion_time_mod
     return out
 
 
@@ -964,6 +1025,8 @@ def carry_to_form(u, delta: dict, e: dict) -> None:
         own.pop("speed")
     if "hp" in own:
         own["hp"] = max(1, int(own["hp"]))
+    if e.get("no_convert"):
+        own["no_convert"] = True                  # a Monk with Relic as its Monk
     write_unit_stats(u, own)
     if e.get("bonus") and _fights(u):
         write_bonus_attacks(u, e["bonus"])
@@ -1382,6 +1445,49 @@ def _apply_age_moves(dat, slot: int, overrides: dict, civ_result: dict) -> int:
     return len(moved)
 
 
+def _apply_building_upgrades(dat, slot: int, overrides: dict, civ_def: dict, civ_result: dict) -> int:
+    """The game's own building upgrades a tree "+" added (#141): Revetments,
+    Palisade Wall to Fortified Palisade Wall, as a tech of this civ's own at the
+    Town Center.  Its effect is a copy of the game's (580: the upgrade, and the
+    Palisade Gates' HP doubled), its name and tooltips the game's strings, as
+    Fortified Wall does for stone walls (tech 194 at the University).  The
+    upgrade redirects the build button because 119 trains from the Villager's
+    palisade slot, as 72 does.  Returns the number added."""
+    from civ_schema import norm_building_upgrades
+    from copy import deepcopy
+    from added_lines import BUILDING_UPGRADES, AGE_TECHS, _RES, _costs, _hotkey, _occupied, _ANY_BUTTONS
+    from civ_appender import _append_effect, _append_tech, _make_tech, _grid_hotkeys, _tree_building_ids
+    warnings = civ_result.setdefault("warnings", [])
+    done = civ_result.setdefault("building_upgrades", [])
+    tree = _tree_building_ids(civ_def)                   # empty: every building
+    for e in norm_building_upgrades(overrides.get("building_upgrades")):
+        spec = BUILDING_UPGRADES[e["id"]]
+        units = dat.civs[slot].units
+        if tree and spec["from"] not in tree:
+            warnings.append(f"{spec['name']}: this civ has no {units[spec['from']].name}, so it was left out.")
+            continue
+        used = _occupied(dat, slot, civ_def, spec["at"])
+        btn = next((b for b in _ANY_BUTTONS if b not in used and (b - 1) % 20 >= 5), None)
+        if btn is None:
+            warnings.append(f"{spec['tech']}: no free button at the Town Center, so it was left out.")
+            continue
+        src = dat.effects[spec["effect"]]
+        eff = _append_effect(dat, Effect(name=f"{spec['tech']} (civ {slot})",
+                                         effect_commands=[deepcopy(c) for c in src.effect_commands]))
+        tpl = dat.techs[spec["template"]]
+        name_sid = tpl.language_dll_name
+        tech = _make_tech(spec["tech"], eff, slot, age_req=AGE_TECHS[e["age"]], location=spec["at"],
+                          button=btn, research_time=e["time"], icon_id=dat.techs[194].icon_id,
+                          lang_name=name_sid, lang_desc=name_sid + 1000, lang_help=name_sid + 21000,
+                          hot_key_id=_hotkey(_grid_hotkeys(dat), spec["at"], btn, -1))
+        tech.resource_costs = _costs({_RES[r]: a for r, a in e["cost"].items()})
+        tid = _append_tech(dat, tech)
+        done.append({"id": e["id"], "tech": tid, "from": spec["from"], "to": spec["to"],
+                     "age": e["age"], "at": spec["at"]})
+        print(f"       {spec['tech']}: {spec['name']} at the Town Center (age {e['age']}), tech {tid}")
+    return len(done)
+
+
 # ── The whole DAT write for one civ ───────────────────────────────────────────
 
 def apply_civ_with_overrides(dat, civ_def: dict, slot: int,
@@ -1421,6 +1527,7 @@ def apply_civ_with_overrides(dat, civ_def: dict, slot: int,
     _apply_unit_edits(dat, slot, overrides)
     _apply_tech_edits(dat, slot, overrides, civ_result.setdefault("warnings", []))
     _apply_age_moves(dat, slot, overrides, civ_result)
+    _apply_building_upgrades(dat, slot, overrides, civ_def, civ_result)
     _apply_unit_skins(dat, slot, overrides, civ_result)
     _apply_unit_names(dat, slot, overrides, civ_result, uu_info)
     from civ_appender import refresh_mercenary_unit

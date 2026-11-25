@@ -612,7 +612,7 @@ function _useTypeKey(useType) {
 }
 
 function _isSelected(item) {
-    if (item.added || item.add || item.uu) return true;     // added lines and unique units are in by being there
+    if (item.added || item.add || item.uu || item.bupgrade) return true;     // added lines, unique units and building upgrades are in by being there
     if (item.use_type === 'Building' && HARD_ALWAYS_ON_BUILDINGS.has(item.node_id)) return true;
     const key = _useTypeKey(item.use_type);
     if (!key) return true;  // unknown types treated as always-selected
@@ -1043,7 +1043,7 @@ function _disableBuildingItems(building, element_height) {
 function _toggleNode(item, element_height) {
     // An added line is removed from its panel, a "+" only adds, and a unique
     // unit is changed or removed from its own.
-    if (item.added || item.add || item.uu) return;
+    if (item.added || item.add || item.uu || item.bupgrade) return;
     // A real unit a "+" added: off takes it out (its Elite with it), so its
     // node goes; the "+" brings it back.
     // A replacement (the Savar for the Paladin) gives the line back.
@@ -1487,8 +1487,9 @@ function drawItem(itemToDraw, element_height, tree_height, draw) {
             }
         });
     if (_canEdit) window.ttInspector?.decorate(itemToDraw, element_height);
-    if (_canEdit && itemToDraw.use_type === 'Unit' && _ADD_LINE_BUILDINGS.has(itemToDraw.building_id)
-            && !_SIEGE_ONLY_BUILDINGS.has(itemToDraw.building_id)) {
+    if (_canEdit && ((itemToDraw.use_type === 'Unit' && _ADD_LINE_BUILDINGS.has(itemToDraw.building_id)
+            && !_SIEGE_ONLY_BUILDINGS.has(itemToDraw.building_id))
+            || (itemToDraw.use_type === 'Building' && _BUILDING_UPGRADES[itemToDraw.node_id]))) {
         _drawExtendButton(item, itemToDraw, element_height);
     }
 }
@@ -1498,6 +1499,12 @@ function drawItem(itemToDraw, element_height, tree_height, draw) {
 function _canExtend(item) {
     // An added line's last tier: one more tier, if the line has room.
     if (item.added) return _canEdit && !!window.ttInspector?.canAddTier(item.node_id);
+    // A building the game has an upgrade for (#141): once, while it's in the tree.
+    if (item.use_type === 'Building') {
+        const up = _BUILDING_UPGRADES[item.node_id];
+        return _canEdit && !!up && _isSelected(item)
+            && !(window.ttInspector?.buildingUpgrades() || []).some(b => b.id === up.id);
+    }
     if (!_canEdit || item.use_type !== 'Unit' || !_isSelected(item)
             || !_ADD_LINE_BUILDINGS.has(item.building_id)) return false;
     const next = _successorIndex[`${item.building_id}_${item.node_id}`] || [];
@@ -1527,7 +1534,8 @@ function _drawExtendButton(group, item, element_height) {
     const arm = r * 1.1, w = Math.max(1.5, r * 0.22);
     btn.rect(arm, w).attr({ fill: '#f3e2b5' }).center(cx, cy);
     btn.rect(w, arm).attr({ fill: '#f3e2b5' }).center(cx, cy);
-    btn.element('title').words(item.added ? 'Add a tier to this line' : 'Add an upgrade after this unit');
+    btn.element('title').words(item.added ? 'Add a tier to this line'
+        : item.use_type === 'Building' ? 'Add an upgrade after this building' : 'Add an upgrade after this unit');
     btn.click(e => {
         e.stopPropagation();
         _hideEditTooltip();
@@ -1609,6 +1617,39 @@ const _ADD_LINE_BUILDINGS = new Set([12, 87, 101, 49, 45, 104, 109, 82]);
 // The Castle's "+" adds its one extra unit (the user, 2026-11-13): a second
 // unique unit, or any unit as a line.  No upgrade after or replacement there.
 const _SIEGE_ONLY_BUILDINGS = new Set([82]);
+
+// The game's own building upgrades a "+" under a building adds (#141,
+// added_lines.BUILDING_UPGRADES): Revetments, Palisade Wall to Fortified
+// Palisade Wall.  The node hangs under its building in the upgrade's age, as
+// the Fortified Wall hangs under the Stone Wall; its research (the Town
+// Center) is set on its panel.
+const _BUILDING_UPGRADES = {
+    72: { id: 'revetments', to: 119, name: 'Fortified Palisade Wall', picture: 30 },
+};
+
+function _applyBuildingUpgrades(treeData) {
+    const added = window.ttInspector ? window.ttInspector.buildingUpgrades() : [];
+    for (const bu of added) {
+        const from = Object.keys(_BUILDING_UPGRADES).map(Number).find(k => _BUILDING_UPGRADES[k].id === bu.id);
+        const spec = _BUILDING_UPGRADES[from];
+        const at = treeData.buildings.findIndex(b => b.node_id === from && b.use_type === 'Building');
+        if (!spec || at < 0 || (_canEdit && !_isSelected(treeData.buildings[at]))) continue;
+        const parent = treeData.buildings[at];
+        // Its own column, right of the stack it hangs from: the Palisade Wall's
+        // column already holds the gates and the stone walls in every age.
+        let end = at + 1;
+        while (end < treeData.buildings.length && !hasItemsInGrid(treeData.buildings[end])
+               && treeData.buildings[end].building_in_new_column !== true) end++;
+        treeData.buildings.splice(end, 0, {
+            age_id: bu.age, building_id: spec.to, building_in_new_column: true,
+            building_upgraded_from_id: from, help_string_id: -1, id: `Building_${spec.to}_${spec.to}`,
+            link_id: from, link_node_type: 'BuildingNonTech', name: spec.name, name_string_id: -1,
+            node_id: spec.to, node_status: 'ResearchRequired', node_type: 'BuildingNonTech',
+            picture_index: spec.picture, row: Math.max((bu.age - 1) * 2, parent.row),
+            use_type: 'Building', grid: Array.from({ length: 8 }, () => [null]), bupgrade: { id: bu.id, from },
+        });
+    }
+}
 
 // The game's own units a "+" added (added_lines.real_units): in the tree as
 // their real ids, so they build as themselves, with their own Elite upgrade.
@@ -1953,6 +1994,7 @@ function civ(civName) {
         _applyRealReplacements(treeData);
         _applyRealUnits(treeData);
         _applyAddedLines(treeData);
+        _applyBuildingUpgrades(treeData);
         const root = document.getElementById('root');
         if (root) document.getElementById('techtree').removeChild(root);
 

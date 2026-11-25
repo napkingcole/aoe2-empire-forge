@@ -3680,6 +3680,25 @@ def api_builder_node_info():
         "pierce": int(stats.get("pierce") or 0),
         "range": round(stats.get("range") or 0, 2), "reload": round(stats.get("reload") or 0, 3),
         "min_range": round(stats.get("min_range") or 0, 2), "reflect": stats.get("reflect") or 0,
+        # #139: conversion (seconds a Monk needs first; 32767 = can't be).
+        "convert_resist": (stats.get("convert_resist") or 0) if (stats.get("convert_resist") or 0) < 32767 else 0,
+        "no_convert": (stats.get("convert_resist") or 0) >= 32767,
+        "monk": u.class_ == 18,
+        # Its own charge (#137): an attack charge (type 1, the Coustillier's),
+        # a dodge (5 melee: Iron Pagoda; 4 projectiles: Shrivamsha), or another
+        # the panel doesn't offer (the Fire Archer's charged volley, 6).
+        "charge": (None if u.creatable is None or not u.creatable.charge_type else {
+            "kind": {1: "attack", 5: "melee", 4: "ranged"}.get(u.creatable.charge_type, "other"),
+            "pool": round(u.creatable.max_charge, 2), "rate": round(u.creatable.recharge_rate, 4),
+            "secs": round(1 / u.creatable.recharge_rate, 1) if u.creatable.recharge_rate > 0 else None}),
+        # A Monk tier's look (#139): the identity step's Monk skins this game has.
+        "monk_skins": ([{"value": o["value"], "label": o["label"]}
+                        for o in __import__("civ_appender").MONK_SKIN_OPTIONS
+                        if __import__("civ_appender").monk_skin_units(dat, o["value"]) is not None]
+                       if co.relic_partner(units, nid) is not None else None),
+        # The game's own upgrades a "+" under this building offers (#141: Revetments).
+        "building_upgrades": [{"id": k, **{f: v[f] for f in ("to", "name", "tech", "age", "cost", "time")}}
+                              for k, v in __import__("added_lines").BUILDING_UPGRADES.items() if v["from"] == nid],
         # None: it houses others (a House, a Castle), or has no room to hold one.
         "pop": stats.get("pop"),
         "fights": co._fights(u), "moves": bool(u.speed),

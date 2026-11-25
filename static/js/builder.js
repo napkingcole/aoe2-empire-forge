@@ -5150,7 +5150,8 @@ function warmTreeSteps() {
 
 // The tree's side panel (aoe2techtree/js/inspector.js) reads these.
 window.getTreeEdits = () => ({ unit_edits: draft.unit_edits || {}, tech_edits: draft.tech_edits || {},
-                               added_lines: draft.added_lines || [] });
+                               added_lines: draft.added_lines || [],
+                               building_upgrades: draft.building_upgrades || [] });
 window.getDatPath = () => draft.dat_path || "";
 window.getDraft = () => draft;
 
@@ -5161,6 +5162,7 @@ window.setTechTree = function (localtree, edits) {
     draft.unit_edits = edits.unit_edits || {};
     draft.tech_edits = edits.tech_edits || {};
     draft.added_lines = edits.added_lines || [];
+    draft.building_upgrades = edits.building_upgrades || [];
   }
   draft.tree = {
     units:     localtree[0],
