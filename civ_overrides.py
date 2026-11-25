@@ -140,8 +140,8 @@ def _dominant_attack(u):
 
 
 def write_unit_stats(u, stats: dict) -> None:
-    """Write player-set stats onto one unit: hp, speed, range, reload, attack,
-    melee, pierce, los, train.  Absent (or None) means "keep the game's".
+    """Write player-set stats onto one unit: hp, speed, range, min_range,
+    reload, attack, melee, pierce, los, reflect (%), pop, train.  Absent (or None) means "keep the game's".
     Shared by the unique unit's overrides and the tech tree's unit edits."""
     stats = {k: v for k, v in stats.items() if v is not None}
 
@@ -164,6 +164,16 @@ def write_unit_stats(u, stats: dict) -> None:
 
         if "reload" in stats:
             u.type_50.reload_time = u.type_50.displayed_reload_time = float(stats["reload"])
+
+        # #135.  Minimum range has no displayed copy: the panel reads min_range.
+        # Only on a unit with a range — a melee unit given one couldn't strike.
+        if "min_range" in stats and u.type_50.max_range > 0:
+            u.type_50.min_range = float(stats["min_range"])
+
+        # #138.  Melee damage reflected, in percent; the field is a fraction,
+        # as Lamellar Armor ADDs 0.25 to attribute 118 for 25%.
+        if "reflect" in stats:
+            u.type_50.damage_reflection = float(stats["reflect"]) / 100.0
 
         if "attack" in stats:
             v = int(stats["attack"])
@@ -707,7 +717,7 @@ def form_look(units, look: int) -> int:
 
 # Fields a form only takes if it already has that stat: the packed Trebuchet
 # neither attacks nor stands still, the unpacked one never moves.
-_COMBAT_FIELDS = ("attack", "range", "reload")
+_COMBAT_FIELDS = ("attack", "range", "reload", "min_range")
 
 
 def upgrade_successors(dat) -> dict[int, set[int]]:
@@ -840,6 +850,7 @@ def read_unit_stats(u) -> dict:
     if u.type_50 is not None:
         dom = _dominant_attack(u)
         out.update(range=u.type_50.max_range, reload=u.type_50.reload_time,
+                   min_range=u.type_50.min_range, reflect=round(u.type_50.damage_reflection * 100, 2),
                    attack=dom.amount if dom else u.type_50.displayed_attack,
                    melee=u.type_50.displayed_melee_armour)
     if u.creatable is not None:

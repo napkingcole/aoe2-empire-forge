@@ -425,6 +425,9 @@ _UNIT_EDIT_FIELDS: dict[str, tuple[type, float, float]] = {
     "pierce": (int,   -_SHORT, _SHORT),
     "range":  (float, 0,   100),
     "reload": (float, 0.1, 100),
+    "min_range": (float, 0, 100),        # #135
+    # Melee damage reflected, percent (#138; Lamellar Armor's 25).
+    "reflect": (float, 0, 100),
     "speed":  (float, 0,   10),
     "los":    (float, 0,   100),
     "train":  (int,   1,   _SHORT),

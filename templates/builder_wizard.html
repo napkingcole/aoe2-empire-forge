@@ -547,10 +547,13 @@
         {{ uo_row("melee",  "M. Armor",   pattern="-?[0-9]*") }}
         {{ uo_row("pierce", "P. Armor",   pattern="-?[0-9]*") }}
         {{ uo_row("range",  "Range",      pattern="[0-9]*\.?[0-9]*", inputmode="decimal", row_id="uo-row-range") }}
+        {{ uo_row("min_range", "Min Range", pattern="[0-9]*\.?[0-9]*", inputmode="decimal", row_id="uo-row-min_range") }}
         {{ uo_row("reload", "Reload",     pattern="[0-9]*\.?[0-9]*", inputmode="decimal", suffix="s") }}
         {{ uo_row("speed",  "Speed",      pattern="[0-9]*\.?[0-9]*", inputmode="decimal") }}
         {{ uo_row("train",  "Train Time", pattern="[1-9][0-9]*", suffix="s") }}
         {{ uo_row("pop",    "Population", pattern="[0-9]*\.?[0-9]*", inputmode="decimal") }}
+        {# #138: melee damage sent back, as Lamellar Armor's 25%. #}
+        {{ uo_row("reflect", "Reflects",  pattern="[0-9]*", suffix="%") }}
 
         {# ── Bonus damage, per tier (builder.js _uoRenderBonus) ─────────────────── #}
         <div id="uo-bonus" class="d-none">

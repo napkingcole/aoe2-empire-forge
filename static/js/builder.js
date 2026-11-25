@@ -4319,10 +4319,12 @@ const _UO_ROWS = [
   { id: "melee",  statKey: "melee_armor",  draftPfx: "melee"  },
   { id: "pierce", statKey: "pierce_armor", draftPfx: "pierce" },
   { id: "range",  statKey: "range",        draftPfx: "range"  },
+  { id: "min_range", statKey: "min_range", draftPfx: "min_range" },   // #135
   { id: "reload", statKey: "reload_time",  draftPfx: "reload" },
   { id: "speed",  statKey: "speed",        draftPfx: "speed"  },
   { id: "train",  statKey: "train_time",   draftPfx: "train"  },
   { id: "pop",    statKey: "pop",          draftPfx: "pop"    },   // #121: 0.5 as the Karambit
+  { id: "reflect", statKey: "reflect",     draftPfx: "reflect" },   // #138: % melee damage reflected
 ];
 const _UO_COSTS = ["food", "wood", "stone", "gold"];
 
@@ -4337,6 +4339,7 @@ function populateUUOverrides(unit) {
 
   // Range row visibility
   document.getElementById("uo-row-range").style.display = s?.ranged ? "" : "none";
+  document.getElementById("uo-row-min_range").style.display = s?.ranged ? "" : "none";
 
   // Advanced card
   const advCard = document.getElementById("uu-advanced-card");

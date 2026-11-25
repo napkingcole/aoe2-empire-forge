@@ -416,6 +416,11 @@ ATTRS: dict[str, dict] = {
     # accuracy" is an ADD of 35 to attribute 11.  Per unit like the two above,
     # and `ceiling` keeps a unit at or under 100% — vanilla never goes past it
     # (Thumb Ring and Warwolf SET 100), so what the engine does there is untested.
+    # #138.  Melee damage sent back to the attacker, in percent; written as
+    # a fraction, as Lamellar Armor ADDs 0.25 to attribute 118 for "reflect
+    # 25% melee damage".  Melee only (UGC guide); no unit ships with any.
+    "reflect":       {"label": "melee damage reflected", "ops": ("add",), "positive": True, "pct": True,
+                      "max": 100, "fraction": True, "fields": [118], "kinds": ("unit",)},
     "accuracy":      {"label": "accuracy", "ops": ("add",), "max": 100, "pct": True, "ceiling": 100,
                       "unit_field": "accuracy_percent", "fields": [11], "kinds": ("unit", "building")},
     # #114/#111.  Extra shots: attribute 102 (projectiles fired) and 107 (the
@@ -1642,7 +1647,7 @@ def effect_commands(eff: dict, selectors: list[tuple[int, int]]) -> list[EffectC
         fields = [_RES_COST[eff["resource"]]]
 
     if eff["op"] == "add":
-        cmd_type, d = EC_ADD, v
+        cmd_type, d = EC_ADD, (v / 100.0 if spec.get("fraction") else v)
     elif spec.get("faster"):
         cmd_type, d = EC_MULTIPLY, 1.0 / (1.0 + v / 100.0)
     else:

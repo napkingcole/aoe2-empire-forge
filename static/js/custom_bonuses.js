@@ -337,7 +337,7 @@ const _CB_SPEED_ATTRS  = new Set(["speed", "attack_speed", "train_speed", "build
                                   "research_speed", "work_rate", "instant"]);
 const _CB_COMBAT_ATTRS = new Set(["hp", "melee_armor", "pierce_armor", "melee_attack", "pierce_attack", "bonus_damage",
                                   "range", "los", "min_range", "no_min_range", "blast_radius", "accuracy", "regen",
-                                  "projectiles", "reach", "aura", "dot", "slow"]);
+                                  "projectiles", "reach", "aura", "dot", "slow", "reflect"]);
 const _CB_DOCK = 45;
 
 function _cbUnitEntry(id) { return (_cbCatalog?.units || []).find(u => u.id === id); }

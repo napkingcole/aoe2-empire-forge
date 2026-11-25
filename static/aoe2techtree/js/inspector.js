@@ -4,7 +4,7 @@
  *
  * Edits live in two maps that mirror the draft keys the build reads
  * (civ_overrides._apply_unit_edits / _apply_tech_edits):
- *   unit_edits {unit id: {hp, attack, melee, pierce, range, reload, speed, los,
+ *   unit_edits {unit id: {hp, attack, melee, pierce, range, min_range, reload, speed, los, reflect,
  *                         train, cost: {food, wood, stone, gold}, bonus: {cls: n},
  *                         armour: {cls: n | "immune"}}}
  *   tech_edits {tech id: {cost: {...}, time}}
@@ -23,16 +23,20 @@
         ['melee',  'Melee armour',  1,   -SHORT,  SHORT, () => true],
         ['pierce', 'Pierce armour', 1,   -SHORT,  SHORT, () => true],
         ['range',  'Range',         0.5,  0,      100,   i => i.fights],
+        // #135: shown once the unit has a range of its own (Skirmisher 1, Mangonel 3).
+        ['min_range', 'Minimum range', 0.5, 0,    100,   i => i.fights && (i.range > 0 || i.min_range > 0)],
         ['reload', 'Reload time',   0.05, 0.1,    100,   i => i.fights],
         ['speed',  'Speed',         0.01, 0,      10,    i => i.moves],
         ['los',    'Line of sight', 1,    0,      100,   () => true],
         // Population taken (#121): 0.5 as the Karambit Warrior, 2 as the Sannahya.
         ['pop',    'Population',    0.5,  0,      100,   i => i.pop != null],
+        // #138: % of melee damage sent back to the attacker (Lamellar Armor: 25).
+        ['reflect', 'Melee damage reflected %', 1, 0,  100,   i => i.kind === 'unit'],
     ];
     // The game's stat icons (static/icons/properties, as on the review step).
     const STAT_ICON = { hp: 'heart', attack: 'attack', melee: 'armor', pierce: 'pierce_armor',
-                        range: 'range', reload: 'reload_time', speed: 'speed', los: 'line_of_sight',
-                        pop: 'fa-solid fa-people-group' };
+                        range: 'range', min_range: 'range', reload: 'reload_time', speed: 'speed',
+                        los: 'line_of_sight', pop: 'fa-solid fa-people-group', reflect: 'fa-solid fa-rotate-left' };
     const statIcon = f => STAT_ICON[f].startsWith('fa-')
         ? `<i class="${STAT_ICON[f]}" style="font-size:.8rem;opacity:.8"></i>`
         : `<img src="/static/icons/properties/${STAT_ICON[f]}.png" alt="">`;
