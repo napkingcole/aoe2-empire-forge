@@ -374,6 +374,31 @@ def _apply_uu_overrides(dat, slot: int, uu_info: dict | None, draft: dict,
             if u and u.type_50:
                 u.type_50.break_off_combat = int(u.type_50.break_off_combat or 0) | 1
 
+    # On hit (#133): damage over time and a slow, the Liao Dao's and the White
+    # Feather Guard's — a task on the unit (action 157) and Combat Ability bit
+    # 128, from the start.  The bit wakes every such task on the unit, so a
+    # card that waits (an age, a unique tech) to give it one comes on early.
+    hits = []
+    if flags.get("dot_damage"):
+        hits.append(("dot", flags["dot_damage"], flags.get("dot_secs"), flags.get("dot_kind")))
+    if flags.get("slow_pct"):
+        hits.append(("slow", flags["slow_pct"], flags.get("slow_secs"), None))
+    if hits:
+        from civ_appender import add_stinger_task
+        import custom_bonus
+        for u, _ in tiers:
+            if not (u and u.type_50 and u.bird):
+                continue
+            ca = int(u.type_50.break_off_combat or 0)
+            if not ca & custom_bonus._STINGER_BIT and any(t.action_type == 157 for t in u.bird.tasks):
+                print("       WARNING: the unique unit's on-hit trait also switches on an on-hit "
+                      "card that waits for an age or a tech: it works from the start.")
+            for kind, value, secs, word in hits:
+                hit = custom_bonus.norm_stinger(kind, value, secs, word)
+                if hit:
+                    add_stinger_task(dat, u, kind, hit["value"], hit["secs"])
+            u.type_50.break_off_combat = ca | custom_bonus._STINGER_BIT
+
     if flags.get("bonus_dmg_resist") is not None:
         pct = float(flags["bonus_dmg_resist"])
         resistance = max(0.0, min(1.0, 1.0 - pct / 100.0))

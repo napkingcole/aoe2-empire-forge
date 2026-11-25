@@ -4185,6 +4185,32 @@ def _aura_template(dat: DatFile):
                  if t.action_type == _AURA_ACTION), None)
 
 
+# On-hit tasks (#133): copied from the game's own — the Liao Dao's bleed, the
+# White Feather Guard's slow (custom_bonus.STINGERS) — with the amount and the
+# seconds set.  Switched on by Combat Ability bit 128.
+_STINGER_ACTION = 157
+
+
+def add_stinger_task(dat: DatFile, unit, kind: str, value: float, secs: float) -> bool:
+    """Append an on-hit task of `kind` ("dot"/"slow") to `unit`; False when the
+    game has no template to copy.  Doesn't touch the switch (bit 128)."""
+    import custom_bonus
+    spec = custom_bonus.STINGERS[kind]
+    units = dat.civs[0].units
+    src = units[spec["template"]] if spec["template"] < len(units) else None
+    template = next((t for t in (src.bird.tasks if src is not None and src.bird else ())
+                     if t.action_type == _STINGER_ACTION
+                     and int(t.search_wait_time) == spec["attr"]), None)
+    if template is None or unit is None or unit.bird is None:
+        return False
+    t = deepcopy(template)
+    t.id = len(unit.bird.tasks)
+    t.work_value_1 = custom_bonus.stinger_task_value(kind, value, secs)
+    t.work_value_2 = float(secs)
+    unit.bird.tasks.append(t)
+    return True
+
+
 _TRICKLE_RESOURCES = tuple(range(103, 134))
 _GENERATE_ACTION = 151
 _FEITORIA = 1021
@@ -4543,6 +4569,43 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
         reg[key] = out
         return out
 
+    # An on-hit effect (custom effects "dot" and "slow", #133): its task on
+    # this civ's own copies of the units, once per card effect; returns the
+    # units for the card to switch on (bit 128).  As with auras, a unit with
+    # the bit off has any task the bit would wake dropped first — none ship
+    # that way, but a dormant one would come on with ours.
+    def stinger_sources(selectors, eff):
+        reg = getattr(dat, "_ef_stingers", None)
+        if reg is None:
+            reg = dat._ef_stingers = {}
+        ids = {a for a, _ in selectors if a >= 0}
+        classes = {b for a, b in selectors if a < 0 and b >= 0}
+        ids |= {i for i, u in enumerate(units) if u is not None and u.class_ in classes}
+        ids = sorted(i for i in ids if i < n_units and units[i] is not None
+                     and units[i].bird is not None and units[i].type_50 is not None
+                     and units[i].type != 80)                       # units only
+        key = (civ_index, tuple(ids), json.dumps(eff, sort_keys=True))
+        if key in reg:
+            return reg[key]
+        cleared = getattr(dat, "_ef_stinger_cleared", None)
+        if cleared is None:
+            cleared = dat._ef_stinger_cleared = set()
+        out = []
+        for uid in ids:
+            u = units[uid]
+            if not int(u.type_50.break_off_combat or 0) & custom_bonus._STINGER_BIT \
+                    and (civ_index, uid) not in cleared:
+                u.bird.tasks[:] = [t for t in u.bird.tasks if t.action_type != _STINGER_ACTION]
+                for k, t in enumerate(u.bird.tasks):
+                    t.id = k
+            cleared.add((civ_index, uid))
+            if not add_stinger_task(dat, u, eff["attr"], eff["value"], eff["secs"]):
+                print("       WARNING: on-hit effect: no task in this game to copy — skipped")
+                break
+            out.append(uid)
+        reg[key] = out
+        return out
+
     # A Combat Ability bit a card switches on (auras 32, volleys 16): ADDed
     # once per unit, by the first card that asks, and never when the unit
     # already carries it — an ADD of a bit it has would carry into the next.
@@ -4570,6 +4633,8 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
             return u.type_50.blast_attack_level if u is not None and u.type_50 is not None else None
         if kind == "aura":
             return [] if team else aura_sources(*arg)
+        if kind == "stinger":
+            return [] if team else stinger_sources(*arg)
         if kind == "has_building":
             marker = marker_of(arg)
             return not tree_buildings or any(marker is not None and marker_of(b) == marker

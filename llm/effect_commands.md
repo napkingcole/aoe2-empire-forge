@@ -68,7 +68,7 @@ a = unit_id   b = -1   c = attribute_id   d = multiplier
 | 60  | ATTR_RECHARGE_RATE | Charge attack recharge rate |
 | 61  | ATTR_CHARGE_EVENT  | Charge trigger (1=on attack) |
 | 62  | ATTR_CHARGE_TYPE   | Charge type (1=melee) |
-| 63  | ATTR_HEAL_RATE     | Passive heal aura rate |
+| 63  | ATTR_COMBAT_ABILITY | Bit field: 1 ignore armour, 16 volley, 32 auras (task 155), 64 aura onto self, 128 Stinger (task 157). See advanced_techniques.md |
 | 101 | ATTR_TRAIN_TIME    | Unit creation time |
 | 102 | ATTR_EXTRA_PROJ_1  | Extra projectile count (part 1 of 2) |
 | 107 | ATTR_EXTRA_PROJ_2  | Extra projectile count (part 2 of 2) |

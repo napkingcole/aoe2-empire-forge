@@ -19,7 +19,7 @@ If you are a human contributor: please add to these files when you discover new 
 - `unit_quirks.md` — Unit enabling/trainability, orphan patterns, special unit slots
 - `resource_ids.md` — Standard and civ-specific resource IDs
 - `known_limitations.md` — Documented engine constraints with confirmed workarounds
-- `advanced_techniques.md` — New unit creation, hero units, auras, charge, multi-building training, age-scaling bonuses, task-based gold
+- `advanced_techniques.md` — New unit creation, hero units, auras, Stinger (damage over time / slow on hit), ground fire, charge, multi-building training, age-scaling bonuses, task-based gold
 
 ## Extended Reference
 

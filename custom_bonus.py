@@ -250,6 +250,61 @@ AURA_STATS: dict[str, dict] = {
 }
 AURA_RANGE = (1, 20, 8)          # min, max, default — the game's run 3 to 16
 
+# #133.  On-hit effects: each hit changes one stat of the target for a few
+# seconds.  The game's own are a DAT task on the attacker (action 157,
+# "Stinger"), switched on by Combat Ability bit 128 — the Liao Dao's bleed, the
+# White Feather Guard's slow; Curare (Tupi) writes the same task from its
+# script.  search_wait_time names the stat, work_value_1 the amount,
+# work_value_2 the seconds:
+#   damage over time  regeneration (109), in HP per MINUTE, negative: the Liao
+#                     Dao's -180 for 3 s is 9 damage; Curare's -20 for 15 s, 5
+#   slow              movement speed (5), a fraction: the White Feather Guard's
+#                     and Bolas Rider's -0.15 for 10 s
+# Both hit everything but buildings, siege and ships (class -1448), as all of
+# the game's do.  The stats panel shows the one damage-over-time icon, a blood
+# drop, whatever the word: the game has no poison or fire icon.
+STINGERS: dict[str, dict] = {
+    "dot":  {"attr": 109, "template": 1920, "max": 100, "secs": (1, 60, 15), "default": 5},   # Liao Dao
+    "slow": {"attr": 5,   "template": 1959, "max": 90,  "secs": (1, 60, 10), "default": 15},  # White Feather Guard
+}
+DOT_KINDS = ("poison", "bleed", "burn")
+_STINGER_BIT = 128
+
+
+def stinger_task_value(kind: str, value: float, secs: float) -> float:
+    """work_value_1 for `value` (damage per hit, or % slower) over `secs`."""
+    if kind == "dot":
+        return -float(value) * 60.0 / float(secs)
+    return -float(value) / 100.0
+
+
+def stinger_text(kind: str, value: float, secs: float, word: str | None = None) -> str:
+    if kind == "dot":
+        return f"each hit deals {_fmt_num(value)} {word or 'poison'} damage over {_fmt_num(secs)} seconds"
+    return f"each hit slows the target {_fmt_num(value)}% for {_fmt_num(secs)} seconds"
+
+
+def norm_stinger(kind: str, value, secs, word=None) -> dict | None:
+    """A cleaned on-hit effect {value, secs[, kind]}, or None if it does nothing."""
+    spec = STINGERS[kind]
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    lo, hi, default = spec["secs"]
+    try:
+        secs = float(secs if secs is not None else default)
+    except (TypeError, ValueError):
+        secs = default
+    value = min(value, spec["max"])
+    if value <= 0:
+        return None
+    out = {"value": int(value) if value == int(value) else value,
+           "secs": int(max(lo, min(hi, round(secs))))}
+    if kind == "dot":
+        out["kind"] = word if word in DOT_KINDS else DOT_KINDS[0]
+    return out
+
 
 def aura_task_value(stat: str, value: float) -> tuple[float, bool]:
     """(work_value_1, multiply flag) for an aura of +`value` (% or flat)."""
@@ -387,6 +442,13 @@ ATTRS: dict[str, dict] = {
     # group or villager job) and its range.  See the "aura" resolver.
     "aura":          {"label": "aura", "ops": ("add",), "positive": True, "aura": True,
                       "fields": [], "kinds": ("unit", "building", "job")},
+    # #133.  On hit: damage over time (the player names it poison, bleed or
+    # burn) and a slow.  Tasks on the units (the build), switched on by the
+    # card — see STINGERS and the "stinger" resolver.  Units only.
+    "dot":           {"label": "damage over time", "ops": ("add",), "positive": True, "stinger": True,
+                      "fields": [], "kinds": ("unit",)},
+    "slow":          {"label": "slows on hit", "ops": ("add",), "positive": True, "stinger": True,
+                      "pct": True, "fields": [], "kinds": ("unit",)},
     # ── Techs ── (EC_TECH_COST / EC_TECH_TIME; see tech_effect_commands)
     "tech_cost":     {"label": "cost",             "ops": ("mul", "add"),                        "kinds": ("tech",)},
     "research_speed":{"label": "research speed",   "ops": ("mul",), "faster": True,             "kinds": ("tech",)},
@@ -826,6 +888,9 @@ def catalog() -> dict:
                        for k, v in AURA_STATS.items()],
         "aura_affects": aura_affects_options(),
         "aura_range": {"min": AURA_RANGE[0], "max": AURA_RANGE[1], "default": AURA_RANGE[2]},
+        "stingers": {k: {"max": v["max"], "default": v["default"], "secs_min": v["secs"][0],
+                         "secs_max": v["secs"][1], "secs_default": v["secs"][2]} for k, v in STINGERS.items()},
+        "dot_kinds": list(DOT_KINDS),
         "tokens": {k: {"word": w, "icon": f"/static/icons/{icon}"} for k, (w, icon) in TEXT_TOKENS.items()},
     }
 
@@ -878,8 +943,9 @@ def _norm_card(raw) -> dict | None:
     if when.get("steps"):
         effects = [e for e in effects if e["attr"] != "cost_set"]
     if when.get("relics"):
-        # Switched on, not stacked: an aura is the same at one relic as at four.
-        effects = [e for e in effects if e["attr"] != "aura"]
+        # Switched on, not stacked: an aura is the same at one relic as at four,
+        # and so is an on-hit effect.
+        effects = [e for e in effects if not (ATTRS[e["attr"]].get("aura") or ATTRS[e["attr"]].get("stinger"))]
     named: dict[str, int] = {}
     for i, e in enumerate(effects):
         if e["attr"] == "cost_set":
@@ -1064,6 +1130,11 @@ def _norm_effect(raw) -> dict | None:
             rng = default
         rng = max(lo, min(hi, round(rng)))
         out.update(value=min(out["value"], AURA_STATS[stat]["max"]), stat=stat, affects=affects, range=int(rng))
+    if spec.get("stinger"):
+        hit = norm_stinger(raw["attr"], out["value"], raw.get("secs"), raw.get("kind"))
+        if hit is None:
+            return None
+        out.update(hit)
     if raw["attr"] == "resources":
         res = raw.get("resource", "gold")
         out["resource"] = res if res in CIV_RESOURCES else "gold"
@@ -1123,7 +1194,7 @@ def _norm_stepped_effect(raw) -> dict | None:
     spec = ATTRS.get(raw.get("attr"))
     if spec is None:
         return None
-    if spec.get("novalue") or spec.get("aura"):
+    if spec.get("novalue") or spec.get("aura") or spec.get("stinger"):
         return _norm_effect(raw)                 # an aura doesn't grow: it comes with the first step
     raw_steps = raw.get("steps")
     if not isinstance(raw_steps, dict):
@@ -1202,6 +1273,8 @@ def effect_text(eff: dict, target: dict | None = None) -> str:
         amount = f"+{_fmt_num(v)}{'%' if st.get('pct') else ''}"
         return (f"gives nearby {_aura_affects_label(eff['affects'])} {amount} {st['label']} "
                 f"(range {eff['range']})")
+    if spec.get("stinger"):
+        return stinger_text(eff["attr"], v, eff["secs"], eff.get("kind"))
     if eff["attr"] == "cost_set":
         text = f"costs {_fmt_num(v)} {eff['resource']}"
     elif eff["attr"] == "trickle":
@@ -1715,6 +1788,13 @@ def _plain_commands(card: dict, line_of, resolve=None) -> list[EffectCommand]:
                 cmds.extend(EffectCommand(type=EC_ADD, a=uid, b=-1, c=_COMBAT_ABILITY, d=float(_AURA_BIT))
                             for uid, _ in resolve("aura", (sel, eff))
                             if resolve("ability_bit", (uid, _AURA_BIT, eff)))
+        elif spec.get("stinger"):
+            # The same, for an on-hit effect: its task on the units (the
+            # build), then Combat Ability bit 128 — what Curare's script ADDs.
+            if resolve:
+                cmds.extend(EffectCommand(type=EC_ADD, a=uid, b=-1, c=_COMBAT_ABILITY, d=float(_STINGER_BIT))
+                            for uid in resolve("stinger", (sel, eff))
+                            if resolve("ability_bit", (uid, _STINGER_BIT, eff)))
         elif eff["attr"] == "trickle":
             # The buildings get a generate task scaled by a civ resource of its
             # own; this card adds its rate to that resource (an add, so two
@@ -1800,6 +1880,8 @@ def team_problem(card: dict) -> str | None:
         return "Population space only works on this civ's own buildings."
     if any(e["attr"] == "aura" for e in card["effects"]):
         return "An aura is written onto this civ's own units and buildings, which allies don't have."
+    if any(ATTRS[e["attr"]].get("stinger") for e in card["effects"]):
+        return "An on-hit effect is written onto this civ's own units, which allies don't have."
     return None
 
 

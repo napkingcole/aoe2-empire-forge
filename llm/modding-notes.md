@@ -56,8 +56,8 @@ unit.speed
 unit.language_dll_name          # String ID for unit name displayed in UI
 unit.type_50.attacks            # List of AttackOrArmor (class_, amount)
 unit.type_50.armours            # List of AttackOrArmor (class_, amount)
-unit.type_50.blast_damage       # AOE secondary damage multiplier (negative = slow aura)
-unit.type_50.blast_attack_level # 0=none, 1=allies, 2=all, 3=resources
+unit.type_50.blast_damage       # AOE secondary damage multiplier (-5 on most melee units; NOT a slow)
+unit.type_50.blast_attack_level # attr 44: 0=everything incl. trees/resources, 1=+trees (Onager), 2=units only, 3=target only
 unit.type_50.max_range
 unit.type_50.displayed_attack
 unit.creatable.resource_costs   # List of ResearchResourceCost (type, amount, flag)
@@ -112,7 +112,7 @@ EffectCommand(type=EC_TYPE, a=unit_or_class, b=class_or_building, c=attribute, d
 | ATTR_RECHARGE_RATE | 60 | Charge attack recharge rate |
 | ATTR_CHARGE_EVENT | 61 | Charge trigger (0=off, 1=on attack) |
 | ATTR_CHARGE_TYPE | 62 | Charge type (1=melee bonus) |
-| ATTR_HEAL_RATE | 63 | Passive heal aura rate |
+| ATTR_COMBAT_ABILITY | 63 | Bit field: 32 auras, 128 Stinger/status on hit (see advanced_techniques.md) |
 | ATTR_TRAIN_TIME | 101 | Unit creation time |
 | ATTR_EXTRA_PROJ_1 | 102 | Extra projectile count part 1 |
 | ATTR_EXTRA_PROJ_2 | 107 | Extra projectile count part 2 |
@@ -241,16 +241,12 @@ clone.type_50.attacks[*].amount  = 25 # blast damage
 EC_SET(a=source_unit, b=-1, c=ATTR_DEAD_UNIT, d=float(clone_id))
 ```
 
-### Slow-on-Attack Aura (White Feather Guard Pattern)
+### Slow-on-Attack (White Feather Guard Pattern)
 
-Set directly on unit in DAT — **not settable via EffectCommand**:
-
-```python
-unit.type_50.blast_damage       = -5.0
-unit.type_50.blast_attack_level = 2
-```
-
-To gate this behind a tech, create a cloned "slow" unit with these fields pre-set (enabled=0), then use `EC_UPGRADE(base → slow_clone)` and `EC_ENABLE(slow_clone, 1)` in the tech effect.
+A Stinger: task 157 with `search_wait_time` 5 (movement speed),
+`work_value_1` −0.15, `work_value_2` 10 s, switched on by Combat Ability bit 128.
+NOT negative `blast_damage`, as this note used to say: that is on nearly every
+melee unit. See "Stinger" in advanced_techniques.md.
 
 ### Death Refund (Tupi Mechanism)
 

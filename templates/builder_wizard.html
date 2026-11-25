@@ -691,6 +691,56 @@
             </div>
           </div>
 
+          {# On hit (#133): the Liao Dao's bleed / Curare's poison, and the
+             White Feather Guard's slow — a task on the unit (action 157)
+             switched on by Combat Ability bit 128.  The word is the player's;
+             the game shows one blood-drop icon for every kind. #}
+          <div class="col-12">
+            <div class="form-check">
+              <input class="form-check-input ua-check" type="checkbox" id="ua-dot">
+              <label class="form-check-label small fw-semibold" for="ua-dot">
+                Damage Over Time
+              </label>
+              <div class="form-text mt-0">Each hit keeps hurting the target for a few seconds, as the Liao Dao's bleed and the Tupi's Curare poison. Not against buildings, siege or ships.</div>
+            </div>
+            <div class="ua-dot-inputs d-none ms-4 mt-2">
+              <div class="d-flex gap-2 align-items-center flex-wrap">
+                <input type="text" id="ua-dot-damage" class="form-control form-control-sm"
+                       style="width:60px;" pattern="[1-9][0-9]*" inputmode="numeric" placeholder="5" autocomplete="off" aria-label="Damage per hit">
+                <select id="ua-dot-kind" class="form-select form-select-sm" style="width:auto;" aria-label="Kind of damage">
+                  <option value="poison">poison damage</option>
+                  <option value="bleed">bleed damage</option>
+                  <option value="burn">burn damage</option>
+                </select>
+                <span class="small text-muted">over</span>
+                <input type="text" id="ua-dot-secs" class="form-control form-control-sm"
+                       style="width:60px;" pattern="[1-9][0-9]*" inputmode="numeric" placeholder="15" autocomplete="off" aria-label="Seconds">
+                <span class="small text-muted">seconds</span>
+              </div>
+              <div class="form-text mt-1">Liao Dao: 9 over 3 s. Curare: 5 over 15 s. The game shows the same blood-drop icon for every kind.</div>
+            </div>
+          </div>
+
+          <div class="col-12">
+            <div class="form-check">
+              <input class="form-check-input ua-check" type="checkbox" id="ua-slow">
+              <label class="form-check-label small fw-semibold" for="ua-slow">
+                Slows on Hit
+              </label>
+              <div class="form-text mt-0">Each hit slows the target for a few seconds, as the White Feather Guard. Not against buildings, siege or ships.</div>
+            </div>
+            <div class="ua-slow-inputs d-none ms-4 mt-2">
+              <div class="d-flex gap-2 align-items-center">
+                <input type="text" id="ua-slow-pct" class="form-control form-control-sm"
+                       style="width:60px;" pattern="[1-9][0-9]?" inputmode="numeric" placeholder="15" autocomplete="off" aria-label="Percent slower">
+                <span class="small text-muted">% slower for</span>
+                <input type="text" id="ua-slow-secs" class="form-control form-control-sm"
+                       style="width:60px;" pattern="[1-9][0-9]*" inputmode="numeric" placeholder="10" autocomplete="off" aria-label="Seconds">
+                <span class="small text-muted">seconds</span>
+              </div>
+            </div>
+          </div>
+
           {# Bonus Damage Resistance #}
           <div class="col-12">
             <div class="form-check">

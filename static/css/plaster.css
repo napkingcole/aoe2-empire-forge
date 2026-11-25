@@ -2051,6 +2051,8 @@ img.card-main-image {
 .cb-effect .cb-aura-stat, .cb-effect .cb-aura-affects { flex: 1 1 9rem; width: auto; }
 .cb-effect .cb-aura-range { display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
 .cb-effect .cb-aura-range input { width: 4.2rem; }
+/* An on-hit row: amount, kind of damage, seconds (#133). */
+.cb-effect .cb-dot-kind { flex: 0 1 9rem; width: auto; }
 .cb-op-fixed { min-width: 4rem; }
 .cb-preview { padding: .4rem .6rem; background: var(--parch-mid); border-radius: var(--r-sm); color: var(--ink-mid); }
 

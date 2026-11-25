@@ -4677,6 +4677,22 @@ function _uaLoad() {
   if (ra) ra.value = flags.regen_amount  ?? "";
   if (ri) ri.value = flags.regen_interval ?? "";
 
+  // On hit (#133): damage over time and a slow.
+  _uaSetCheck("ua-dot", flags.dot_damage);
+  document.querySelector(".ua-dot-inputs")?.classList.toggle("d-none", !flags.dot_damage);
+  const dd = document.getElementById("ua-dot-damage");
+  const dsec = document.getElementById("ua-dot-secs");
+  const dkind = document.getElementById("ua-dot-kind");
+  if (dd) dd.value = flags.dot_damage ?? "";
+  if (dsec) dsec.value = flags.dot_secs ?? "";
+  if (dkind) dkind.value = flags.dot_kind || "poison";
+  _uaSetCheck("ua-slow", flags.slow_pct);
+  document.querySelector(".ua-slow-inputs")?.classList.toggle("d-none", !flags.slow_pct);
+  const sp = document.getElementById("ua-slow-pct");
+  const ssec = document.getElementById("ua-slow-secs");
+  if (sp) sp.value = flags.slow_pct ?? "";
+  if (ssec) ssec.value = flags.slow_secs ?? "";
+
   _uaSetCheck("ua-bonus-resist", flags.bonus_dmg_resist);
   document.querySelector(".ua-bonus-resist-inputs")?.classList.toggle("d-none", !flags.bonus_dmg_resist);
   const br = document.getElementById("ua-bonus-resist-pct");
@@ -4717,7 +4733,8 @@ function _uaSave(key, val) {
 }
 
 // Only count top-level traits (checkbox-gated), not sub-inputs like regen_amount.
-const _UA_TOP_FLAGS = new Set(["no_convert","trample","ignores_armor","regen_hp","bonus_dmg_resist","charge_pool","defense_charge"]);
+const _UA_TOP_FLAGS = new Set(["no_convert","trample","ignores_armor","regen_hp","bonus_dmg_resist","charge_pool","defense_charge",
+                               "dot_damage","slow_pct"]);
 // The vanilla recharge for each defensive charge: Iron Pagoda, Shrivamsha Rider.
 const _UA_DEFENSE_SECS = { melee: 40, ranged: 4 };
 
@@ -4745,6 +4762,34 @@ function _wireUUAdvanced() {
     ?.addEventListener("input", e => _uaSave("regen_amount", e.target.value ? Number(e.target.value) : null));
   document.getElementById("ua-regen-interval")
     ?.addEventListener("input", e => _uaSave("regen_interval", e.target.value ? Number(e.target.value) : null));
+
+  // On hit: ticking writes the amounts shown (or the defaults: Curare's 5 over
+  // 15 s, the White Feather Guard's 15% for 10 s); unticking clears them.
+  document.getElementById("ua-dot")?.addEventListener("change", e => {
+    const on = e.target.checked;
+    _uaSave("dot_damage", on ? (Number(document.getElementById("ua-dot-damage")?.value) || 5) : null);
+    _uaSave("dot_secs", on ? (Number(document.getElementById("ua-dot-secs")?.value) || 15) : null);
+    _uaSave("dot_kind", on ? (document.getElementById("ua-dot-kind")?.value || "poison") : null);
+    document.querySelector(".ua-dot-inputs")?.classList.toggle("d-none", !on);
+    if (on) document.getElementById("ua-dot-damage")?.focus();
+  });
+  document.getElementById("ua-dot-damage")
+    ?.addEventListener("input", e => { if (Number(e.target.value) > 0) _uaSave("dot_damage", Number(e.target.value)); });
+  document.getElementById("ua-dot-secs")
+    ?.addEventListener("input", e => _uaSave("dot_secs", Number(e.target.value) > 0 ? Number(e.target.value) : 15));
+  document.getElementById("ua-dot-kind")
+    ?.addEventListener("change", e => { if (document.getElementById("ua-dot")?.checked) _uaSave("dot_kind", e.target.value); });
+  document.getElementById("ua-slow")?.addEventListener("change", e => {
+    const on = e.target.checked;
+    _uaSave("slow_pct", on ? (Number(document.getElementById("ua-slow-pct")?.value) || 15) : null);
+    _uaSave("slow_secs", on ? (Number(document.getElementById("ua-slow-secs")?.value) || 10) : null);
+    document.querySelector(".ua-slow-inputs")?.classList.toggle("d-none", !on);
+    if (on) document.getElementById("ua-slow-pct")?.focus();
+  });
+  document.getElementById("ua-slow-pct")
+    ?.addEventListener("input", e => { if (Number(e.target.value) > 0) _uaSave("slow_pct", Number(e.target.value)); });
+  document.getElementById("ua-slow-secs")
+    ?.addEventListener("input", e => _uaSave("slow_secs", Number(e.target.value) > 0 ? Number(e.target.value) : 10));
 
   document.getElementById("ua-bonus-resist")?.addEventListener("change", e => {
     const pct = Number(document.getElementById("ua-bonus-resist-pct")?.value) || 50;
