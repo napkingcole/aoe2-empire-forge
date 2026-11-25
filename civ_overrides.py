@@ -660,6 +660,26 @@ _UNIT_FORMS: dict[int, tuple[int, ...]] = {
 }
 _VILLAGER, _CIVILIAN_CLASS = 83, 4    # Loom reaches every villager by class 4
 
+
+def switch_partner(units, uid: int) -> int | None:
+    """The unit `uid` switches into and back: the War Chariot's Focus Fire and
+    Barrage (1962/1980), the Ratha's melee and ranged, the Immortal's, the Jian
+    Swordsman's.  The DAT keeps it in unit.nothing on both units; a one-way
+    link is something else (the Serjeant names the Donjon it builds, a Champi
+    the Outpost), so only a pair naming each other counts (#143)."""
+    u = units[uid] if 0 <= uid < len(units) else None
+    p = u.nothing if u is not None else -1
+    if p == uid or not 0 <= p < len(units) or units[p] is None or units[p].nothing != uid:
+        return None
+    return p
+
+
+def form_look(units, look: int) -> int:
+    """The look a unit's other form wears: the look's own other form when it
+    has one (an Immortal's ranged form on a ranged mode), else the same."""
+    p = switch_partner(units, look)
+    return look if p is None else p
+
 # Fields a form only takes if it already has that stat: the packed Trebuchet
 # neither attacks nor stands still, the unpacked one never moves.
 _COMBAT_FIELDS = ("attack", "range", "reload")
@@ -696,6 +716,9 @@ def unit_forms(dat, units, uid: int) -> list[int]:
         forms += [i for i, u in enumerate(units)
                   if u is not None and i != uid and u.class_ == _CIVILIAN_CLASS]
     forms += [f for f in _UNIT_FORMS.get(uid, ()) if f not in forms]
+    p = switch_partner(units, uid)
+    if p is not None and p not in forms:
+        forms.append(p)
     # Each age tech upgrades from the ORIGINAL building (12 -> 498, 12 -> 132,
     # 12 -> 20), and a later one may start from an earlier variant, so walk all.
     age_up: dict[int, set[int]] = {}
@@ -883,23 +906,34 @@ def _apply_unit_edits(dat, slot: int, overrides: dict) -> int:
         for _, u, is_node in each_form(uid):
             if is_node:
                 write_unit_stats(u, stats)
+                if e.get("bonus"):
+                    write_bonus_attacks(u, e["bonus"])
+                if e.get("armour"):
+                    write_armours(u, e["armour"])
             else:
-                now = read_unit_stats(u)
-                own = {k: now[k] + d for k, d in delta.items() if k in now}
-                for k in _COMBAT_FIELDS:
-                    if k in own and not _fights(u):
-                        own.pop(k)
-                if "speed" in own and not u.speed:
-                    own.pop("speed")
-                if "hp" in own:
-                    own["hp"] = max(1, int(own["hp"]))
-                write_unit_stats(u, own)
-            if e.get("bonus") and (is_node or _fights(u)):
-                write_bonus_attacks(u, e["bonus"])
-            # Armour on every form: a packed Trebuchet takes the same bonuses.
-            if e.get("armour"):
-                write_armours(u, e["armour"])
+                carry_to_form(u, delta, e)
     return len(touched)
+
+
+def carry_to_form(u, delta: dict, e: dict) -> None:
+    """A node's edit on another of its forms: the same difference, so the form
+    keeps its own (the War Chariot's Barrage keeps its own attack when the
+    Focus Fire gains 2).  A stat the form lacks stays unset."""
+    now = read_unit_stats(u)
+    own = {k: now[k] + d for k, d in delta.items() if k in now}
+    for k in _COMBAT_FIELDS:
+        if k in own and not _fights(u):
+            own.pop(k)
+    if "speed" in own and not u.speed:
+        own.pop("speed")
+    if "hp" in own:
+        own["hp"] = max(1, int(own["hp"]))
+    write_unit_stats(u, own)
+    if e.get("bonus") and _fights(u):
+        write_bonus_attacks(u, e["bonus"])
+    # Armour on every form: a packed Trebuchet takes the same bonuses.
+    if e.get("armour"):
+        write_armours(u, e["armour"])
 
 
 def edited_fields(dat, units, raw_edits) -> dict[int, set[str]]:
@@ -1211,6 +1245,12 @@ def _apply_unit_skins(dat, slot: int, overrides: dict, civ_result: dict) -> int:
             if src is not None and appearance_ok(src, units[uid]):
                 copy_unit_look(src, units[uid])
                 n += 1
+                p = switch_partner(units, uid)
+                if p is not None:
+                    other = dat.civs[0].units[form_look(dat.civs[0].units, look)]
+                    if appearance_ok(other, units[p]):
+                        copy_unit_look(other, units[p])
+                        n += 1
                 print(f"       {_shown(units[uid])}: {unit_label(dat, 0, look)}'s look")
             else:
                 civ_result.setdefault("warnings", []).append(

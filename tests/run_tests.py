@@ -140,6 +140,8 @@ TESTS: list[tuple[str, str, str]] = [
     ("tree panel upgrade filter",       "test_tree_steps_filter.py",    "build"),
     ("+ Add Unit lines",                "test_added_lines.py",          "build"),
     ("Real units in the tree",          "test_real_units.py",           "build"),
+    ("Units that switch modes (#143)",  "test_switch_modes.py",         "build"),
+    ("Added lines on regional units",   "test_regional_extensions.py",  "build"),
     ("Retired unit cards",              "test_retired_cards.py",        "build"),
     ("blank-civ seed (python)",         "test_full_seed.py",            "build"),
     ("Longship in the tree",            "test_longship_tree.py",        "build"),

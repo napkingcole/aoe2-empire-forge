@@ -2364,31 +2364,31 @@ def _civ_present_units(civ_def: dict, dat: DatFile | None = None,
     # "+ Add Unit" lines built for this civ (added_lines.apply_added_lines).
     if dat is not None and civ_index is not None:
         present |= getattr(dat, "_ef_added_units", {}).get(civ_index, set())
-    card_techs: set[int] = set()
+    card_techs = card_unlock_techs(civ_def)
     for entry in get_civ_bonuses(civ_def):
         if isinstance(entry, (list, tuple)) and entry:
             spec = _UNLOCK_UNIT_BONUSES.get(int(entry[0]))
             if spec:
                 present |= set(spec["units"])
-                card_techs |= set(spec["techs"])
     if dat is not None:
         if civ_index is not None:
             units = dat.civs[civ_index].units
-            own = lambda tid: dat.techs[tid].civ == civ_index    # noqa: E731
+            # The cards' own copies are made with the bonuses, after the tree
+            # page's added lines ask: until then the originals stand in.
+            own = lambda tid: dat.techs[tid].civ == civ_index or tid in card_techs    # noqa: E731
         else:
             units = dat.civs[1].units
             card_techs |= set(_KM_UU_TECHS.get(get_km_uu_index(civ_def), ()))
             own = card_techs.__contains__
         tree = set(_tree_unit_ids(civ_def))
         present -= tree - _trainable_tree_units(dat, units, tree, own)
-        if civ_index is None:
-            # A KM catalog unit's card makes its own tech at build time, so the
-            # template has nothing for `own` to find: the Caravel left out of
-            # the preview never met the demolition line on Dock button 8.
-            present |= tree & {u for bid, ids in KM_UNIT_CARDS.items()
-                               if any(e and int(e[0]) == bid for e in get_civ_bonuses(civ_def)
-                                      if isinstance(e, (list, tuple)))
-                               for u in ids}
+        # A KM catalog unit's card makes its own tech at build time, so until
+        # then there is nothing for `own` to find: the Caravel left out of the
+        # preview never met the demolition line on Dock button 8.
+        present |= tree & {u for bid, ids in KM_UNIT_CARDS.items()
+                           if any(e and int(e[0]) == bid for e in get_civ_bonuses(civ_def)
+                                  if isinstance(e, (list, tuple)))
+                           for u in ids}
         present |= _team_bonus_units(dat, civ_def)
         # Only on top of a real tree: an empty set means "bare tree, no
         # constraint" to every caller, and own-tech units alone would turn
@@ -2396,6 +2396,21 @@ def _civ_present_units(civ_def: dict, dat: DatFile | None = None,
         if civ_index is not None and present:
             present |= _own_tech_units(dat, civ_index)
     return present
+
+
+def card_unlock_techs(civ_def: dict) -> set[int]:
+    """The game's techs this civ's "Unlock ..." cards (a tree node stands in
+    for one) copy for it while the bonuses are applied: the War Chariot's
+    1065, the Immortal's 1114/1115.  Anything that looks before then — the
+    tree page's added lines — counts them as the civ's own; added_lines.
+    relink_card_techs points what it built at the copies afterwards."""
+    out: set[int] = set()
+    for entry in get_civ_bonuses(civ_def):
+        if isinstance(entry, (list, tuple)) and entry:
+            spec = _UNLOCK_UNIT_BONUSES.get(int(entry[0]))
+            if spec:
+                out |= set(spec["techs"])
+    return out
 
 
 def _own_tech_units(dat: DatFile, civ_index: int) -> set[int]:
@@ -3351,6 +3366,14 @@ def _replacement_units(civ_def: dict) -> frozenset:
     return frozenset(u for bid, spec in _UNLOCK_UNIT_BONUSES.items() if spec.get("replaces")
                      and (tree & set(spec["units"]) or bid in raw) for u in spec["units"]) \
         | (tree & _BUTTON_EIGHT_SHIPS)
+
+
+def _card_tech_copies(dat: DatFile, civ_index: int) -> dict[int, int]:
+    """{the game's tech: this civ's copy} for the unlock cards built so far
+    (see card_unlock_techs)."""
+    if not hasattr(dat, "_ef_card_tech_copies"):
+        dat._ef_card_tech_copies = {}
+    return dat._ef_card_tech_copies.setdefault(civ_index, {})
 
 
 def _rebuild_unlock_techs(dat: DatFile, civ_index: int, spec: dict) -> dict:
@@ -5244,6 +5267,7 @@ def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
     if bonus_id in _UNLOCK_UNIT_BONUSES and _UNLOCK_UNIT_BONUSES[bonus_id].get("rebuild"):
         spec = _UNLOCK_UNIT_BONUSES[bonus_id]
         made = _rebuild_unlock_techs(dat, civ_index, spec)
+        _card_tech_copies(dat, civ_index).update(made)
         print(f"       {spec['name']} unlocked: techs rebuilt for this civ {made}")
         _name_chronicles_units(dat, civ_index, spec, made, extra_strings, extra_unit_strings)
         return True
@@ -5263,6 +5287,8 @@ def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
             print(f"       WARNING: {spec['name']} unlock allocated no techs "
                   f"(bonus {bonus_id}) — unit will not appear")
             return True
+        _card_tech_copies(dat, civ_index).update(
+            {o: c for o, c in seen.items() if c != o and c != -1})
         print(f"       {spec['name']} unlocked: {len(allocated)} techs allocated "
               f"{spec['techs']}→{tuple(allocated)}")
         for uid, hp in spec.get("hp", {}).items():
@@ -8621,6 +8647,9 @@ def apply_civ(dat: DatFile, civ_def: dict, target_slot: int | None = None) -> di
     if "bonuses" in civ_def:
         bonus_results = _apply_bonuses(dat, civ_index, civ_def, tb_eff_id)
         bonus_results.setdefault("extra_unit_strings", [])
+        # The added lines were built first, against the game's unlock techs.
+        if added_lines.relink_card_techs(dat, civ_index):
+            print("       Added lines: requirements moved to this civ's unlock copies")
         # Bonus-allocated elite upgrade techs (e.g. Elite Caravel from bonus 69)
         # also have their research_location wiped by step 0; restore them now.
         for _clone_tid in bonus_results.get("bonus_tech_map", {}).values():
