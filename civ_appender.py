@@ -4447,6 +4447,10 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
                     [i for i, u in enumerate(units) if u is not None and u.class_ == b and u.creatable])
             fits, bad = [], []
             for uid in uids:
+                # The Mercenaries' unit is paid in its own token (resource
+                # 214); a cost card would add a price to the free units.
+                if uid == _MERCENARY_UU_SLOT and has_mercenary_unit(dat, civ_index):
+                    continue
                 plans = [(c.units[uid], plan(c.units[uid])) for c in civs
                          if uid < len(c.units) and c.units[uid] is not None and c.units[uid].creatable]
                 if not plans:
@@ -4587,7 +4591,11 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
             return {u for u in custom_bonus.with_forms(set(arg))
                     if u < n_units and units[u] is not None}
         if kind == "uu":
-            return set() if team else custom_bonus.with_forms({u for u in uu_ids if u >= 0})
+            if team:
+                return set()
+            # The Mercenaries' free Elites are the Elite too (#142).
+            merc = {_MERCENARY_UU_SLOT} if has_mercenary_unit(dat, civ_index) else set()
+            return custom_bonus.with_forms({u for u in uu_ids if u >= 0}) | merc
         if kind == "added_line":
             return set() if team else set(getattr(dat, "_ef_added_lines", {}).get((civ_index, arg), ()))
         if kind == "techs":
@@ -8854,6 +8862,7 @@ def apply_civ(dat: DatFile, civ_def: dict, target_slot: int | None = None) -> di
 
     print(f"       tech_tree_id(eff)={tt_eff_id}  team_bonus_id(eff)={tb_eff_id}  "
           f"TT_commands={_tt_cmd_count}  TB_commands={_tb_cmd_count}")
+    refresh_mercenary_unit(dat, civ_index)
     return {
         "civ_index":             civ_index,
         "lang_val":              lang_val,
@@ -9033,6 +9042,26 @@ def _setup_mercenary_uu_unit(dat: DatFile, civ_index: int, elite_uu_id: int) -> 
         ResourceCost(type=4, amount=1, flag=0),
     )
     dat.civs[civ_index].units[_MERCENARY_UU_SLOT] = clone
+    if not hasattr(dat, "_ef_mercenary_src"):
+        dat._ef_mercenary_src = {}
+    dat._ef_mercenary_src[civ_index] = elite_uu_id
+
+
+def has_mercenary_unit(dat: DatFile, civ_index: int) -> bool:
+    return civ_index in getattr(dat, "_ef_mercenary_src", {})
+
+
+def refresh_mercenary_unit(dat: DatFile, civ_index: int) -> None:
+    """Copy the finished Elite unique unit into the Mercenaries' slot again.
+
+    The slot is made when the UT is wired, before the unit's look, the unique
+    unit tab's stats and its name are written, so the free units at the
+    Castle came out as the Elite before any of that: a Gbeto dressed as the
+    Chakram Thrower trained as a plain Elite Gbeto (#142).  Called at the end
+    of apply_civ and of apply_civ_with_overrides."""
+    src = getattr(dat, "_ef_mercenary_src", {}).get(civ_index)
+    if src is not None:
+        _setup_mercenary_uu_unit(dat, civ_index, src)
 
 
 def _src_civ_uu_ids(dat: DatFile, civ_idx: int) -> tuple[set[int], set[int]]:

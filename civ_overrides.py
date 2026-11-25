@@ -1367,4 +1367,6 @@ def apply_civ_with_overrides(dat, civ_def: dict, slot: int,
     _apply_age_moves(dat, slot, overrides, civ_result)
     _apply_unit_skins(dat, slot, overrides, civ_result)
     _apply_unit_names(dat, slot, overrides, civ_result, uu_info)
+    from civ_appender import refresh_mercenary_unit
+    refresh_mercenary_unit(dat, slot)       # after the unique unit's look, stats and name (#142)
     return civ_result, uu_info

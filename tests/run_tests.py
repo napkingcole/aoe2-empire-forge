@@ -144,6 +144,7 @@ TESTS: list[tuple[str, str, str]] = [
     ("Units that switch modes (#143)",  "test_switch_modes.py",         "build"),
     ("Added lines on regional units",   "test_regional_extensions.py",  "build"),
     ("Chronicles names in pickers",     "test_chronicles_names.py",     "build"),
+    ("Cuman Mercenaries' free Elites",  "test_mercenary_unit.py",       "build"),
     ("Retired unit cards",              "test_retired_cards.py",        "build"),
     ("blank-civ seed (python)",         "test_full_seed.py",            "build"),
     ("Longship in the tree",            "test_longship_tree.py",        "build"),
