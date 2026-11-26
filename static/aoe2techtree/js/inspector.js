@@ -750,6 +750,7 @@
     function pickerShell() {
         // The wizard's unit preview lives in its <main>, which is hidden while
         // the tree is full screen: it opened at zero size, backdrop only.
+        window._ttEnsureStyles?.();             // outside the tree too: the starting scout (#134)
         const preview = document.getElementById('modal-unit-preview');
         if (preview && preview.parentElement !== document.body) document.body.appendChild(preview);
         if (pickerEl) return pickerEl;

@@ -2188,65 +2188,10 @@ function civ(civName) {
 // initialTree: [[unitIds], [buildingIds], [techIds]] — starting selection
 // relativepath: Flask static prefix, e.g. "/static"
 //
-window.showTechtree = function showTechtree(civName, initialTree, relativepath) {
-    relativepath = relativepath || '/static';
-    _imgroot  = relativepath + '/aoe2techtree/img';
-    _treeroot = relativepath + '/aoe2techtree/data/trees';
-    _locroot  = relativepath + '/aoe2techtree/data/locales';
-    _canEdit  = true;
-
-    // Normalise initialTree: [[units],[buildings],[techs]] or null/undefined
-    _localtree = {
-        units:     (initialTree && initialTree[0]) ? initialTree[0].slice() : [],
-        buildings: (initialTree && initialTree[1]) ? initialTree[1].slice() : [],
-        techs:     (initialTree && initialTree[2]) ? initialTree[2].slice() : [],
-    };
-
-    // Hide the rest of the page
-    document.querySelectorAll('body > *').forEach(el => { el.hidden = true; });
-
-    // Build overlay container
-    const container = document.createElement('div');
-    container.id = 'tt-container';
-    container.style.cssText = [
-        'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;overflow:hidden;',
-        'background:#c8a96e url("/static/aoe2techtree/img/Backgrounds/bg_aoe2_hd_paper.jpg") repeat;',
-    ].join('');
-
-    // Toolbar
-    const toolbar = document.createElement('div');
-    toolbar.id = 'tt-toolbar';
-    toolbar.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 10px;background:rgba(60,30,10,0.82);border-bottom:2px solid #7a5c2e;flex-shrink:0;';
-
-    const btnStyle = 'padding:5px 12px;border:1px solid rgba(255,255,255,0.25);border-radius:4px;cursor:pointer;font-size:13px;';
-    const mkBtn = (label, bg, fn) => {
-        const b = document.createElement('button');
-        b.textContent = label;
-        b.style.cssText = btnStyle + 'background:' + bg + ';color:#fff;';
-        b.onclick = fn;
-        return b;
-    };
-
-    const doneBtn  = mkBtn('Save & Exit Tech Tree', '#2c5729', _saveTechTree);
-    const fillBtn  = mkBtn('Enable All',     '#4a3a10', _fillAll);
-    const resetBtn = mkBtn('Disable All',    '#5a1a1a', _disableAll);
-    const hint     = document.createElement('span');
-    hint.style.cssText = 'color:#aaa;font-size:12px;margin-left:8px;';
-    hint.textContent = 'Click a unit, building or tech for its details. Shift-click to turn it on or off. '
-                     + 'The mouse wheel or the \u2190 \u2192 keys scroll the tree.';
-
-    toolbar.appendChild(doneBtn);
-    toolbar.appendChild(fillBtn);
-    toolbar.appendChild(resetBtn);
-    toolbar.appendChild(hint);
-    // The wizard's command meter (builder.js efMeter), pushed to the right.
-    const meter = document.createElement('button');
-    meter.className = 'ef-meter';
-    meter.style.marginLeft = 'auto';
-    meter.hidden = true;
-    toolbar.appendChild(meter);
-
-    // Inject tree-specific styles (no external CSS file loaded in wizard context)
+// The tree's styles (no external CSS file is loaded in the wizard).  Also the
+// unit picker's, which opens outside the tree too (the starting scout, #134).
+function _ttEnsureStyles() {
+    if (document.getElementById('tt-tree-styles')) return;
     const ttStyle = document.createElement('style');
     ttStyle.id = 'tt-tree-styles';
     ttStyle.textContent = `
@@ -2444,6 +2389,75 @@ window.showTechtree = function showTechtree(civName, initialTree, relativepath) 
         .tt-insp-reset { margin-top: 18px; width: 100%; padding: 6px; font-family: 'Cinzel', serif; letter-spacing: .04em; }
     `;
     document.head.appendChild(ttStyle);
+}
+window._ttEnsureStyles = _ttEnsureStyles;
+
+window.showTechtree = function showTechtree(civName, initialTree, relativepath) {
+    relativepath = relativepath || '/static';
+    _imgroot  = relativepath + '/aoe2techtree/img';
+    _treeroot = relativepath + '/aoe2techtree/data/trees';
+    _locroot  = relativepath + '/aoe2techtree/data/locales';
+    _canEdit  = true;
+
+    // Normalise initialTree: [[units],[buildings],[techs]] or null/undefined
+    _localtree = {
+        units:     (initialTree && initialTree[0]) ? initialTree[0].slice() : [],
+        buildings: (initialTree && initialTree[1]) ? initialTree[1].slice() : [],
+        techs:     (initialTree && initialTree[2]) ? initialTree[2].slice() : [],
+    };
+
+    // Hide the rest of the page
+    // Not the modals parked on <body> (the unit picker, the unit preview): one
+    // opened before the tree (the starting scout's picker) stayed hidden in it,
+    // a backdrop with nothing on it.  Only what this hides is shown again.
+    document.querySelectorAll('body > *').forEach(el => {
+        if (el.hidden || el.matches('.modal, .modal-backdrop, .toast-container, script, style')) return;
+        el.hidden = true;
+        el.dataset.ttHid = '1';
+    });
+
+    // Build overlay container
+    const container = document.createElement('div');
+    container.id = 'tt-container';
+    container.style.cssText = [
+        'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;overflow:hidden;',
+        'background:#c8a96e url("/static/aoe2techtree/img/Backgrounds/bg_aoe2_hd_paper.jpg") repeat;',
+    ].join('');
+
+    // Toolbar
+    const toolbar = document.createElement('div');
+    toolbar.id = 'tt-toolbar';
+    toolbar.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 10px;background:rgba(60,30,10,0.82);border-bottom:2px solid #7a5c2e;flex-shrink:0;';
+
+    const btnStyle = 'padding:5px 12px;border:1px solid rgba(255,255,255,0.25);border-radius:4px;cursor:pointer;font-size:13px;';
+    const mkBtn = (label, bg, fn) => {
+        const b = document.createElement('button');
+        b.textContent = label;
+        b.style.cssText = btnStyle + 'background:' + bg + ';color:#fff;';
+        b.onclick = fn;
+        return b;
+    };
+
+    const doneBtn  = mkBtn('Save & Exit Tech Tree', '#2c5729', _saveTechTree);
+    const fillBtn  = mkBtn('Enable All',     '#4a3a10', _fillAll);
+    const resetBtn = mkBtn('Disable All',    '#5a1a1a', _disableAll);
+    const hint     = document.createElement('span');
+    hint.style.cssText = 'color:#aaa;font-size:12px;margin-left:8px;';
+    hint.textContent = 'Click a unit, building or tech for its details. Shift-click to turn it on or off. '
+                     + 'The mouse wheel or the \u2190 \u2192 keys scroll the tree.';
+
+    toolbar.appendChild(doneBtn);
+    toolbar.appendChild(fillBtn);
+    toolbar.appendChild(resetBtn);
+    toolbar.appendChild(hint);
+    // The wizard's command meter (builder.js efMeter), pushed to the right.
+    const meter = document.createElement('button');
+    meter.className = 'ef-meter';
+    meter.style.marginLeft = 'auto';
+    meter.hidden = true;
+    toolbar.appendChild(meter);
+
+    _ttEnsureStyles();
 
     // Help panel
     const helptext = document.createElement('div');
@@ -2558,7 +2572,7 @@ function _closeTreeOverlay() {
     const container = document.getElementById('tt-container');
     if (container) container.remove();
     document.getElementById('tt-tree-styles')?.remove();
-    document.querySelectorAll('body > *').forEach(el => { el.hidden = false; });
+    document.querySelectorAll('body > [data-tt-hid]').forEach(el => { el.hidden = false; delete el.dataset.ttHid; });
     _canEdit = false;
     focusedNodeId = null;
 }
