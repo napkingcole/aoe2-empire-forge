@@ -472,15 +472,52 @@ const SCENE_SLOTS = {
   starting_scout: {
     title:   "Select Starting Scout",
     select:  "scout-select",
-    options: () => window._metaScouts || [],
+    // The game's four, then any other unit the draft starts with (#134).
+    options: () => {
+      const base = window._metaScouts || [];
+      const v = draft.starting_scout;
+      return v != null && !base.some(o => o.value === v)
+        ? [...base, { value: v, label: SCENE_SLOTS.starting_scout.name(v), example: "your pick" }] : base;
+    },
     get:     () => draft.starting_scout ?? 448,
     set:     v => { draft.starting_scout = v; },
     art:      v => _sceneArt("starting_scout", v),
     fallback: v => `/static/img/scene/scouts/scout_${v}.webp`,
-    name:    v => (window._metaScouts || []).find(o => o.value === v)?.label || `#${v}`,
+    name:    v => (window._metaScouts || []).find(o => o.value === v)?.label || _scoutNames[v] || `Unit ${v}`,
     caption: v => SCENE_SLOTS.starting_scout.name(v),
   },
 };
+
+// Any unit as the starting scout (#134): names of picks outside the game's
+// four, from the tree's unit catalog (inspector.js unitName).
+const _scoutNames = {};
+
+async function _learnScoutName(v) {
+  if (v == null || (window._metaScouts || []).some(o => o.value === v) || _scoutNames[v]) return;
+  const name = await window.ttInspector?.unitName?.(v);
+  if (name) {
+    _scoutNames[v] = name;
+    populateScoutSelect(window._metaScouts || [], draft.starting_scout);
+    renderScene();
+  }
+}
+
+// The tree's unit picker, for the scout: any land unit, owned or not.
+function pickAnyScout() {
+  window.ttInspector?.pickUnit({
+    title: "Choose a starting scout",
+    sub: "Any land unit, even one your civilization can't train — the Incas start with a Champi Runner. It is the one unit you start with beside your Villagers.",
+    current: draft.starting_scout ?? 448,
+    onPick: (id, preset) => {
+      if (id == null) return;
+      if (preset && preset.skin) return;       // a Chronicles version is a line's look, not a unit of its own
+      const row = (window._metaScouts || []).find(o => o.value === id);
+      if (!row) window.ttInspector.unitName(id).then(n => { if (n) { _scoutNames[id] = n; populateScoutSelect(window._metaScouts || [], id); renderScene(); } });
+      setSceneValue("starting_scout", id);
+      populateScoutSelect(window._metaScouts || [], id);
+    },
+  });
+}
 
 const WOODEN_CASTLES_CARD = 460;
 const WOODEN_FORT_UNIT    = 2600;
@@ -782,8 +819,20 @@ function openScenePicker(key) {
     items.push({ value: -1, label: slot.defaultLabel || DEFAULT_OPTION_LABEL });
   }
   items.push(...slot.options());
+  // Any other unit (#134): the last tile opens the full unit picker.
+  if (key === "starting_scout") items.push({ value: "pick", label: "Any unit…" });
 
   items.forEach(opt => {
+    if (opt.value === "pick") {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "scene-picker-item scene-picker-item--any";
+      card.innerHTML = `<i class="fa-solid fa-magnifying-glass fa-2x my-3" aria-hidden="true"></i>
+        <div class="scene-picker-label">${opt.label}</div>`;
+      card.addEventListener("click", () => { _scenePickerModal?.hide(); pickAnyScout(); });
+      grid.appendChild(card);
+      return;
+    }
     const drawVal = (opt.value < 0)
       ? (slot.resolveDefault ? slot.resolveDefault()
                              : _effectiveCivValue(-1, draft.architecture ?? DEFAULT_ARCHITECTURE))
@@ -860,7 +909,13 @@ function bindScene() {
   for (const [key, slot] of Object.entries(SCENE_SLOTS)) {
     const sel = document.getElementById(slot.select);
     if (!sel) continue;
-    sel.addEventListener("change", e => setSceneValue(key, parseInt(e.target.value, 10)));
+    sel.addEventListener("change", e => {
+      if (e.target.value === "pick") {               // the scout's "Any unit…" (#134)
+        populateScoutSelect(window._metaScouts || [], draft.starting_scout);
+        return pickAnyScout();
+      }
+      setSceneValue(key, parseInt(e.target.value, 10));
+    });
     const on  = () => spotlightSlot(key);
     const off = () => spotlightSlot(null);
     sel.addEventListener("mouseenter", on);
@@ -916,6 +971,13 @@ function populateVoiceSelect(options, currentValue) {
 function populateScoutSelect(options, currentValue) {
   const sel = document.getElementById("scout-select");
   sel.innerHTML = "";
+  // The game's four, the draft's own pick when it is another unit, then
+  // "Any unit…", which opens the picker (#134).
+  if (currentValue != null && !options.some(o => o.value === currentValue)) {
+    options = [...options, { value: currentValue, label: SCENE_SLOTS.starting_scout.name(currentValue), example: "your pick" }];
+    _learnScoutName(currentValue);
+  }
+  options = [...options, { value: "pick", label: "Any unit…" }];
   options.forEach(opt => {
     const o = document.createElement("option");
     o.value = opt.value;
@@ -971,8 +1033,7 @@ function populateReview() {
   const voiceName = draft.language != null
     ? (_voiceOptions.find(v => v.value === draft.language)?.label || `Voice #${draft.language}`)
     : "Default (Britons)";
-  const scoutName = (window._metaScouts || [])
-    .find(s => s.value === (draft.starting_scout ?? 448))?.label || "Scout Cavalry";
+  const scoutName = SCENE_SLOTS.starting_scout.name(draft.starting_scout ?? 448);
   const monasteryName = draft.monastery_skin_building != null && draft.monastery_skin_building >= 0
     ? ((window._metaMonasteries || []).find(m => m.value === draft.monastery_skin_building)?.label
        || `#${draft.monastery_skin_building}`)

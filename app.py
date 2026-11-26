@@ -3684,6 +3684,8 @@ def api_builder_node_info():
         "convert_resist": (stats.get("convert_resist") or 0) if (stats.get("convert_resist") or 0) < 32767 else 0,
         "no_convert": (stats.get("convert_resist") or 0) >= 32767,
         "monk": u.class_ == 18,
+        # "Also needs" (#144): whether a tech can be added to what gives it.
+        "needs": co.needs_plan(dat, 1, nid) if kind != "tech" else None,
         # Its own charge (#137): an attack charge (type 1, the Coustillier's),
         # a dodge (5 melee: Iron Pagoda; 4 projectiles: Shrivamsha), or another
         # the panel doesn't offer (the Fire Archer's charged volley, 6).

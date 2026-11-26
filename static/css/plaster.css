@@ -2137,7 +2137,7 @@ img.card-main-image {
 .cb-tab:disabled { opacity: .45; cursor: not-allowed; }
 .cb-tab:disabled:hover { background: var(--parch-light); }
 .cb-when-ages .cb-tab img { width: 1rem; height: 1rem; object-fit: contain; margin-right: .3rem; vertical-align: -3px; }
-.cb-when-building { width: auto; min-width: 11rem; }
+.cb-when-building, .cb-when-tech { width: auto; min-width: 11rem; }
 /* Grows each age: four age boxes in place of the one amount. */
 .cb-steps { display: flex; gap: .3rem; flex: 0 1 auto; }
 .cb-step { display: flex; align-items: center; gap: .15rem; margin: 0; }

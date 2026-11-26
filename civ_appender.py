@@ -274,6 +274,19 @@ STARTING_SCOUT_UNITS: dict[int, str] = {
     2550: "Champi Runner",
 }
 
+
+def starting_scout_ok(dat: DatFile, value) -> bool:
+    """May a civ start with unit `value` (#134)?  Any land unit the game has —
+    one the civ can't train too, as the Incas' Champi Runner — but not a
+    building, a ship (it would start on land) or a dead-unit/projectile."""
+    from added_lines import NAVAL_CLASSES
+    if not isinstance(value, int) or isinstance(value, bool):
+        return False
+    units = dat.civs[0].units
+    u = units[value] if 0 <= value < len(units) else None
+    return (u is not None and u.type == 70 and u.creatable is not None
+            and u.class_ not in NAVAL_CLASSES and u.speed > 0)
+
 # ── KM UU index → (make_avail_tech_id, elite_upgrade_tech_id) ────────────────
 # Source: fritz-net/AoE2-Civbuilder modding/civbuilder.cpp uuTechIDs[] init +
 #         modding/enums/tech_ids.h.  Indices 0-38, 45, and 78-87 are real
@@ -4755,6 +4768,14 @@ def _apply_custom_bonuses(dat: DatFile, civ_index: int, civ_def: dict,
             print(f"  WARNING: {_msg}")
             warnings.append(_msg)
             continue
+        # Once a tech is researched (#144): one this civ's tree leaves out never is.
+        tid = (card.get("when") or {}).get("tech")
+        tree_techs = _tree_tech_ids(civ_def)
+        if tid is not None and tree_techs and tid in _editor_nodes()["techs"] and tid not in tree_techs:
+            _msg = (f"Custom bonus \"{text}\" waits for {card['when'].get('tech_name', 'a tech')}, "
+                    "which this civ's tech tree leaves out — it will never take effect.")
+            print(f"  WARNING: {_msg}")
+            warnings.append(_msg)
         bid = (card.get("when") or {}).get("building")
         if bid is not None and not resolve("has_building", bid):
             _msg = (f"Custom bonus \"{text}\" waits for a {card['when'].get('building_name', 'building')}, "
@@ -7307,7 +7328,7 @@ def _lock_unclaimed_optin_techs(dat: DatFile, civ_index: int, civ_def: dict) -> 
     # make-avail tech (Incas start with a Champi Runner and do unlock tech 1350).
     # Never disable the tech that enables the scout this civ starts with.
     scout = civ_def.get("starting_scout")
-    if scout in STARTING_SCOUT_UNITS:
+    if scout in STARTING_SCOUT_UNITS or starting_scout_ok(dat, scout):
         for tid in list(optin):
             eid = dat.techs[tid].effect_id
             if not (0 <= eid < len(dat.effects)):
@@ -8438,9 +8459,10 @@ def apply_civ(dat: DatFile, civ_def: dict, target_slot: int | None = None) -> di
     # Starting scout: the deepcopy base (civ 1) starts with a Scout Cavalry, so
     # leaving this unset keeps vanilla behaviour.
     scout_val = civ_def.get("starting_scout")
-    if scout_val in STARTING_SCOUT_UNITS:
+    if scout_val in STARTING_SCOUT_UNITS or starting_scout_ok(dat, scout_val):
+        # Any land unit, owned or not (#134): the engine spawns it.
         dat.civs[civ_index].resources[STARTING_SCOUT_RESOURCE] = float(scout_val)
-        print(f"       Starting scout: {STARTING_SCOUT_UNITS[scout_val]} ({scout_val})")
+        print(f"       Starting scout: {unit_label(dat, civ_index, scout_val)}")
     elif scout_val is not None:
         print(f"       WARNING: unknown starting_scout {scout_val!r} — keeping Scout Cavalry")
 

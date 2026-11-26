@@ -498,7 +498,10 @@ _POP_CAP_RESOURCE = 32
 #   {"steps": True}                  grows each age: every effect carries
 #                                    "steps" {"0"|"101"|"102"|"103": TOTAL}
 #   {"building": 68, "building_name": "Mill"}   once the first Mill is built
-# A building combines with either.  Each step is one civ-owned auto-fire tech
+#   {"tech": 47, "tech_name": "Chemistry"}      once Chemistry is researched (#144)
+# A building and a tech combine with either, and with each other: each is one
+# more prerequisite of the card's techs, as vanilla's "C-Bonus" techs that
+# wait on a researched tech do.  Each step is one civ-owned auto-fire tech
 # whose prerequisites are the age and/or the building's marker, which is how
 # vanilla writes them: Vietnamese "+2% arc HP feudal/castle/imp" (642-644) and
 # Malians "inf +1 armor feudal/castle/imp" (591-593) are one tech per age, each
@@ -1183,6 +1186,16 @@ def _norm_when(raw, family: str, first_target: dict) -> dict:
     if bid in TRIGGER_BUILDINGS:
         when["building"] = bid
         when["building_name"] = TRIGGER_BUILDINGS[bid][0]
+    # Once a tech is researched (#144).  Not an age tech: an age has its own gate.
+    try:
+        tid = int(raw.get("tech"))
+    except (TypeError, ValueError):
+        tid = None
+    if tid is not None and tid >= 0 and tid not in TECH_AGES:
+        name = raw.get("tech_name")
+        name = "".join(c for c in name if c.isprintable()).strip()[:60] if isinstance(name, str) else ""
+        when["tech"] = tid
+        when["tech_name"] = name or f"tech {tid}"
     return when
 
 
@@ -1332,6 +1345,8 @@ def gate_text(card: dict) -> str:
         parts.append(f"from the {CIV_AGES[when['age']]} Age")
     if when.get("building_name"):
         parts.append(f"once {_a(when['building_name'])} is built")
+    if when.get("tech_name"):
+        parts.append(f"once {when['tech_name']} is researched")
     return (" " + ", ".join(parts)) if parts else ""
 
 
@@ -1412,6 +1427,8 @@ def _gate_reqs(card: dict, resolve=None, age=None) -> list[int]:
     if bid in TRIGGER_BUILDINGS:
         marker = resolve("trigger", bid) if resolve else TRIGGER_BUILDINGS[bid][1]
         reqs.append(marker if marker is not None else -1)    # -1: never fires; the build warns
+    if when.get("tech") is not None:
+        reqs.append(when["tech"])                            # once researched (#144)
     return reqs
 
 
@@ -1520,7 +1537,7 @@ def card_text(card: dict) -> str:
     targets = card["targets"]
     when = card.get("when") or {}
     if targets[0]["type"] == "civ":
-        return ", ".join(_civ_effect_text(e, when.get("age"), bool(when.get("building")))
+        return ", ".join(_civ_effect_text(e, when.get("age"), bool(when.get("building") or when.get("tech") is not None))
                          for e in card["effects"]) + gate_text(card)
     subject = _join([target_subject(t) for t in targets])
     effects = _merge_cost_set(card["effects"])

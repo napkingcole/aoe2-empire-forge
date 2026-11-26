@@ -566,6 +566,9 @@ def norm_unit_edits(raw) -> dict:
             clean["appearance"] = look
         if e.get("no_convert") is True:
             clean["no_convert"] = True            # can't be converted (#139)
+        # Also needs a tech (#144), as the Hand Cannoneer needs Chemistry.
+        if e.get("needs") is not None and (nd := _num(e["needs"], int, 0, _SHORT)) is not None:
+            clean["needs"] = nd
         if e.get("defense_charge") in ("melee", "ranged"):
             clean["defense_charge"] = e["defense_charge"]       # a dodge (#137)
             clean.pop("charge_pool", None)                       # a unit has one charge

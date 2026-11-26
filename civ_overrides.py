@@ -1445,6 +1445,94 @@ def _apply_age_moves(dat, slot: int, overrides: dict, civ_result: dict) -> int:
     return len(moved)
 
 
+def needs_plan(dat, slot: int | None, unit: int) -> dict:
+    """Can a tree unit or building be made to need a tech (#144), and how:
+    {ok, tech (its make-available tech, or None when it is there from the
+    start), why}.  A unit an upgrade gives, or one a researched tech gives, is
+    left out: a private copy of a researched tech is one the computer player,
+    which researches by the game's ids, never would."""
+    tid = enabling_tech(dat, slot, unit)
+    if tid is None:
+        return {"ok": True, "tech": None, "why": ""}
+    t = dat.techs[tid]
+    if any(rl.location_id >= 0 for rl in t.research_locations):
+        return {"ok": False, "tech": tid,
+                "why": "an upgrade or a researched tech gives it — the computer player researches those by "
+                       "the game's own, so a copy needing more would leave it behind"}
+    return {"ok": True, "tech": tid, "why": ""}
+
+
+def _with_need(dat, slot: int, t, need: int) -> None:
+    """Add `need` to tech `t`'s requirements, all of them still needed.  A tech
+    that needs ALL its requirements takes one more; one that needs only some
+    (an OR, required_tech_count below the slots in use) gets a trigger of this
+    civ's standing for the old ones, then needs both."""
+    from civ_appender import _append_effect, _append_tech, _make_tech
+    reqs = [r for r in t.required_techs if r >= 0]
+    if t.required_tech_count >= len(reqs) and len(reqs) < 6:
+        new = reqs + [need]
+        t.required_techs = tuple(new + [-1] * (6 - len(new)))
+        t.required_tech_count = len(new)
+        return
+    trig = _make_tech(f"{t.name} requirement (as the game's)",
+                      _append_effect(dat, Effect(name=f"{t.name} requirement", effect_commands=[])), slot)
+    trig.required_techs = tuple(reqs + [-1] * (6 - len(reqs)))
+    trig.required_tech_count = t.required_tech_count
+    gate = _append_tech(dat, trig)
+    t.required_techs = (gate, need, -1, -1, -1, -1)
+    t.required_tech_count = 2
+
+
+def _apply_node_needs(dat, slot: int, overrides: dict, civ_result: dict) -> int:
+    """The tree page's "Also needs" (#144): a unit or building that waits for a
+    tech, as the game's Hand Cannoneer waits for Chemistry.  Techs are shared
+    by every civ, so this civ gets a private copy of the make-available tech
+    needing the tech too, and the original is switched off for it (the
+    private-copy step in _resolve_button_collisions: the type=8 dropped, a
+    type=102 added); whatever needed the original takes the copy.  A unit there
+    from the start (no make-available tech) is switched off and given one of
+    this civ's own.  Returns the number of nodes changed."""
+    from copy import deepcopy
+    from civ_schema import norm_unit_edits
+    from civ_appender import _add_alt_prereq, _add_auto_fire_tech, _append_tech, unit_label
+    warnings = civ_result.setdefault("warnings", [])
+    tt = dat.effects[dat.civs[slot].tech_tree_id]
+    n = 0
+    for k, e in sorted(norm_unit_edits(overrides.get("unit_edits")).items(), key=lambda kv: int(kv[0])):
+        need = e.get("needs")
+        if need is None:
+            continue
+        uid = int(k)
+        units = dat.civs[slot].units
+        if not 0 <= need < len(dat.techs) or not 0 <= uid < len(units) or units[uid] is None:
+            continue
+        plan = needs_plan(dat, slot, uid)
+        name = unit_label(dat, slot, uid)
+        if not plan["ok"]:
+            warnings.append(f"{name}: can't wait for {dat.techs[need].name} ({plan['why']}).")
+            continue
+        tid = plan["tech"]
+        if tid is None:
+            for f in unit_forms(dat, units, uid):
+                units[f].enabled = 0
+            _add_auto_fire_tech(dat, slot, [EffectCommand(type=2, a=uid, b=1, c=-1, d=0.0)],
+                                name=f"{units[uid].name} (needs {dat.techs[need].name})", reqs=(need,))
+        elif dat.techs[tid].civ == slot:
+            _with_need(dat, slot, dat.techs[tid], need)
+        else:
+            copy = deepcopy(dat.techs[tid])
+            copy.civ = slot
+            _with_need(dat, slot, copy, need)
+            new = _append_tech(dat, copy)
+            tt.effect_commands = [c for c in tt.effect_commands if not (c.type == 8 and int(c.a) == tid)]
+            tt.effect_commands.append(EffectCommand(type=102, a=-1, b=-1, c=-1, d=float(tid)))
+            _add_alt_prereq(dat, tid, new)
+        civ_result.setdefault("node_needs", {})[uid] = need
+        print(f"       {name}: waits for {dat.techs[need].name} ({need})")
+        n += 1
+    return n
+
+
 def _apply_building_upgrades(dat, slot: int, overrides: dict, civ_def: dict, civ_result: dict) -> int:
     """The game's own building upgrades a tree "+" added (#141): Revetments,
     Palisade Wall to Fortified Palisade Wall, as a tech of this civ's own at the
@@ -1527,6 +1615,7 @@ def apply_civ_with_overrides(dat, civ_def: dict, slot: int,
     _apply_unit_edits(dat, slot, overrides)
     _apply_tech_edits(dat, slot, overrides, civ_result.setdefault("warnings", []))
     _apply_age_moves(dat, slot, overrides, civ_result)
+    _apply_node_needs(dat, slot, overrides, civ_result)
     _apply_building_upgrades(dat, slot, overrides, civ_def, civ_result)
     _apply_unit_skins(dat, slot, overrides, civ_result)
     _apply_unit_names(dat, slot, overrides, civ_result, uu_info)

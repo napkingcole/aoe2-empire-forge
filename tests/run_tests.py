@@ -109,6 +109,8 @@ TESTS: list[tuple[str, str, str]] = [
     ("the Monk line: tiers, relics, conversion", "test_monk_line.py", "build"),
     ("Chronicles versions as lines",     "test_chronicles_lines.py", "build"),
     ("charge or dodge on any unit",      "test_charge_any_unit.py", "build"),
+    ("any unit as the starting scout",   "test_starting_scout_any.py", "build"),
+    ("waiting on a researched tech",     "test_research_gates.py",  "build"),
     ("Monks heal from range",              "test_monk_heal_range.py",   "build"),
     ("Headhunter kidnaps villagers",       "test_headhunter_kidnap.py", "build"),
     ("loading-screen civ tips",            "test_civ_tips.py",          "data"),

@@ -12,6 +12,7 @@
  * `when` (custom_bonus.STEP_AGES) makes a card wait: {age} from an age, {steps}
  * grows each age (effects carry steps {"0"|"101"|"102"|"103": total}),
  * {building, building_name} once the first one is built.
+ * {tech, tech_name} once that tech is researched (#144).
  *
  * Groups and attributes come from /api/builder/custom-bonus/catalog so the two
  * sides can't drift; cbCardText mirrors custom_bonus.card_text.
@@ -112,7 +113,7 @@ function cbWhen(card) {
   if (t?.type === "civ" && t.age && !w.age && !w.steps) w.age = t.age;
   return w;
 }
-function _cbGated(card) { const w = cbWhen(card); return !!(w.age || w.steps || w.building || w.relics); }
+function _cbGated(card) { const w = cbWhen(card); return !!(w.age || w.steps || w.building || w.relics || w.tech != null); }
 
 // Ages a growing card steps on, in order; "0" is the start (Dark Age).
 const _CB_STEP_ORDER = ["0", "101", "102", "103"];
@@ -139,6 +140,7 @@ function _cbGateText(card) {
   const parts = [];
   if (w.age && cbTargets(card)[0]?.type !== "civ") parts.push(`from the ${_cbAgeName(w.age)} Age`);
   if (w.building_name) parts.push(`once ${/^[aeiou]/i.test(w.building_name) ? "an" : "a"} ${w.building_name} is built`);
+  if (w.tech_name) parts.push(`once ${w.tech_name} is researched`);
   return parts.length ? ` ${parts.join(", ")}` : "";
 }
 
@@ -276,7 +278,7 @@ function cbCardText(card) {
       if (e.attr === "resources") {
         const what = e.resource === "each" ? "of each resource" : (e.resource || "gold");
         // With a building gate a grant isn't "at the start"; the gate text says when.
-        return `${num} ${what}${age ? ` on reaching the ${age.label}` : w.building ? "" : " at the start"}`;
+        return `${num} ${what}${age ? ` on reaching the ${age.label}` : w.building || w.tech != null ? "" : " at the start"}`;
       }
       if (e.attr === "convert_time") {
         const n = Math.abs(e.value);
@@ -445,6 +447,7 @@ function _cbWhenLine(card) {
   const parts = [];
   if (w.age) parts.push(`From ${_cbAgeName(w.age)} Age`);
   if (w.building_name) parts.push(`Once ${/^[aeiou]/i.test(w.building_name) ? "an" : "a"} ${w.building_name} is built`);
+  if (w.tech_name) parts.push(`Once ${w.tech_name} is researched`);
   return parts.join(" · ");
 }
 
@@ -1195,6 +1198,13 @@ function _cbRenderWhen() {
         <option value="">No building</option>${(_cbCatalog.triggers || []).map(b =>
           `<option value="${b.id}"${String(w.building) === String(b.id) ? " selected" : ""}>${cbEsc(b.label)}</option>`).join("")}
       </select>
+    </div>
+    <div class="cb-when-row mt-2">
+      <label class="small text-muted mb-0" for="cb-when-tech"><i class="fa-solid fa-flask me-1"></i>Wait until researched</label>
+      <select id="cb-when-tech" class="form-select form-select-sm cb-when-tech">
+        <option value="">No technology</option>${(_cbCatalog.techs || []).map(t =>
+          `<option value="${t.id}"${String(w.tech) === String(t.id) ? " selected" : ""}>${cbEsc(t.name)}</option>`).join("")}
+      </select>
     </div>`}
     <div class="form-text mt-1">${cbEsc(_cbWhenHint(mode, w))}</div>`;
   box.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => _cbSetWhenMode(b.dataset.mode)));
@@ -1205,6 +1215,13 @@ function _cbRenderWhen() {
   }));
   box.querySelector(".cb-when-relics")?.addEventListener("change", ev => {
     w.relics = parseInt(ev.target.value, 10);
+    _cbRenderWhen();
+    _cbUpdatePreview();
+  });
+  box.querySelector(".cb-when-tech")?.addEventListener("change", ev => {
+    const id = parseInt(ev.target.value, 10);
+    const t = (_cbCatalog.techs || []).find(x => x.id === id);
+    if (t) { w.tech = t.id; w.tech_name = t.name; } else { delete w.tech; delete w.tech_name; }
     _cbRenderWhen();
     _cbUpdatePreview();
   });
@@ -1229,7 +1246,8 @@ function _cbWhenHint(mode, w) {
   if (mode === "steps") parts.push("Type the total at each age — e.g. 5, 10, 15 for +5/+10/+15. "
     + "A blank age keeps the amount before it. Percentages are worked out so the final age's total is exact.");
   if (w.building) parts.push("Takes effect when the first one is finished — once; losing it doesn't take the bonus back.");
-  if (mode !== "always" || w.building) parts.push("Can't be a team bonus or go in a unique tech.");
+  if (w.tech != null) parts.push("Takes effect once that technology is researched, as the game's own bonuses that wait on one.");
+  if (mode !== "always" || w.building || w.tech != null) parts.push("Can't be a team bonus or go in a unique tech.");
   return parts.join(" ");
 }
 
@@ -1246,6 +1264,8 @@ function _cbSetWhenMode(mode) {
     w.relics = 4;                                        // the Lithuanians' cap
     delete w.building;
     delete w.building_name;
+    delete w.tech;
+    delete w.tech_name;
   }
   if (mode === "age") w.age = 102;                       // Castle: the usual ask
   if (mode === "steps") {
@@ -1400,6 +1420,7 @@ async function _cbSave() {
   const when = w.relics ? { relics: w.relics } : {
     ...(w.steps ? { steps: true } : w.age ? { age: w.age } : {}),
     ...(w.building ? { building: w.building, building_name: w.building_name } : {}),
+    ...(w.tech != null ? { tech: w.tech, tech_name: w.tech_name } : {}),
   };
   if (Object.keys(when).length) card.when = when;
   if (cbArt(_cbWork).length) card.art = cbArt(_cbWork);

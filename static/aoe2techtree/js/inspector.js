@@ -1670,6 +1670,35 @@
                 title="Each of its units and techs ${n} age${n > 1 ? 's' : ''} earlier than the game's, none before the building">Move its units and techs up ${n} age${n > 1 ? 's' : ''}</button>` : '');
     }
 
+    // "Also needs" (#144): a tech it waits for, as the Hand Cannoneer waits for
+    // Chemistry (civ_overrides._apply_node_needs).  The techs are the custom
+    // bonus composer's list.
+    let needTechs = null;
+    function loadNeedTechs() {
+        if (!needTechs) needTechs = fetch('/api/builder/custom-bonus/catalog').then(r => r.json())
+            .then(c => c.techs || []).catch(() => []);
+        return needTechs;
+    }
+    function needsRow(inf, e) {
+        if (!inf.needs.ok) {
+            return `<div class="tt-insp-row"><span class="tt-insp-label">Also needs</span>
+                <div class="tt-insp-note">Not for this one: ${esc(inf.needs.why)}.</div></div>`;
+        }
+        loadNeedTechs().then(list => {
+            const sel = panel && panel.querySelector('#tt-insp-needs');
+            if (!sel || sel.dataset.filled) return;
+            sel.dataset.filled = '1';
+            [...sel.options].filter(o => o.textContent === '…').forEach(o => o.remove());
+            sel.insertAdjacentHTML('beforeend', list.map(t =>
+                `<option value="${t.id}" ${t.id === e.needs ? 'selected' : ''}>${esc(t.name)}</option>`).join(''));
+        });
+        return `<div class="tt-insp-row"><label class="tt-insp-label" for="tt-insp-needs">Also needs</label>
+            <select id="tt-insp-needs" class="${e.needs != null ? 'is-edited' : ''}">
+                <option value="">Nothing more (the game's)</option>
+                ${e.needs != null ? `<option value="${e.needs}" selected>…</option>` : ''}</select></div>
+            <div class="tt-insp-note">It becomes available only once this is researched, as the Hand Cannoneer waits for Chemistry.</div>`;
+    }
+
     // A charge on any unit (#137), as the unique unit's (civ_overrides.write_charge):
     // a charge attack (the Comitatenses'), or a dodge — one melee hit (the Iron
     // Pagoda, every 40 s) or projectiles (the Shrivamsha Rider, 5, one per 4 s).
@@ -1755,6 +1784,7 @@
                 <input type="checkbox" id="tt-insp-no-convert" ${e.no_convert || inf.no_convert ? 'checked' : ''}
                        ${inf.no_convert ? 'disabled title="The game\'s own: this unit can\'t be converted"' : ''}>
                 <span>Cannot be converted</span></label>` : ''}
+            ${!addedRef(inf.id) && inf.needs ? needsRow(inf, e) : ''}
             ${kind === 'unit' ? chargeSection(inf, e) : ''}
             ${inf.fights ? bonusSection(inf) : ''}
             ${kind === 'unit' && window.ArmourClasses ? '<div id="tt-insp-armour"></div>' : ''}
@@ -1933,6 +1963,10 @@
                     rerender();
                 });
             }
+            body.querySelector('#tt-insp-needs')?.addEventListener('change', ev => {
+                setUnitField(inf.id, 'needs', ev.target.value === '' ? null : +ev.target.value);
+                rerender();
+            });
             // #137: a charge attack or a dodge.  One charge per unit, so a pick
             // clears the other kind's fields.
             body.querySelector('#tt-insp-charge')?.addEventListener('change', ev => {
@@ -2117,6 +2151,15 @@
             else { current = null; mount(panel); }
         },
         addedLines: () => edits.added_lines,
+        // The unit picker for other steps (#134: any unit as the starting
+        // scout): every land unit in the game, by group, with a search.
+        pickUnit: opts => openUnitPicker({ building: null, ...opts }),
+        // A unit's name from the picker's catalog, once loaded (a promise).
+        async unitName(id) {
+            if (!catalog.loaded) loadCatalog();
+            for (let i = 0; i < 100 && !catalog.loaded; i++) await new Promise(r => setTimeout(r, 300));
+            return (catalog.byId[id] || {}).name || null;
+        },
         buildingUpgrades: () => edits.building_upgrades,
         realUnits,
         realReplacements,
