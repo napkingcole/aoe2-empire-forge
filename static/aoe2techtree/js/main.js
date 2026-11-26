@@ -2383,7 +2383,7 @@ window.showTechtree = function showTechtree(civName, initialTree, relativepath) 
         .tt-unit-picker .tt-pick-suggest { padding: 8px 10px 10px; border-radius: 6px;
             background: rgba(184,134,11,.10); border: 1px solid rgba(184,134,11,.35); }
         .tt-unit-picker .tt-pick-suggest-head { font-weight: 600; font-size: .8rem; margin-bottom: 6px; }
-        .tt-unit-picker .tt-pick-suggest-head .btn-link { font-size: .75rem; font-weight: 400; text-decoration: none; color: #7a5c2e; }
+        .tt-unit-picker .tt-pick-suggest-head .btn-link, .tt-unit-picker .tt-pick-suggest-head a { font-size: .75rem; font-weight: 400; text-decoration: none; color: #7a5c2e; }
         .tt-unit-picker .tt-pick-saved-msg:empty { display: none; }
         .tt-unit-picker .tt-pick-saved-msg { margin-bottom: 6px; }
         .tt-unit-picker .tt-pick-saved-card { position: relative; }

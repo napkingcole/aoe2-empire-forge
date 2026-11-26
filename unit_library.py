@@ -10,6 +10,12 @@ An entry is one of two kinds:
   edits  the changes made to one of the game's lines (the Knight line's stats,
          names, looks, upgrade prices).  {"kind": "edits", "name", "unit": the
          line's first unit, "unit_edits": {...}, "tech_edits": {...}}.
+  uu     a unique unit from the wizard: the pool unit it starts from and the
+         changes made to it, as the civ file keeps them (civ_schema.
+         norm_second_uu).  {"kind": "uu", "name", "uu": {"km_idx", ...}}.  It
+         goes back into either unique-unit slot, never into the tree: a UU is
+         built by the unique-unit path (Castle button, elite tech, AI line),
+         a line by the added-line path, and neither turns into the other.
 
 A civ takes a COPY, as with cards: a shared civ file has to build on a machine
 that has never seen the author's library.  The share format is the file shape,
@@ -19,7 +25,7 @@ from __future__ import annotations
 
 import json
 
-from civ_schema import norm_added_lines, norm_tech_edits, norm_unit_edits, norm_unit_name
+from civ_schema import norm_added_lines, norm_second_uu, norm_tech_edits, norm_unit_edits, norm_unit_name
 from custom_bonus import data_dir, new_id
 
 PACK_FORMAT = "empireforge_units_v1"
@@ -61,6 +67,14 @@ def normalize_entry(raw) -> dict | None:
             return None
         out.update(kind="edits", name=_name(raw.get("name")), unit=unit, unit_edits=ue, tech_edits=te)
         return out
+    if raw.get("kind") == "uu":
+        uu = norm_second_uu(raw.get("uu"))
+        if uu is None or isinstance(raw["uu"].get("km_idx"), bool):
+            return None
+        if not uu["description"]:
+            del uu["description"]
+        out.update(kind="uu", name=_name(raw.get("name")) or uu["name"], uu=uu)
+        return out
     return None
 
 
@@ -78,7 +92,7 @@ def unpack(data) -> list:
         return data["units"]
     if isinstance(data, list):
         return data
-    if isinstance(data, dict) and data.get("kind") in ("line", "edits"):
+    if isinstance(data, dict) and data.get("kind") in ("line", "edits", "uu"):
         return [data]
     return []
 

@@ -1923,6 +1923,11 @@ def builder_custom_bonuses():
     return render_template("custom_bonuses.html")
 
 
+@app.route("/builder/units")
+def builder_unit_library():
+    return render_template("unit_library.html")
+
+
 @app.route("/api/custom-bonuses", methods=["GET"])
 def api_custom_bonuses_list():
     import custom_bonus

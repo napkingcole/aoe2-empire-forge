@@ -4194,6 +4194,7 @@ function renderUUGrid() {
       </div>`;
   }).join("");
 
+  renderUUSaved();
   _wirePreviewButtons(grid);
   // Wire onerror via JS to avoid quote-escaping issues in inline HTML attributes
   grid.querySelectorAll(".uu-card-icon").forEach(img => {
@@ -4219,6 +4220,76 @@ function renderUUGrid() {
     }
   });
 }
+
+// ── Your units: saved unique units (#150, unit_library.py) ─────────────────────
+// A unique unit kept with its changes, for any civ's either slot.  Only the UU
+// picker offers them: a UU is built by the unique-unit path, never as a tree line.
+let _uuSaved = null;                      // promise of the library's "uu" entries
+function _uuLoadSaved(force) {
+  if (!_uuSaved || force) {
+    _uuSaved = fetch("/api/unit-library").then(r => r.json())
+      .then(r => (r.units || []).filter(e => e.kind === "uu")).catch(() => []);
+    _uuSaved.then(() => renderUUSaved());
+  }
+  return _uuSaved;
+}
+
+async function renderUUSaved() {
+  const box = document.getElementById("uu-saved");
+  const grid = document.getElementById("uu-saved-grid");
+  if (!box || !grid || !_uuCatalog.length) return;
+  const all = await _uuLoadSaved();
+  const query = (document.getElementById("uu-search")?.value || "").toLowerCase();
+  const otherIdx = draft[_uuSlot === "second_uu" ? "unique_unit" : "second_uu"]?.km_idx;
+  // Its pool unit must still be offered (not retired), and not be the other slot's.
+  const fit = all.map(e => ({ e, u: _uuCatalog.find(u => u.km_idx === e.uu.km_idx) }))
+    .filter(({ e, u }) => u && !u.retired && u.km_idx !== otherIdx
+            && (!query || `${e.name} ${u.name}`.toLowerCase().includes(query)));
+  box.hidden = !fit.length;
+  grid.innerHTML = fit.map(({ e, u }) => {
+    const icon = e.uu.appearance != null ? `/api/unit-icon/${e.uu.appearance}${_datQuery()}` : (u.icon || UU_PLACEHOLDER);
+    const name = e.name || e.uu.name || u.name;
+    return `<div class="uu-card" data-saved="${_esc(e.id)}" title="${_esc(e.uu.description || "")}">
+        <img class="uu-card-icon" src="${icon}" alt="">
+        <div class="uu-card-name">${_esc(name)}</div>
+        ${name !== u.name ? `<div class="small text-muted" style="font-size:.68rem;line-height:1.2">${_esc(u.name)}</div>` : ""}
+      </div>`;
+  }).join("");
+  grid.querySelectorAll(".uu-card-icon").forEach(img => {
+    img.onerror = () => { img.onerror = null; img.src = UU_PLACEHOLDER; };
+  });
+  grid.querySelectorAll("[data-saved]").forEach(card => {
+    const entry = fit.find(f => f.e.id === card.dataset.saved).e;
+    card.addEventListener("click", () => applySavedUU(entry));
+  });
+}
+
+// The saved unit in this slot, exactly as it was saved: the pool unit, its name,
+// description, stat overrides, traits, Elite upgrade price and look.
+function applySavedUU(entry) {
+  draft[_uuSlot] = JSON.parse(JSON.stringify(entry.uu));
+  saveDraft();
+  showUUError(false);
+  _uuFillPanel();
+  _uuModal?.hide();
+  if (_uuSlot === "second_uu") window.ttInspector?.focus?.("Unit_uu2_0_82");
+  window._ttRelayout?.();
+}
+
+async function saveUUToLibrary() {
+  const btn = document.getElementById("uu-save-lib");
+  const uu = draft[_uuSlot];
+  const unit = _uuCatalog.find(u => u.km_idx === uu?.km_idx);
+  if (!btn || !unit) return;
+  const was = btn.innerHTML;
+  btn.disabled = true;
+  const r = await fetch("/api/unit-library", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind: "uu", name: (uu.name || "").trim() || unit.name, uu }) }).catch(() => null);
+  _uuLoadSaved(true);
+  btn.innerHTML = r && r.ok ? '<i class="fa-solid fa-check me-1"></i>Saved to your units' : "Couldn't save it";
+  setTimeout(() => { if (btn.isConnected) { btn.innerHTML = was; btn.disabled = false; } }, 2500);
+}
+document.getElementById("uu-save-lib")?.addEventListener("click", saveUUToLibrary);
 
 function selectUU(kmIdx) {
   const prevIdx = draft[_uuSlot]?.km_idx;
@@ -4964,7 +5035,8 @@ function _uuPickerModal() {
   const body = el.querySelector("#uu-pick-body");
   const grid = document.getElementById("uu-grid");
   const search = document.getElementById("uu-search")?.closest(".row");
-  for (const part of [search, document.getElementById("uu-stats-loading"), grid, grid?.nextElementSibling]) {
+  for (const part of [search, document.getElementById("uu-stats-loading"), document.getElementById("uu-saved"),
+                      grid, grid?.nextElementSibling]) {
     if (part) body.appendChild(part);
   }
   _uuRaise(el);
@@ -4994,6 +5066,7 @@ window.efUU = {
     const m = _uuPickerModal();
     document.getElementById("uu-pick-title").textContent =
       slot === "second_uu" ? "Choose a second unique unit" : "Choose your unique unit";
+    _uuLoadSaved(true);
     renderUUGrid();
     m.show();
   },

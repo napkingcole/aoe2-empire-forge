@@ -783,6 +783,7 @@
                                 <i class="fa-solid fa-file-import me-1"></i>Import a file…</button>
                             <a class="btn btn-sm btn-link p-0" id="tt-pick-saved-all" href="/api/unit-library/export">
                                 <i class="fa-solid fa-download me-1"></i>Download all</a>
+                            <a class="btn btn-sm btn-link p-0" href="/builder/units" target="_blank" rel="noopener">Manage your units</a>
                             <input type="file" accept=".json,application/json" id="tt-pick-saved-file" hidden></div>
                         <div class="tt-pick-saved-msg small text-muted" id="tt-pick-saved-msg"></div>
                         <div class="uu-grid tt-pick-grid" id="tt-pick-saved-grid"></div>

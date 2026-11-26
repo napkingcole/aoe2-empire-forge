@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The unit library (#150): added lines and a game line's changes, saved
+"""The unit library (#150): added lines, a game line's changes and unique units, saved
 outside any civ (unit_library.py) and shared as a file, as the custom bonus
 library is.  Writes only to a temp data dir.  The last section builds a civ
 from a saved line, and is DAT-gated.
@@ -77,6 +77,27 @@ check("download one, named for it", res.status_code == 200 and 'filename="Militi
       and len(res.get_json()["units"]) == 1, res.headers.get("Content-Disposition"))
 check("nothing to save: an error", client.post("/api/unit-library", json={"kind": "line"}).status_code == 400)
 check("not a unit file: an error", client.post("/api/unit-library/import", json={"custom_bonuses": []}).status_code == 400)
+check("the Your Units page", client.get("/builder/units").status_code == 200
+      and b"ul-list" in client.get("/builder/units").data)
+
+print("\n=== a unique unit ===")
+UU = {"km_idx": 11, "name": "Yeoman", "description": "", "overrides": {"hp_base": 80, "gone": None},
+      "advanced_flags": {"trample": True, "ignore_armor": True}, "elite_upgrade": {"cost": {"food": 900}, "time": 0},
+      "appearance": 5}
+uu = ul.upsert({"kind": "uu", "uu": UU})
+check("kept as the civ file keeps it: nulls, retired traits and an empty description dropped",
+      uu and uu["name"] == "Yeoman" and uu["uu"] == {"km_idx": 11, "name": "Yeoman", "overrides": {"hp_base": 80},
+                                                    "advanced_flags": {"trample": True},
+                                                    "elite_upgrade": {"cost": {"food": 900, "wood": 0, "stone": 0, "gold": 0},
+                                                                      "time": 0}, "appearance": 5}, uu)
+from civ_schema import norm_second_uu                         # noqa: E402
+back = norm_second_uu(uu["uu"])
+check("...and goes back into a slot unchanged", back and {k: v for k, v in back.items() if k != "description"} == uu["uu"], back)
+check("the same unit saved again is the same entry", ul.upsert({"kind": "uu", "uu": UU})["id"] == uu["id"])
+check("no pool unit: refused", ul.upsert({"kind": "uu", "uu": {"name": "x"}}) is None
+      and ul.upsert({"kind": "uu", "uu": {"km_idx": True}}) is None)
+check("a single unique unit imports too", ul.unpack({"kind": "uu", "uu": UU}) != [])
+check("deleted again", ul.delete(uu["id"]))
 
 from dat_reader import find_game_dat, load_dat              # noqa: E402
 

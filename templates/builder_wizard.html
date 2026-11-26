@@ -413,6 +413,13 @@
         <i class="fa-solid fa-circle-notch fa-spin me-2"></i>Loading extended unique unit information…
       </div>
 
+      {# The player's saved unique units (#150, unit_library.py) — builder.js renderUUSaved #}
+      <div id="uu-saved" class="tt-pick-suggest mb-3" hidden>
+        <div class="tt-pick-suggest-head d-flex align-items-center gap-2">Your units
+          <a class="ms-auto small fw-normal" href="{{ url_for('builder_unit_library') }}" target="_blank" rel="noopener">Manage your units</a></div>
+        <div id="uu-saved-grid" class="uu-grid"></div>
+      </div>
+
       {# Unit grid #}
       <div id="uu-grid" class="uu-grid mb-3">
         <div class="ef-loader" role="status"><img src="{{ url_for('static', filename='img/villager-building.webp') }}" alt=""><span>Loading…</span></div>
@@ -471,6 +478,13 @@
             <button type="button" class="btn btn-sm btn-link d-none" id="uu-appearance-reset">Use its own</button>
             <button type="button" class="btn btn-sm btn-outline-secondary" id="uu-appearance-btn">Change look…</button>
           </div>
+        </div>
+
+        {# Keep this unit, with its changes, for other civs (#150) #}
+        <div class="mt-3 d-flex align-items-center gap-2">
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="uu-save-lib">
+            <i class="fa-solid fa-bookmark me-1"></i>Save to your units</button>
+          <span class="small text-muted">Use it in another civ from the unique-unit picker.</span>
         </div>
       </div>
 
