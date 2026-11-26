@@ -44,6 +44,10 @@ check("('voice_wwise_map.json'" in spec, "spec bundles voice_wwise_map.json")
 
 values = voice_source.voice_values()
 check(len(values) >= 62, f"map offers {len(values)} voices (>= 62, the Chronicles civs included: #102)")
+# The Voice picker's play button (builder.js playVoiceSample) plays a bundled
+# preview clip per value; the six Chronicles voices had none and 404'd.
+no_sample = sorted(v for v in values if not (ROOT / "static" / "audio" / "voice" / f"{v}.mp3").exists())
+check(no_sample == [], f"every offered voice has a preview clip (none for: {no_sample}; scripts/import_voice_samples.py)")
 
 app_src = (ROOT / "app.py").read_text(encoding="utf-8")
 check("in voice_values() and" in app_src, "Voice picker is driven by the map")

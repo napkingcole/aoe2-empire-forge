@@ -20,7 +20,7 @@
      Town Center and a Castle it reads too small at the game's own. */
   --scene-monastery-boost: 1.2;
   /* Space between the buildings; the scale shrinks to fit it. */
-  --scene-building-gap: clamp(14px, 3.5vw, 44px);
+  --scene-building-gap: clamp(10px, 2vw, 24px);
 
   position: relative;
   border: 1px solid var(--border, #C9B896);
@@ -144,6 +144,8 @@
   object-position: bottom center;
 }
 .scene-slot--scout img { width: clamp(42px, 7vw, 66px); }
+/* The waving flag: a fixed height, not the units' game scale (builder.js _sizeScene). */
+.scene-slot--flag img { height: 80px; width: auto; max-height: none; }
 
 .scene-slot:hover,
 .scene-slot:focus-visible {
@@ -213,6 +215,8 @@
 
 .scene-control-voice { display: flex; gap: 6px; align-items: stretch; }
 .scene-control-voice .form-select { flex: 1 1 auto; min-width: 0; }
+/* The flag beside its select is taller than it: the select keeps its own height. */
+.scene-control-flag { align-items: flex-start; }
 
 #voice-play {
   flex: 0 0 auto;

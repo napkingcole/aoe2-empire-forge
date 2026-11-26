@@ -527,6 +527,9 @@ _CASTLE, _WONDER, _MONK, _MONASTERY = 82, 276, 125, 104
 # _SCENE_BUILDING_SCALE undoes it, so every slot keeps the game's one scale.
 SCENE_BUILDINGS = ("architecture", "wonder", "castle", "monastery_skin_building", "building")
 SCENE_BUILDING_SCALE = 0.5
+# Units that move in the scene too: the rally flag waves (90 frames, one angle,
+# small enough to render at once rather than still-first).
+SCENE_MOVING = ("waypoint_flag",)
 _SCENE_MIN_FRAME_MS = 66
 # A Town Center is four units (back, main, centre, front — the annexes); the
 # game also keeps the whole Castle Age one as a single "Preview" sprite, unit
@@ -649,9 +652,11 @@ def scene_size(dat, dat_path, slot: str, value: int) -> tuple[int, int] | None:
 
 def scene_webp(dat, dat_path, slot: str, value: int, still: bool = False) -> bytes | None:
     """The slot's art as WebP — animated when the building is (the Tupi
-    wonder's waterfall, the Central Asian shrine), unless `still`."""
+    wonder's waterfall, the Central Asian shrine) and for the waving flag,
+    unless `still`."""
     import io
-    got = _scene_frames(dat, dat_path, slot, value, still=still or slot not in SCENE_BUILDINGS)
+    got = _scene_frames(dat, dat_path, slot, value,
+                        still=still or slot not in SCENE_BUILDINGS + SCENE_MOVING)
     if got is None:
         return None
     frames, ms = got

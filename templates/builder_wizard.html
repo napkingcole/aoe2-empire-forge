@@ -93,6 +93,9 @@
           </button>
         </div>
         <div class="scene-units">
+          <button type="button" class="scene-slot scene-slot--unit scene-slot--flag" data-slot="waypoint_flag">
+            <img id="scene-img-waypoint_flag" src="" alt="Waypoint flag">
+          </button>
           <button type="button" class="scene-slot scene-slot--unit scene-slot--monk" data-slot="monk_skin">
             <img id="scene-img-monk_skin" src="" alt="Monk">
           </button>
@@ -136,7 +139,7 @@
         </div>
         <div class="scene-control">
           <label for="flag-select">Waypoint Flag</label>
-          <div class="scene-control-voice">
+          <div class="scene-control-voice scene-control-flag">
             <select id="flag-select" class="form-select" data-slot="waypoint_flag"
                     title="The flag your rally points show. Every civilization has its own.">
               <option value="-1">— Architecture Default —</option>
@@ -146,9 +149,16 @@
         </div>
         <div class="scene-control">
           <label for="scout-select">Starting Scout</label>
-          <select id="scout-select" class="form-select" data-slot="starting_scout">
-            <option value="448">Loading…</option>
-          </select>
+          <div class="scene-control-voice">
+            <select id="scout-select" class="form-select" data-slot="starting_scout">
+              <option value="448">Loading…</option>
+            </select>
+            <button type="button" id="scout-custom-btn" class="btn btn-outline-secondary btn-sm"
+                    title="Customize the starting unit: name and stats" aria-label="Customize the starting unit"
+                    aria-expanded="false" aria-controls="scout-custom">
+              <i class="fa-solid fa-sliders"></i>
+            </button>
+          </div>
         </div>
         <div class="scene-control">
           <label for="voice-select">Voice</label>
@@ -161,6 +171,19 @@
               <i class="fa-solid fa-volume-high"></i>
             </button>
           </div>
+        </div>
+      </div>
+
+      {# The starting unit's name and stats: unit_edits on its unit, as the tree's side panel writes them (builder.js _scoutCustom) #}
+      <div id="scout-custom" class="card mb-4" hidden>
+        <div class="card-body py-3">
+          <div class="d-flex align-items-center gap-2 mb-2">
+            <img id="scout-custom-icon" src="" alt="" style="width:32px;height:32px;object-fit:contain">
+            <div class="fw-semibold small" id="scout-custom-title">Starting unit</div>
+            <button type="button" class="btn btn-sm btn-link ms-auto p-0" id="scout-custom-reset">Reset</button>
+          </div>
+          <div class="row g-2" id="scout-custom-fields"></div>
+          <div class="form-text mt-2" id="scout-custom-note"></div>
         </div>
       </div>
 

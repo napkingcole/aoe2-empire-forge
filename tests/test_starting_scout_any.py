@@ -5,7 +5,8 @@ civ.resources[263] is the unit a civ starts with beside its Villagers, and the
 engine spawns it whether or not the civ can train it — the Incas start with a
 Champi Runner.  Only the game's four were offered; now any land unit is, and,
 as for those four, the build never locks the opt-in tech that makes it
-available.  DAT-gated.
+available.  Its name and stats are unit_edits on that unit, as the tree's side
+panel writes them, whether or not the tree has it.  DAT-gated.
 
     venv/bin/python tests/test_starting_scout_any.py
 """
@@ -67,6 +68,35 @@ enabling = {i for i, t in enumerate(dat.techs) if t.civ == -1 and 0 <= t.effect_
                     for c in dat.effects[t.effect_id].effect_commands)}
 check("...and its opt-in make-available tech isn't locked", enabling and not (enabling & locked),
       (sorted(enabling), sorted(enabling & locked)))
+
+print("\n=== its name and stats ===")
+import json                                                  # noqa: E402
+from civ_appender import _OWN_STRING_NAMES                    # noqa: E402
+from civ_overrides import apply_civ_with_overrides          # noqa: E402
+from retired_cards import TREE_VERSION                        # noqa: E402
+from wizard_build import _draft_to_civ_def                    # noqa: E402
+
+civ_file = ROOT / "my_civs" / "19_Cannoneers.json"
+if not civ_file.exists():
+    print("  skip  no my_civs/19_Cannoneers.json")
+else:
+    units, buildings, techs = json.loads(civ_file.read_text(encoding="utf-8"))["tree"]
+    draft = {"alias": "Outriders", "tree_version": TREE_VERSION, "architecture": 2, "language": 0,
+             "bonuses": [], "team_bonuses": [], "custom_bonuses": [], "unique_unit": {"km_idx": 11},
+             "castle_ut": {"mode": "vanilla", "effects": [{"id": 3, "multiplier": 1}]},
+             "imperial_ut": {"mode": "vanilla", "effects": [{"id": 12, "multiplier": 1}]},
+             "tree": {"units": [u for u in units if u != KNIGHT], "buildings": buildings, "techs": techs},
+             "starting_scout": KNIGHT, "unit_edits": {str(KNIGHT): {"name": "Outrider", "hp": 150, "los": 6}}}
+    dat = load_dat(str(dat_path))
+    with contextlib.redirect_stdout(io.StringIO()):
+        r, _ = apply_civ_with_overrides(dat, _draft_to_civ_def(draft), 1, draft)
+    k = dat.civs[1].units[KNIGHT]
+    check("a Knight the tree doesn't have starts the game", dat.civs[1].resources[ca.STARTING_SCOUT_RESOURCE] == KNIGHT)
+    check("...with its HP and line of sight", k.hit_points == 150 and k.line_of_sight == 6,
+          (k.hit_points, k.line_of_sight))
+    check("...and its name", _OWN_STRING_NAMES.get(k.language_dll_name) == "Outrider",
+          (k.language_dll_name, _OWN_STRING_NAMES.get(k.language_dll_name)))
+    check("another civ's Knight is the game's", dat.civs[2].units[KNIGHT].hit_points == 100)
 
 print("\nPASS" if not failures else "\nFAIL", f"({failures} failure(s))")
 sys.exit(1 if failures else 0)

@@ -454,8 +454,8 @@ const SCENE_SLOTS = {
     defaultLabel:    "Default",
     defaultCaption:  "Default Monk",
   },
-  // The rally flag (#87): a civ's resource 73, by DAT index.  No spot in the
-  // scene; the select shows it beside itself (_drawFlagPreview).
+  // The rally flag (#87): a civ's resource 73, by DAT index.  It waves left of
+  // the Monk (game_sprites.SCENE_MOVING), and beside its select (_drawFlagPreview).
   waypoint_flag: {
     title:   "Select Waypoint Flag",
     select:  "flag-select",
@@ -484,7 +484,10 @@ const SCENE_SLOTS = {
     art:      v => _sceneArt("starting_scout", v),
     fallback: v => `/static/img/scene/scouts/scout_${v}.webp`,
     name:    v => (window._metaScouts || []).find(o => o.value === v)?.label || _scoutNames[v] || `Unit ${v}`,
-    caption: v => SCENE_SLOTS.starting_scout.name(v),
+    label:   v => SCENE_SLOTS.starting_scout.caption(v),
+    // A name of its own (_scoutCustomSet) beside the unit's.
+    caption: v => { const own = draft.unit_edits?.[String(v)]?.name, n = SCENE_SLOTS.starting_scout.name(v);
+                    return own ? `${own} (${n})` : n; },
   },
 };
 
@@ -571,7 +574,7 @@ function renderScene() {
     const label = over ? over.label
                 : blank ? ""
                 : (_isDefaulted(key) && slot.defaultCaption) ? slot.defaultCaption
-                : slot.name(value);
+                : (slot.label || slot.name)(value);
 
     btn.title = `${slot.title.replace(/^Select /, "")}: ${label || "not set"}`;
     btn.setAttribute("aria-label", btn.title);
@@ -677,7 +680,7 @@ function renderScene() {
 // _SCENE_BUILDING_SCALE of the sprite (game_sprites.SCENE_BUILDING_SCALE), so
 // their natural size is divided by it.  Bundled fallback pictures keep
 // scene.css's own sizes.
-const _SCENE_ROW_H = 230, _SCENE_WONDER_H = 300, _SCENE_MAX_SCALE = 0.5;
+const _SCENE_ROW_H = 245, _SCENE_WONDER_H = 300, _SCENE_MAX_SCALE = 0.5;
 const _SCENE_BUILDING_SCALE = 0.5;
 const _SCENE_BUILDINGS = ["wonder", "architecture", "monastery_skin_building", "castle"];
 function _sizeScene() {
@@ -726,7 +729,7 @@ function _sizeScene() {
     }
   };
   _SCENE_BUILDINGS.forEach(key => size(imgOf(key), k * factor(imgOf(key))));
-  ["monk_skin", "starting_scout"].forEach(key => size(imgOf(key), k * boost));
+  ["monk_skin", "starting_scout"].forEach(key => size(imgOf(key), k * boost));   // the flag: 60px (scene.css)
   // The wonder's slot stops at _SCENE_WONDER_H and hides the rest (scene.css
   // .is-clipped keeps the base, so only the top of a spire goes).
   const wonder = imgOf("wonder");
@@ -801,7 +804,95 @@ function setSceneValue(key, value) {
   saveDraft();
   renderScene();
   _drawFlagPreview();          // its default follows the architecture
+  if (key === "starting_scout") _scoutCustomDraw();
 }
+
+// ── The starting unit's name and stats ────────────────────────────────────────
+// Whatever unit it is (#134), as unit_edits on that unit — the tree side
+// panel's own fields (civ_overrides._apply_unit_edits / _apply_unit_names), so
+// the tree shows the same values.  Every one of that unit the civ has takes
+// them: the one it starts with and any it trains.
+const _SCOUT_FIELDS = [
+  { key: "name",   label: "Name", text: true },
+  { key: "hp",     label: "HP",            min: 1 },
+  { key: "attack", label: "Attack",        min: 0, fights: true },
+  { key: "melee",  label: "Melee armour",  fights: true },
+  { key: "pierce", label: "Pierce armour", fights: true },
+  { key: "speed",  label: "Speed",         min: 0.1, step: 0.05 },
+  { key: "los",    label: "Line of sight", min: 1 },
+];
+const _scoutInfo = {};                    // unit id -> node-info (the game's values)
+
+async function _scoutCustomDraw() {
+  const box = document.getElementById("scout-custom");
+  const btn = document.getElementById("scout-custom-btn");
+  if (!box || !btn) return;
+  const id = draft.starting_scout ?? 448;
+  const ed = draft.unit_edits?.[String(id)] || {};
+  btn.classList.toggle("active", _SCOUT_FIELDS.some(f => ed[f.key] != null));
+  if (box.hidden) return;
+  if (!_scoutInfo[id]) {
+    document.getElementById("scout-custom-fields").innerHTML =
+      '<div class="col-12 small text-muted fst-italic">Loading its stats from your game…</div>';
+    const q = _datQuery() ? `${_datQuery()}&` : "?";
+    _scoutInfo[id] = await fetch(`/api/builder/node-info${q}kind=unit&id=${id}`).then(r => r.json()).catch(() => ({}));
+    if ((draft.starting_scout ?? 448) !== id) return;       // picked another meanwhile
+  }
+  const info = _scoutInfo[id];
+  const name = info.name || SCENE_SLOTS.starting_scout.name(id);
+  document.getElementById("scout-custom-title").textContent = `Starting unit: ${name}`;
+  const icon = document.getElementById("scout-custom-icon");
+  icon.src = info.icon || `/api/unit-icon/${id}${_datQuery()}`;
+  document.getElementById("scout-custom-note").textContent =
+    `Blank keeps the game's value. Changes every ${name} this civilization has — the one it starts with and any it trains — and show in the tech tree's panel too.`;
+  const fields = _SCOUT_FIELDS.filter(f => !f.fights || info.fights !== false);
+  document.getElementById("scout-custom-fields").innerHTML = fields.map(f => {
+    const def = f.key === "name" ? name : info[f.key];
+    const val = ed[f.key] ?? "";
+    return `<div class="${f.text ? "col-12 col-md-4" : "col-6 col-md-2"}">
+      <label class="form-label small mb-0" for="scout-f-${f.key}">${f.label}</label>
+      <input id="scout-f-${f.key}" data-key="${f.key}" class="form-control form-control-sm"
+        ${f.text ? 'type="text" maxlength="40"' : `type="number" step="${f.step || 1}"${f.min != null ? ` min="${f.min}"` : ""}`}
+        placeholder="${_esc(def == null ? "" : String(def))}" value="${_esc(String(val))}" autocomplete="off">
+    </div>`;
+  }).join("");
+  document.querySelectorAll("#scout-custom-fields input").forEach(inp => {
+    inp.addEventListener("input", () => _scoutCustomSet(id, inp.dataset.key, inp.value));
+  });
+}
+
+function _scoutCustomSet(id, key, raw) {
+  const f = _SCOUT_FIELDS.find(x => x.key === key);
+  let v = f.text ? raw.trim() : (raw === "" ? null : Number(raw));
+  if (v === "" || (typeof v === "number" && isNaN(v))) v = null;
+  if (typeof v === "number" && f.min != null && v < f.min) v = f.min;
+  draft.unit_edits = draft.unit_edits || {};
+  const ed = draft.unit_edits[String(id)] || (draft.unit_edits[String(id)] = {});
+  if (v == null) delete ed[key];
+  else ed[key] = v;
+  if (!Object.keys(ed).length) delete draft.unit_edits[String(id)];
+  saveDraft();
+  renderScene();                           // the caption carries its name
+  document.getElementById("scout-custom-btn")?.classList.toggle("active", _SCOUT_FIELDS.some(x => ed[x.key] != null));
+}
+
+document.getElementById("scout-custom-btn")?.addEventListener("click", () => {
+  const box = document.getElementById("scout-custom");
+  box.hidden = !box.hidden;
+  document.getElementById("scout-custom-btn").setAttribute("aria-expanded", String(!box.hidden));
+  _scoutCustomDraw();
+});
+document.getElementById("scout-custom-reset")?.addEventListener("click", () => {
+  const id = String(draft.starting_scout ?? 448);
+  const ed = draft.unit_edits?.[id];
+  if (ed) {
+    for (const f of _SCOUT_FIELDS) delete ed[f.key];
+    if (!Object.keys(ed).length) delete draft.unit_edits[id];
+    saveDraft();
+    renderScene();
+  }
+  _scoutCustomDraw();
+});
 
 // ── Picker overlay ────────────────────────────────────────────────────────────
 
@@ -5561,6 +5652,7 @@ async function init() {
 
     bindScene();
     renderScene();
+    _scoutCustomDraw();          // its button shows when the unit is customised
 
     // Restore text fields
     if (draft.alias)   document.getElementById("civ-name").value    = draft.alias;

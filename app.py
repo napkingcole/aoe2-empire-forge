@@ -3024,11 +3024,12 @@ def api_unit_icon(unit_id: int):
     return send_file(cached, mimetype="image/webp", max_age=0)
 
 
-_PREVIEW_VERSION = "v5"        # bump when game_sprites' output changes;
+_PREVIEW_VERSION = "v6"        # bump when game_sprites' output changes;
                                # prune_caches() deletes the older folders
                                # (v2: kept blocks across a moved box — square holes;
                                #  v3: frames under 20 ms dropped — browsers slowed them;
-                               #  v5: ships' kept blocks from the key — oar specks)
+                               #  v5: ships' kept blocks from the key — oar specks;
+                               #  v6: the scene's waypoint flag waves)
 _PREVIEWS_WARMED: set[str] = set()
 
 
@@ -3311,6 +3312,7 @@ def _warm_previews(dat_path: str) -> None:
         scene += [("monk_skin", o["value"]) for o in MONK_SKIN_OPTIONS]
         scene += [("starting_scout", o["value"]) for o in _SCOUT_OPTIONS]
         scene += [("building", _WOODEN_FORT)]                         # card 460's Castle
+        scene += [("waypoint_flag", i) for i in range(1, len(dat.civs))]   # by DAT civ index
         # Moving buildings last: the Tupi waterfall alone takes about a minute.
         scene.sort(key=lambda sv: game_sprites.scene_animated(dat, *sv))
         for slot, value in scene:

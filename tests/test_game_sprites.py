@@ -235,6 +235,13 @@ else:
           gs.scene_animated(dat, "wonder", [c.name for c in dat.civs].index("Tupi") - 1)
           and gs.scene_animated(dat, "monastery_skin_building", 12)
           and not gs.scene_animated(dat, "castle", 0))
+    import io as _io
+    from PIL import Image as _Image
+    flag = gs.scene_webp(dat, dat_path, "waypoint_flag", 1)
+    frames = getattr(_Image.open(_io.BytesIO(flag)), "n_frames", 1) if flag else 0
+    check("the waypoint flag waves in the scene (an animation, not a still)", frames > 1, frames)
+    check("...and the Monk stays a still", getattr(_Image.open(_io.BytesIO(
+        gs.scene_webp(dat, dat_path, "monk_skin", 1))), "n_frames", 1) == 1)
 
 print("\nPASS" if not failures else f"\n{failures} FAILED")
 sys.exit(1 if failures else 0)
