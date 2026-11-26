@@ -2383,6 +2383,14 @@ window.showTechtree = function showTechtree(civName, initialTree, relativepath) 
         .tt-unit-picker .tt-pick-suggest { padding: 8px 10px 10px; border-radius: 6px;
             background: rgba(184,134,11,.10); border: 1px solid rgba(184,134,11,.35); }
         .tt-unit-picker .tt-pick-suggest-head { font-weight: 600; font-size: .8rem; margin-bottom: 6px; }
+        .tt-unit-picker .tt-pick-suggest-head .btn-link { font-size: .75rem; font-weight: 400; text-decoration: none; color: #7a5c2e; }
+        .tt-unit-picker .tt-pick-saved-msg:empty { display: none; }
+        .tt-unit-picker .tt-pick-saved-msg { margin-bottom: 6px; }
+        .tt-unit-picker .tt-pick-saved-card { position: relative; }
+        .tt-unit-picker .tt-pick-saved-tools { display: flex; justify-content: center; gap: 10px; margin-top: 3px; }
+        .tt-unit-picker .tt-pick-saved-tools > * { border: 0; background: none; padding: 0; font-size: .72rem;
+            color: var(--ink-mid, #5a5048); }
+        .tt-unit-picker .tt-pick-saved-tools > *:hover { color: #7a5c2e; }
         .tt-insp-lookrow { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 10px 0 2px; }
         .tt-insp-lookrow .tt-insp-label { flex: none; }
         .tt-insp-lookimg { width: 26px; height: 26px; border-radius: 3px; flex: none; }

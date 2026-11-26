@@ -466,6 +466,15 @@ function _cbTipText(card, why) {
   return lines.join("\n");
 }
 
+// What the condensed views show: the card as the game will say it, plus the
+// "when" line under player text (generated text already ends with its gate).
+// Not the tooltip's target notes — written for the composer, they turned a
+// card of a few effects into a paragraph per target.
+function _cbFaceText(card) {
+  const when = card.text ? _cbWhenLine(card) : "";
+  return [cbCardText(card), when].filter(Boolean).join("\n");
+}
+
 // The card's markup: the same structure and classes as a vanilla bonus card
 // (builder.js _renderBonusCardInner), so it inherits every card style.
 // opts: { selected, off, why, actions, attrs, extraClass } — `actions` is extra HTML under
@@ -530,7 +539,7 @@ function cbCardHtml(card, opts = {}) {
       ${icons}
       ${middle}
       <div class="card-who"><span class="card-who-label">${cbEsc(footer)}</span></div>
-      <div class="card-fulltext">${_cbTokensHtml(cbEsc(_cbTipText(card)))}</div>
+      <div class="card-fulltext">${_cbTokensHtml(cbEsc(_cbFaceText(card)))}</div>
       ${opts.why ? `<div class="cb-card-why">${cbEsc(opts.why)}</div>` : ""}
       ${opts.actions || ""}
     </div>

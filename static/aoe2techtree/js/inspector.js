@@ -669,6 +669,65 @@
         relayout(tierItemId(line, 0));
     }
 
+    // ── Your units (#150) ───────────────────────────────────────────────────
+    // Added lines and line edits saved outside any civ (unit_library.py), to
+    // add to another civ's tree.  A civ takes a copy, as it does a card.
+    let savedUnits = null;                       // promise of the library's entries
+    function loadSaved(force) {
+        if (!savedUnits || force) {
+            savedUnits = fetch('/api/unit-library').then(r => r.json()).then(r => r.units || []).catch(() => []);
+        }
+        return savedUnits;
+    }
+    async function saveUnit(entry, btn) {
+        const was = btn.innerHTML;
+        btn.disabled = true;
+        const r = await fetch('/api/unit-library', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                                     body: JSON.stringify(entry) }).catch(() => null);
+        loadSaved(true);
+        btn.innerHTML = r && r.ok ? '<i class="fa-solid fa-check me-1"></i>Saved to your units' : 'Couldn\'t save it';
+        setTimeout(() => { if (btn.isConnected) { btn.innerHTML = was; btn.disabled = false; } }, 2500);
+    }
+    function lineEntry(line) {
+        const { id, ...rest } = clone(line);
+        return { kind: 'line', name: tierName(`a${line.id}.0`), line: rest };
+    }
+    // A saved line into this tree: where the "+" was (`building`), tier 1 in
+    // `age` and the tiers after it keeping their distance, an age holding two
+    // at most (civ_schema.norm_added_lines).
+    function addSavedLine(entry, building, age, from, replaces) {
+        const line = clone(entry.line);
+        line.id = Math.max(0, ...edits.added_lines.map(l => l.id)) + 1;
+        line.building = building;
+        delete line.from; delete line.replaces;
+        if (from != null) line.from = from;
+        if (replaces != null) line.replaces = replaces;
+        const shift = age - line.tiers[0].age;
+        const per = {};
+        line.tiers = line.tiers.map(t => ({ ...t, age: Math.min(4, Math.max(1, t.age + shift)) }))
+            .filter(t => (per[t.age] = (per[t.age] || 0) + 1) <= 2);
+        edits.added_lines.push(line);
+        relayout(tierItemId(line, 0));
+    }
+    function savedSub(entry) {
+        const ages = entry.line.tiers.map(t => AGE_NAMES[t.age - 1].replace(/ Age$/, ''));
+        return `${entry.line.tiers.length} tier${entry.line.tiers.length === 1 ? '' : 's'} · ${ages.join(' → ')}`;
+    }
+    // A game line's changes as one entry: every unit's edits and its upgrade's.
+    function editsEntry(id) {
+        const ch = lineChanges(id);
+        const units = lineUnits(id);
+        const before = lines.before || {};
+        const root = units.find(u => !(before[u] || []).length) ?? +id;
+        return { kind: 'edits', name: `${baseName(root)} line`, unit: root,
+                 unit_edits: Object.fromEntries(ch.unitKeys.map(k => [k, clone(edits.unit_edits[k])])),
+                 tech_edits: Object.fromEntries(ch.techKeys.map(k => [k, clone(edits.tech_edits[k])])) };
+    }
+    function editsSummary(entry) {
+        const n = Object.keys(entry.unit_edits).length, t = Object.keys(entry.tech_edits).length;
+        return [n ? `${n} unit${n === 1 ? '' : 's'}` : '', t ? `${t} upgrade${t === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ');
+    }
+
     // ── The unit picker window ──────────────────────────────────────────────
     // One large window, like the wizard's unique-unit and hero pickers: every
     // military unit in the game, by group and kind, with a search.
@@ -716,6 +775,17 @@
                     <div id="tt-pick-suggest" class="tt-pick-suggest mb-3" hidden>
                         <div class="tt-pick-suggest-head">Suggested</div>
                         <div class="uu-grid tt-pick-grid" id="tt-pick-suggest-grid"></div>
+                    </div>
+                    <div id="tt-pick-saved" class="tt-pick-suggest mb-3" hidden>
+                        <div class="tt-pick-suggest-head d-flex align-items-center gap-2">Your units
+                            <span class="ms-auto"></span>
+                            <button type="button" class="btn btn-sm btn-link p-0" id="tt-pick-saved-import">
+                                <i class="fa-solid fa-file-import me-1"></i>Import a file…</button>
+                            <a class="btn btn-sm btn-link p-0" id="tt-pick-saved-all" href="/api/unit-library/export">
+                                <i class="fa-solid fa-download me-1"></i>Download all</a>
+                            <input type="file" accept=".json,application/json" id="tt-pick-saved-file" hidden></div>
+                        <div class="tt-pick-saved-msg small text-muted" id="tt-pick-saved-msg"></div>
+                        <div class="uu-grid tt-pick-grid" id="tt-pick-saved-grid"></div>
                     </div>
                     <div class="btn-group btn-group-sm flex-wrap mb-3" role="group" id="tt-pick-groups"></div>
                     <div class="uu-grid tt-pick-grid" id="tt-pick-grid"></div>
@@ -864,12 +934,80 @@
             pickerModal.hide();
             opts.onPick(sug[+card.dataset.suggest].base, sug[+card.dataset.suggest]);
         }));
+        await drawSaved(el, opts, () => { picked = true; pickerModal.hide(); });
         search.value = '';
         search.oninput = draw;
         kindSel.value = 'all';
         kindSel.onchange = draw;
         draw();
         setTimeout(() => search.focus({ preventScroll: true }), 200);
+    }
+
+    // The picker's "Your units" strip: the saved lines `opts.saved` accepts
+    // here, each added whole by `opts.onSaved`; download, delete and import
+    // manage the library.  Hidden where a saved line can't go (a tier, a look).
+    async function drawSaved(el, opts, close) {
+        const box = el.querySelector('#tt-pick-saved');
+        box.hidden = !opts.saved;
+        if (!opts.saved) return;
+        const grid = box.querySelector('#tt-pick-saved-grid');
+        const msg = box.querySelector('#tt-pick-saved-msg');
+        msg.textContent = '';
+        const all = await loadSaved();
+        const fit = all.filter(e => e.kind === 'line' && opts.saved(e));
+        box.querySelector('#tt-pick-saved-all').hidden = !all.length;
+        grid.innerHTML = fit.map(e => {
+            const look = e.line.appearance ?? e.line.base;
+            return `<div class="uu-card tt-pick-saved-card" data-saved="${esc(e.id)}" title="${esc(e.line.description || e.name)}">
+                ${typeof _previewBtnHtml === 'function' ? _previewBtnHtml(look, e.name) : ''}
+                <img class="uu-card-icon" src="${unitImage(look)}" alt="" loading="lazy">
+                <div class="uu-card-name">${esc(e.name || baseName(e.line.base))}</div>
+                <div class="tt-pick-stats">${esc(savedSub(e))}</div>
+                <div class="tt-pick-saved-tools">
+                    <a href="/api/unit-library/export?ids=${encodeURIComponent(e.id)}" data-tool title="Download to share"
+                        aria-label="Download to share"><i class="fa-solid fa-download"></i></a>
+                    <button type="button" data-tool data-del title="Delete from your units" aria-label="Delete from your units">
+                        <i class="fa-solid fa-trash"></i></button></div>
+            </div>`;
+        }).join('') || `<div class="text-muted small fst-italic" style="grid-column:1/-1">${all.length
+            ? 'None of your saved units fit here.' : 'Save a line from its panel ("Save to your units"), or import one someone shared.'}</div>`;
+        if (typeof _wirePreviewButtons === 'function') _wirePreviewButtons(grid);
+        grid.querySelectorAll('[data-saved]').forEach(card => {
+            const entry = fit.find(e => e.id === card.dataset.saved);
+            card.addEventListener('click', ev => {
+                if (ev.target.closest('[data-tool]')) return;
+                close();
+                opts.onSaved(entry);
+            });
+            const del = card.querySelector('[data-del]');
+            del.addEventListener('click', async () => {
+                // Two clicks rather than confirm(), as the custom bonus library.
+                if (!del.dataset.armed) {
+                    del.dataset.armed = '1';
+                    del.innerHTML = '<span class="small">Delete?</span>';
+                    setTimeout(() => { if (del.isConnected) { delete del.dataset.armed; del.innerHTML = '<i class="fa-solid fa-trash"></i>'; } }, 3000);
+                    return;
+                }
+                await fetch(`/api/unit-library/${encodeURIComponent(entry.id)}`, { method: 'DELETE' }).catch(() => null);
+                loadSaved(true);
+                drawSaved(el, opts, close);
+            });
+        });
+        const file = box.querySelector('#tt-pick-saved-file');
+        box.querySelector('#tt-pick-saved-import').onclick = () => file.click();
+        file.onchange = async () => {
+            const f = file.files[0];
+            file.value = '';
+            if (!f) return;
+            const fd = new FormData();
+            fd.append('file', f);
+            const r = await fetch('/api/unit-library/import', { method: 'POST', body: fd })
+                .then(x => x.json()).catch(() => ({ error: 'Couldn\'t read that file.' }));
+            loadSaved(true);
+            await drawSaved(el, opts, close);
+            msg.textContent = r.error || [r.added ? `Added ${r.added} unit${r.added === 1 ? '' : 's'}.` : 'Nothing new in that file.',
+                r.skipped ? `${r.skipped} already saved.` : '', r.invalid ? `${r.invalid} couldn't be read.` : ''].filter(Boolean).join(' ');
+        };
     }
 
     // The "+" under the last unit of a line: add tiers after it (an extension).
@@ -888,6 +1026,8 @@
                 + `Pick the ${fromName} itself to make a stronger copy of it, like the Imperial Skirmisher.`,
             building: item.building_id, current: from, first: from,
             suggested: suggestionsFor(from),
+            saved: e => e.line.from === from && e.line.building === item.building_id,
+            onSaved: e => addSavedLine(e, item.building_id, Math.max(e.line.tiers[0].age, item.age_id || 1), from, null),
             onPick: (base, preset) => preset && preset.replaces ? pickReplacement(preset)
                 : addLine(item.building_id, age, base, from, null, preset),
         });
@@ -965,6 +1105,8 @@
             suggested: replacementsFor(item.node_id),
             suggestTitle: 'The game\'s own',
             realOnly,
+            saved: realOnly ? null : e => e.line.replaces === item.node_id && e.line.building === item.building_id,
+            onSaved: e => addSavedLine(e, item.building_id, item.age_id || 1, null, item.node_id),
             onPick: (base, preset) => preset && preset.replaces ? pickReplacement(preset)
                 : addLine(item.building_id, item.age_id || 1, base, null, item.node_id),
         });
@@ -1007,6 +1149,10 @@
             building: ctx.building, current: line ? tierBase(line, ctx.n) : null,
             suggested: line || siegeOnly ? null : realFor(ctx.building).then(rs => rs.filter(r => !_localtree.units.includes(r.base))),
             suggestTitle: 'Regional units here',
+            // Saved new lines (not upgrades or replacements), ships at the Dock only.
+            saved: line ? null : e => e.line.from == null && e.line.replaces == null
+                && !!(catalog.byId[e.line.base] || {}).naval === (ctx.building === 45),
+            onSaved: e => addSavedLine(e, ctx.building, ctx.age, null, null),
             classes: null,
             onCancel: line ? back : null,
             onPick: (base, preset) => {
@@ -1195,6 +1341,7 @@
                     : esc(ol ? ol.name : `unit ${own}`)}</span>
                 <button type="button" class="tt-insp-link" id="tt-tier-look">change</button></div>`;
             })() : ''}
+            <button type="button" class="tt-insp-reset" id="tt-line-save"><i class="fa-solid fa-bookmark me-1"></i>Save to your units</button>
             <button type="button" class="tt-insp-reset" id="tt-line-remove">${swap ? `Undo: back to the ${esc(was)}` : 'Remove this line'}</button>
         </div>`;
     }
@@ -1273,6 +1420,8 @@
             select({ id: '__rebase', add: { building: line.building, age: line.tiers[0].age,
                      buildingName: item.added.buildingName, line: line.id, n } }, current.element_height);
         });
+        const sv = panel.querySelector('#tt-line-save');
+        sv?.addEventListener('click', () => saveUnit(lineEntry(line), sv));
         const rm = panel.querySelector('#tt-line-remove');
         rm?.addEventListener('click', () => {
             if (rm.dataset.armed) return removeLine(line);
@@ -1797,7 +1946,8 @@
             ${(Object.keys(e).length || (inf.upgrade && edits.tech_edits[String(inf.upgrade.id)]))
                 ? '<button type="button" class="tt-insp-reset" id="tt-insp-reset">Reset everything on this unit</button>' : ''}
             ${kind === 'unit' && !addedRef(inf.id) && lineChanges(inf.id).many
-                ? '<button type="button" class="tt-insp-reset" id="tt-insp-line-reset">Reset this line</button>' : ''}`;
+                ? '<button type="button" class="tt-insp-reset" id="tt-insp-line-reset">Reset this line</button>' : ''}
+            ${kind === 'unit' && !addedRef(inf.id) ? '<div id="tt-insp-lib"></div>' : ''}`;
     }
 
     // "Reset this line": the game's line this unit is in (Militia to Champion),
@@ -2086,6 +2236,8 @@
                 relayout(current && current.item.id);
             } else rerender();
         });
+        const lib = body.querySelector('#tt-insp-lib');
+        if (lib) fillLibRow(lib, inf);
         body.querySelector('#tt-insp-reset')?.addEventListener('click', () => {
             const ref = addedRef(inf.id);
             if (ref) {
@@ -2099,6 +2251,33 @@
                 if (inf.upgrade) delete edits.tech_edits[String(inf.upgrade.id)];
             }
             rerender();
+        });
+    }
+
+    // A game line's changes, saved (#150): "Save this line's changes", and
+    // any saved for this line to put on it in their place.
+    async function fillLibRow(box, inf) {
+        const units = new Set(lineUnits(inf.id));
+        const mine = (await loadSaved()).filter(e => e.kind === 'edits' && units.has(e.unit));
+        if (!box.isConnected) return;
+        const ch = lineChanges(inf.id);
+        box.innerHTML = `${ch.edited ? `<button type="button" class="tt-insp-reset" id="tt-insp-lib-save">
+                <i class="fa-solid fa-bookmark me-1"></i>Save this line's changes to your units</button>` : ''}
+            ${mine.length ? `<div class="tt-insp-row"><label class="tt-insp-label" for="tt-insp-lib-pick">Your saved changes</label>
+                <select id="tt-insp-lib-pick"><option value="">Put saved changes on this line…</option>${mine.map(e =>
+                    `<option value="${esc(e.id)}">${esc(e.name)} (${esc(editsSummary(e))})</option>`).join('')}</select></div>
+            <div class="tt-insp-note">They take the place of this line's changes; upgrades and replacements you added stay.</div>` : ''}`;
+        const sv = box.querySelector('#tt-insp-lib-save');
+        sv?.addEventListener('click', () => saveUnit(editsEntry(inf.id), sv));
+        box.querySelector('#tt-insp-lib-pick')?.addEventListener('change', ev => {
+            const e = mine.find(x => x.id === ev.target.value);
+            if (!e) return;
+            for (const k of ch.unitKeys) delete edits.unit_edits[k];
+            for (const k of ch.techKeys) delete edits.tech_edits[k];
+            for (const [k, v] of Object.entries(e.unit_edits)) if (units.has(+k)) edits.unit_edits[k] = clone(v);
+            const ups = new Set([...units].map(u => lines.upgrade[u]).filter(t => t != null).map(String));
+            for (const [k, v] of Object.entries(e.tech_edits)) if (ups.has(k)) edits.tech_edits[k] = clone(v);
+            later();
         });
     }
 

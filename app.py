@@ -1974,6 +1974,60 @@ def api_custom_bonuses_export():
         "Content-Disposition": f'attachment; filename="{name}"'})
 
 
+# ── Unit library (#150) ──────────────────────────────────────────────────────
+# Added lines and line edits saved from the tech tree editor — unit_library.py.
+
+@app.route("/api/unit-library", methods=["GET"])
+def api_unit_library_list():
+    import unit_library
+    return jsonify({"units": unit_library.load_library(), "path": str(unit_library.library_path())})
+
+
+@app.route("/api/unit-library", methods=["POST"])
+def api_unit_library_save():
+    import unit_library
+    entry = unit_library.upsert(request.get_json(silent=True) or {})
+    if entry is None:
+        return jsonify({"error": "There's nothing to save in that unit."}), 400
+    return jsonify(entry)
+
+
+@app.route("/api/unit-library/<entry_id>", methods=["DELETE"])
+def api_unit_library_delete(entry_id):
+    import unit_library
+    if not unit_library.delete(entry_id):
+        return jsonify({"error": "No such unit."}), 404
+    return jsonify({"ok": True})
+
+
+@app.route("/api/unit-library/import", methods=["POST"])
+def api_unit_library_import():
+    import unit_library
+    f = request.files.get("file")
+    try:
+        data = json.loads(f.read().decode("utf-8")) if f else request.get_json(force=True)
+    except (ValueError, UnicodeDecodeError):
+        return jsonify({"error": "That file isn't valid JSON."}), 400
+    if not unit_library.unpack(data):
+        return jsonify({"error": "No saved units found in that file."}), 400
+    return jsonify(unit_library.import_entries(data))
+
+
+@app.route("/api/unit-library/export")
+def api_unit_library_export():
+    """Download the library, or just ?ids=a,b — as a shareable file."""
+    import unit_library
+    entries = unit_library.load_library()
+    ids = {i for i in (request.args.get("ids") or "").split(",") if i}
+    if ids:
+        entries = [e for e in entries if e["id"] in ids]
+    body = json.dumps(unit_library.pack(entries), indent=2)
+    stem = "".join(c if c.isalnum() else "_" for c in entries[0]["name"]).strip("_") if len(entries) == 1 else ""
+    name = f"{stem or 'unit'}.json" if len(entries) == 1 else "custom_units.json"
+    return app.response_class(body, mimetype="application/json", headers={
+        "Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @app.route("/api/builder/bonuses/catalog")
 def api_builder_bonuses_catalog():
     from bonus_names import (unsupported_bonuses, unsupported_team_bonuses,
