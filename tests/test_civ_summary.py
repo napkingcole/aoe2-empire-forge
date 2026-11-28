@@ -167,6 +167,31 @@ check("not a civ: 400 with a message, not a 500", r.status_code == 400 and r.get
 r = c.get("/civ/view")
 check("the page renders", r.status_code == 200 and b"View a Civilization" in r.data)
 
+print("\n=== its own units (#153) ===")
+own = {"format": FORMAT_KEY, "alias": "Units", "starting_scout": 38,
+       "unit_edits": {"569": {"name": "Holy Knight", "hp": 200, "attack": 16},
+                      "38": {"name": "Outrider", "charge_pool": 20},
+                      "93": {"needs": 22},                                    # a need: the tree's, not a unit
+                      "1962": {"attack": 12, "form": {"attack": 9}}},
+       "added_lines": [{"id": 1, "building": 12, "base": 361,
+                        "tiers": [{"age": 2}, {"age": 3, "base": 692, "name": "Raider"}]}]}
+# The page passes the game's names; the tree's cover only its own nodes.
+game_names = {361: "Norse Warrior", 1962: "War Chariot (Focus Fire)"}.get
+us = cs.summarize(own, [], TECHTREE, game_names)["units"]
+names = [u["name"] for u in us]
+check("a renamed, changed Paladin, with what was set", any(u["name"] == "Holy Knight" and u["base_name"] == "Paladin"
+      and u["stats"] == ["HP 200", "Attack 16"] for u in us), us)
+check("the starting unit is its renamed entry, said once", names.count("Outrider") == 1 and any(
+      u["name"] == "Outrider" and "the starting unit" in u["note"] and "Charge attack +20" in u["stats"] for u in us), us)
+check("a need alone isn't a unit change", not any("Spearman" in (u["name"] + u["base_name"]) for u in us), names)
+check("the other form's numbers", any(u["name"] == "War Chariot (Focus Fire)" and "other form: Attack 9" in u["stats"]
+      for u in us), us)
+check("an added line, tier by tier, at its building", any(u["name"] == "Norse Warrior (Feudal) → Raider (Castle)"
+      and u["note"].startswith("Barracks") for u in us), us)
+md = cs.to_markdown(cs.summarize(own, [], TECHTREE))
+check("...in the Markdown too", "## Units" in md and "**Holy Knight** (Paladin)" in md, md[md.find("## Units"):][:200])
+check("a civ with none has no section", cs.summarize({"format": FORMAT_KEY, "alias": "Plain"}, [], TECHTREE)["units"] == [])
+
 print()
 print("FAIL" if failures else "PASS", f"({failures} failure(s))")
 sys.exit(1 if failures else 0)

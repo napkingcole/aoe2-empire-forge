@@ -249,6 +249,7 @@ def to_draft(schema: dict) -> dict:
         # DAT civ index whose Monastery is copied (civ_appender.MONASTERY_SKIN_OPTIONS).
         "monastery_skin_building": s.get("monastery_skin_building"),
         "waypoint_flag":           s.get("waypoint_flag"),
+        "building_ages":           s.get("building_ages"),       # #146 (civ_appender.BUILDING_AGE_LOOKS)
 
         "second_uu":              norm_second_uu(s.get("second_uu")),
         # Phase Two pass-throughs (not yet consumed by build pipeline)
@@ -370,6 +371,7 @@ def from_draft(draft: dict) -> dict:
         "monk_skin":               draft.get("monk_skin"),
         "monastery_skin_building": draft.get("monastery_skin_building"),
         "waypoint_flag":           draft.get("waypoint_flag"),
+        "building_ages":           draft.get("building_ages"),       # #146 (civ_appender.BUILDING_AGE_LOOKS)
 
         "unit_edits":              norm_unit_edits(draft.get("unit_edits")),
         "tech_edits":              norm_tech_edits(draft.get("tech_edits")),
@@ -419,6 +421,8 @@ def norm_elite_upgrade(raw) -> dict | None:
 # dropped rather than guessed at.
 
 _SHORT = 32767
+# What a switching unit's other form may set of its own (#155): how it fights.
+FORM_FIELDS = ("attack", "range", "min_range", "reload", "attack_delay")
 _UNIT_EDIT_FIELDS: dict[str, tuple[type, float, float]] = {
     "hp":     (int,   1,   _SHORT),
     "attack": (int,   0,   _SHORT),
@@ -428,6 +432,8 @@ _UNIT_EDIT_FIELDS: dict[str, tuple[type, float, float]] = {
     "range":  (float, 0,   100),
     "reload": (float, 0.1, 100),
     "min_range": (float, 0, 100),        # #135
+    # Seconds into the attack animation before the shot (#148; Archer 0.35).
+    "attack_delay": (float, 0, 10),
     # Melee damage reflected, percent (#138; Lamellar Armor's 25).
     "reflect": (float, 0, 100),
     # Seconds before a Monk can convert it (#139; the War Elephant's 2).
@@ -584,6 +590,13 @@ def norm_unit_edits(raw) -> dict:
             clean["bonus"] = bonus
         if armour := norm_armour_map(e.get("armour")):
             clean["armour"] = armour
+        # #155: the other form's own combat stats (the Ratha's melee mode),
+        # where the node's edits would reach it only as the same difference.
+        if isinstance(e.get("form"), dict):
+            form = {f: v for f in FORM_FIELDS if e["form"].get(f) is not None
+                    and (v := _num(e["form"][f], *_UNIT_EDIT_FIELDS[f])) is not None}
+            if form:
+                clean["form"] = form
         if clean:
             out[key] = clean
     return out

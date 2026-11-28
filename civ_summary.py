@@ -188,8 +188,83 @@ def _tech_tree(tree: tuple, techtree: dict) -> dict:
     return {"buildings": rows, "missing_buildings": missing_buildings}
 
 
-def summarize(schema: dict, uu_catalog: list[dict], techtree: dict) -> dict:
-    """Everything the share page, the Markdown and the plain text show."""
+# A unit edit's numbers as the card says them (#153), in the panel's order.
+_EDIT_ROWS = (("hp", "HP"), ("attack", "Attack"), ("melee", "Melee armor"), ("pierce", "Pierce armor"),
+              ("range", "Range"), ("min_range", "Min range"), ("reload", "Reload"),
+              ("attack_delay", "Attack delay"), ("speed", "Speed"), ("los", "Line of sight"),
+              ("train", "Train time"), ("pop", "Population"), ("reflect", "Reflects"))
+_EDIT_UNIT = {"reload": "s", "attack_delay": "s", "train": "s", "reflect": "% melee"}
+_DEFAULT_SCOUT = 448
+# #146, as the Identity step's Building Ages says it (civ_appender.BUILDING_AGE_LOOKS).
+_BUILDING_AGES = {"keep_feudal": "Buildings keep their Feudal Age look",
+                  "keep_castle": "Buildings keep their Castle Age look",
+                  "castle_from_feudal": "Buildings have their Castle Age look from the Feudal Age",
+                  "feudal_from_start": "Buildings have their Feudal Age look from the start"}
+_AGES = ("Dark", "Feudal", "Castle", "Imperial")
+
+
+def _edit_stats(e: dict) -> list[str]:
+    out = [f"{label} {_fmt(e[k])}{_EDIT_UNIT.get(k, '')}" for k, label in _EDIT_ROWS if e.get(k) is not None]
+    if e.get("charge_pool") is not None:
+        out.append(f"Charge attack +{_fmt(e['charge_pool'])}")
+    if e.get("defense_charge"):
+        out.append(f"Dodges {e['defense_charge']} attacks")
+    if e.get("cost"):
+        out.append("Cost " + " ".join(f"{v}{r[0]}" for r, v in e["cost"].items() if v))
+    if e.get("form"):
+        out.append("other form: " + ", ".join(f"{label} {_fmt(e['form'][k])}{_EDIT_UNIT.get(k, '')}"
+                                              for k, label in _EDIT_ROWS if e["form"].get(k) is not None))
+    return out
+
+
+def _units(schema: dict, techtree: dict, unit_name) -> list[dict]:
+    """The civ's own units (#153): game units it renamed or changed (the tree's
+    unit edits), lines it added, and a starting unit other than the Scout.
+    Numbers are the ones the player set, as the panel shows them."""
+    from civ_schema import norm_added_lines, norm_unit_edits
+    tree_names = {n["node_id"]: n["name"] for n in techtree.get("units_techs", [])
+                  if n.get("use_type") == "Unit" and n.get("name")}
+    bnames = {b["node_id"]: b["name"] for b in techtree.get("buildings", []) if b.get("name")}
+
+    def name(uid):
+        return (unit_name(uid) if unit_name else None) or tree_names.get(uid) or f"unit {uid}"
+
+    out = []
+    edits = norm_unit_edits(schema.get("unit_edits"))
+    scout = schema.get("starting_scout")
+    scout = scout if isinstance(scout, int) and not isinstance(scout, bool) and scout != _DEFAULT_SCOUT else None
+    for k, e in sorted(edits.items(), key=lambda kv: int(kv[0])):
+        game = name(int(k))
+        look = (f"the {e['skin']}' look" if e.get("skin")
+                else f"the {name(e['appearance'])}'s look" if e.get("appearance") is not None else "")
+        stats = _edit_stats(e)
+        if not (e.get("name") or look or stats or int(k) == scout):
+            continue                                  # an age move or a need: the tech tree's
+        note = ", ".join(x for x in (look, "the starting unit" if int(k) == scout else "") if x)
+        out.append({"name": e.get("name") or game, "base_name": game if e.get("name") else "",
+                    "note": note, "stats": stats})
+    for line in norm_added_lines(schema.get("added_lines")):
+        where = (f"after the {name(line['from'])}" if line.get("from") is not None
+                 else f"in place of the {name(line['replaces'])}" if line.get("replaces") is not None
+                 else "a new line")
+        prev, tiers = line["base"], []
+        for i, t in enumerate(line["tiers"]):
+            prev = t.get("base", prev) if i else line["base"]
+            tiers.append(f"{t.get('name') or name(prev)} ({_AGES[t['age'] - 1]})")
+        stats = [x for t in line["tiers"] for x in _edit_stats(t.get("edits") or {})]
+        note = [bnames.get(line["building"], ""), where,
+                f"the {line['skin']}' version" if line.get("skin") else ""]
+        out.append({"name": " → ".join(tiers), "base_name": "",
+                    "note": ", ".join(x for x in note if x), "stats": stats})
+    if scout is not None and str(scout) not in edits:
+        out.append({"name": name(scout), "base_name": "", "note": "the starting unit", "stats": []})
+    return out
+
+
+def summarize(schema: dict, uu_catalog: list[dict], techtree: dict, unit_name=None) -> dict:
+    """Everything the share page, the Markdown and the plain text show.
+    unit_name(id) -> the game's name, where the caller has the game (else the
+    tech tree's names)."""
     draft = to_draft(schema)
     civ_def = _draft_to_civ_def(draft)
     bonus_names, team_names = _names("bonus_names.json"), _names("team_bonus_names.json")
@@ -229,6 +304,8 @@ def summarize(schema: dict, uu_catalog: list[dict], techtree: dict) -> dict:
         "unique_techs": _uts(schema, civ_def),
         "team_bonuses": team,
         "hero": hero_block,
+        "units": _units(schema, techtree, unit_name),
+        "building_ages": _BUILDING_AGES.get(schema.get("building_ages"), ""),
         "tech_tree": _tech_tree(_tree_sets(schema), techtree),
     }
 
@@ -282,9 +359,19 @@ def _render(s: dict, md: bool) -> str:
         out += ["", h("Team bonus")] + [bullet + x for x in s["team_bonuses"]]
     if s["hero"]:
         out += ["", h("Hero"), s["hero"]["name"]] + ([s["hero"]["description"]] if s["hero"]["description"] else [])
+    if s.get("units"):
+        out += ["", h("Units")]
+        for u in s["units"]:
+            name = (f"**{u['name']}**" if md else u["name"]) + (f" ({u['base_name']})" if u["base_name"] else "")
+            bits = [u["note"]] if u["note"] else []
+            if s.get("show_unit_stats", True):
+                bits += u["stats"]
+            out.append(bullet + name + (": " + "; ".join(bits) if bits else ""))
     tt = s["tech_tree"] if s.get("show_tech_tree", True) else None
     if tt is not None:
         out += ["", h("Tech tree")]
+    if tt is not None and s.get("building_ages"):
+        out.append(s["building_ages"] + ".")
     if tt is not None and not tt["buildings"] and not tt["missing_buildings"]:
         out.append("The standard tech tree.")
     if tt is not None and tt["missing_buildings"]:

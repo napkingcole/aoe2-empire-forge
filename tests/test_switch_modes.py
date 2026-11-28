@@ -108,5 +108,33 @@ check("an edit reaches the Barrage", U[BARRAGE].hit_points == 100, U[BARRAGE].hi
 check("so does a look", U[BARRAGE].icon_id == U[FOCUS].icon_id == dat.civs[0].units[LIU_BIAO].icon_id,
       (U[BARRAGE].icon_id, U[FOCUS].icon_id))
 
+print("\n=== the other mode's own numbers (#155) ===")
+from civ_overrides import attack_delay  # noqa: E402
+dat0 = load_dat(str(dat_path))
+b0 = dat0.civs[SLOT].units[BARRAGE]
+dat, r = build({"unit_edits": {str(FOCUS): {"attack": 20, "form": {"attack": 9, "range": 7, "attack_delay": 0.1}}}})
+U = dat.civs[SLOT].units
+check("the War Chariot takes its own edit", U[FOCUS].type_50.displayed_attack == 20, U[FOCUS].type_50.displayed_attack)
+check("the Barrage takes the numbers set for it, not the difference",
+      U[BARRAGE].type_50.displayed_attack == 9 and U[BARRAGE].type_50.max_range == 7
+      and abs(attack_delay(U[BARRAGE], dat.graphics) - 0.1) < 0.03,
+      (U[BARRAGE].type_50.displayed_attack, U[BARRAGE].type_50.max_range, attack_delay(U[BARRAGE], dat.graphics)))
+check("...and keeps its own reload", U[BARRAGE].type_50.reload_time == b0.type_50.reload_time)
+dat, r = build({"unit_edits": {str(FOCUS): {"attack": 20}}})
+U = dat.civs[SLOT].units
+check("without, the difference still reaches it",
+      U[BARRAGE].type_50.displayed_attack == b0.type_50.displayed_attack + (20 - dat0.civs[SLOT].units[FOCUS].type_50.displayed_attack),
+      U[BARRAGE].type_50.displayed_attack)
+dat, r = build({"added_lines": [{"id": 1, "building": 49, "base": FOCUS,
+                                 "tiers": [{"age": 3, "edits": {"form": {"attack": 11}}}]}]})
+U = dat.civs[SLOT].units
+t0 = dat._ef_added_lines[(SLOT, 1)][0]
+check("an added tier's other mode takes its own numbers too", U[U[t0].nothing].type_50.displayed_attack == 11,
+      U[U[t0].nothing].type_50.displayed_attack)
+from civ_schema import norm_unit_edits  # noqa: E402
+check("the schema keeps only how it fights",
+      norm_unit_edits({"1962": {"form": {"attack": 9, "hp": 5, "range": "x"}}}) == {"1962": {"form": {"attack": 9}}},
+      norm_unit_edits({"1962": {"form": {"attack": 9, "hp": 5, "range": "x"}}}))
+
 print("\nPASS" if not failures else "\nFAIL", f"({failures} failure(s))")
 sys.exit(1 if failures else 0)

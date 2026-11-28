@@ -46,10 +46,18 @@ AGE_TECHS = {1: 104, 2: 101, 3: 102, 4: 103}   # Dark (fires at the start) .. Im
 # HP, and its name, button label and tooltip are game strings (7164, 8164,
 # 28164) on tech 525, a slot DE left behind.  Researched at the Town Center;
 # the price is the user's (2026-11-25), Fortified Wall's research time.
+#
+# The gates become Fort Gates instead of doubling (the user, 2026-11-28): the
+# game's 16 Palisade Gate parts (789-804: four directions of stack, open and
+# closed pieces and head) match its 16 Fort Gate parts (2679-2694) one for one,
+# with the same footprint, armour, build time and building animation.  The
+# Fort Gate's 3250 HP is set to 500 and its 40 stone to the Palisade Gate's
+# price; it has a name in the game (21298) but no button label or tooltip.
 BUILDING_UPGRADES: dict[str, dict] = {
     "revetments": {"from": 72, "to": 119, "template": 525, "effect": 580, "at": 109,
                    "name": "Fortified Palisade Wall", "tech": "Revetments",
-                   "age": 2, "cost": {"food": 150, "wood": 100}, "time": 40},
+                   "age": 2, "cost": {"food": 150, "wood": 100}, "time": 40,
+                   "gates": {"from": 789, "to": 2679, "parts": 16, "hp": 500, "name": "Fort Gate"}},
 }
 _AGE_OF_TECH = {v: k for k, v in AGE_TECHS.items()}
 ELITE_UPGRADE_ICON = 105                         # the gold medal every elite UU tech uses
@@ -699,11 +707,11 @@ def _upgrade_icon(dat, unit_icon: int, role_tech: int | None) -> int:
     return dat.techs[role_tech].icon_id if role_tech is not None else ELITE_UPGRADE_ICON
 
 
-def _write_edits(u, e: dict) -> None:
+def _write_edits(u, e: dict, graphics=None) -> None:
     from civ_overrides import write_armours, write_bonus_attacks, write_unit_cost, write_unit_stats
-    stats = {k: v for k, v in e.items() if k not in ("cost", "bonus", "armour", "name")}
+    stats = {k: v for k, v in e.items() if k not in ("cost", "bonus", "armour", "name", "form")}
     if stats:
-        write_unit_stats(u, stats)
+        write_unit_stats(u, stats, graphics)
     if "cost" in e:
         write_unit_cost(u, e["cost"], f"added unit {u.id}")
     if e.get("bonus"):
@@ -727,7 +735,7 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
                               copy_monk_look, copy_unit_skin, look_elite, monk_skin_units,
                               skin_source_civ, unit_label)
     from civ_overrides import (carry_to_form, form_look, form_partner, link_relic_pair, read_unit_stats,
-                               relic_partner, write_unit_cost)
+                               relic_partner, write_attack_delay, write_unit_cost, write_unit_stats)
     from civ_schema import norm_added_lines
     lines = norm_added_lines(civ_def.get("added_lines"))
     if not lines:
@@ -991,8 +999,8 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
             # A hero's copy is a unit like any other: no gold border, no
             # regeneration, convertible (hero status is creatable.hero_mode).
             u.creatable.hero_mode = 0
-            before = read_unit_stats(u)
-            _write_edits(u, edits)
+            before = read_unit_stats(u, dat.graphics)
+            _write_edits(u, edits, dat.graphics)
             fid = form_of.get(uid)
             fu = target[fid] if fid is not None else None
             if fu is not None:
@@ -1007,8 +1015,10 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
                     # game's own carrier (286: building -1).
                     for tl in fu.creatable.train_locations:
                         tl.unit_id = -1
-                stats = {k: v for k, v in edits.items() if k not in ("cost", "bonus", "armour", "name")}
-                carry_to_form(fu, {k: v - before[k] for k, v in stats.items() if k in before}, edits)
+                stats = {k: v for k, v in edits.items() if k not in ("cost", "bonus", "armour", "name", "form")}
+                carry_to_form(fu, {k: v - before[k] for k, v in stats.items() if k in before}, edits, dat.graphics)
+                if edits.get("form") and uid not in carriers:      # #155: its own numbers, over the difference
+                    write_unit_stats(fu, edits["form"], dat.graphics)
                 if "cost" in edits:
                     write_unit_cost(fu, edits["cost"], f"added unit {fid}")
             # A Monk tier's look is a whole Monk skin (#139): the Monk, its
@@ -1024,14 +1034,18 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
                         and src_id < len(skin_civ.units) else None
                     if ref is not None:
                         copy_unit_skin(ref, unit)
+                if "attack_delay" in edits:          # in seconds of the Chronicles version's animation
+                    write_attack_delay(u, dat.graphics, edits["attack_delay"])
+                if fu is not None and "attack_delay" in (edits.get("form") or {}):
+                    write_attack_delay(fu, dat.graphics, edits["form"]["attack_delay"])
             wear = tier.get("appearance")                 # this tier's own look, else the line's
             if wear is None and n < k0:                   # a tier of another unit wears its own
                 wear = look_last if (n == k0 - 1 and look_last is not None) else look
             if wear is not None:
                 if appearance_ok(template[wear], u):
-                    copy_unit_look(template[wear], u)
+                    copy_unit_look(template[wear], u, dat.graphics)
                     if fu is not None and appearance_ok(template[form_look(template, wear)], fu):
-                        copy_unit_look(template[form_look(template, wear)], fu)
+                        copy_unit_look(template[form_look(template, wear)], fu, dat.graphics)
                 else:
                     warnings.append(f"{names[n]}: {unit_label(dat, 0, wear)}'s look doesn't fit "
                                     "(not the same kind and size) — kept its own")

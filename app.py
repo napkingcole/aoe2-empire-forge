@@ -2139,9 +2139,9 @@ def api_builder_bonuses_catalog():
     return jsonify({"civ": civ_bonuses, "team": team_bonuses, "retired": retired})
 
 
-def _unit_stats_block(u) -> dict:
+def _unit_stats_block(u, graphics=None) -> dict:
     """Extract display stats from a genieutils unit object."""
-    from civ_overrides import unit_pop
+    from civ_overrides import attack_delay, unit_pop
     t50 = u.type_50
     bonuses = []
     for a in t50.attacks:
@@ -2164,6 +2164,7 @@ def _unit_stats_block(u) -> dict:
         "min_range":   t50.min_range if t50.min_range > 0 else None,
         "reflect":     round(t50.damage_reflection * 100, 2),
         "reload_time": round(t50.reload_time, 2),
+        "attack_delay": attack_delay(u, graphics) if t50.max_range > 0 else None,   # #148
         "speed":       round(u.speed, 2),
         "train_time":  train_time,
         "pop":         unit_pop(u),
@@ -2293,8 +2294,8 @@ def _build_all_uu_stats(dat_path: str) -> dict[int, dict]:
                     break
 
             out[km_idx] = {
-                "base":   _unit_stats_block(bu),
-                "elite":  _unit_stats_block(eu) if eu else None,
+                "base":   _unit_stats_block(bu, dat.graphics),
+                "elite":  _unit_stats_block(eu, dat.graphics) if eu else None,
                 "ranged": bu.type_50.max_range > 0,
                 "traits": _UU_TRAITS.get(km_idx, []),
                 "cost":   " ".join(cost_parts),
@@ -2316,8 +2317,8 @@ def _build_all_uu_stats(dat_path: str) -> dict[int, dict]:
                 cost = " ".join(f"{int(c.amount)}{RES[c.type]}" for c in bu.creatable.resource_costs
                                 if c.type in RES and c.amount > 0)
                 out[km_idx] = {
-                    "base":   _unit_stats_block(bu),
-                    "elite":  _unit_stats_block(eu),
+                    "base":   _unit_stats_block(bu, dat.graphics),
+                    "elite":  _unit_stats_block(eu, dat.graphics),
                     "ranged": bool(bu.type_50.max_range > 1),
                     "traits": _UU_TRAITS.get(km_idx, []),
                     "cost":   cost or None,
@@ -2501,6 +2502,21 @@ def civ_view():
     return render_template("civ_view.html")
 
 
+def _summary_unit_name():
+    """The game's unit names for the civ view's Units (#153), when the game is
+    found; None leaves the tech tree's names."""
+    try:
+        dat_path = _resolve_dat_path(None)
+        if not dat_path:
+            return None
+        from civ_appender import _display_name
+        units = _get_dat(dat_path).civs[0].units
+        return lambda uid: (_display_name(units[uid].language_dll_name, None)
+                            if 0 <= uid < len(units) and units[uid] is not None else None)
+    except Exception:                           # noqa: BLE001 — names are a nicety here
+        return None
+
+
 @app.route("/api/civ/summary", methods=["POST"])
 def api_civ_summary():
     import civ_summary
@@ -2521,7 +2537,7 @@ def api_civ_summary():
         else:
             schema = from_draft(_km_to_draft(raw))
         techtree = json.loads(_FULL_TREE_FILE.read_text(encoding="utf-8"))
-        summary = civ_summary.summarize(schema, _uu_catalog_entries(), techtree)
+        summary = civ_summary.summarize(schema, _uu_catalog_entries(), techtree, _summary_unit_name())
     except Exception as exc:                    # noqa: BLE001 — a bad file is the user's, not a 500
         return jsonify({"error": f"Couldn't read that civ: {exc}"}), 400
     # The civ as a file, for "Save civ with this description": an Empire Forge
@@ -3722,7 +3738,7 @@ def api_builder_node_info():
         upgrade = {"id": tid, "name": _display_name(t.language_dll_name, t.name) or t.name,
                    "cost": cost_of(t.resource_costs), "time": co._tech_time(t)}
 
-    stats = co.read_unit_stats(u)
+    stats = co.read_unit_stats(u, dat.graphics)
     slots = u.creatable.resource_costs if u.creatable else ()
     spendable = sum(1 for rc in slots if rc.type in co._SPENDABLE or rc.type == -1)
     bonus = []
@@ -3732,6 +3748,16 @@ def api_builder_node_info():
                  for a in u.type_50.attacks if a.class_ not in (3, 4) and a.amount > 0]
     trains = [tl.train_time for tl in u.creatable.train_locations] if u.creatable else []
     forms = co.unit_forms(dat, units, nid)
+    # #155: the form it switches into (the Ratha's melee mode), and how it fights.
+    sw = co.switch_partner(units, nid) if kind == "unit" else None
+    switch = None
+    if sw is not None:
+        su, ss = units[sw], co.read_unit_stats(units[sw], dat.graphics)
+        switch = {"id": sw, "name": _display_name(su.language_dll_name, su.name) or su.name,
+                  "fights": co._fights(su), "attack": int(ss.get("attack") or 0),
+                  "range": round(ss.get("range") or 0, 2), "min_range": round(ss.get("min_range") or 0, 2),
+                  "reload": round(ss.get("reload") or 0, 3), "attack_delay": ss.get("attack_delay"),
+                  "attack_delay_max": co.attack_delay_max(su, dat.graphics)}
     return jsonify({
         "status": "ok", "kind": kind, "id": nid,
         "name": _display_name(u.language_dll_name, u.name) or u.name,
@@ -3741,6 +3767,10 @@ def api_builder_node_info():
         "pierce": int(stats.get("pierce") or 0),
         "range": round(stats.get("range") or 0, 2), "reload": round(stats.get("reload") or 0, 3),
         "min_range": round(stats.get("min_range") or 0, 2), "reflect": stats.get("reflect") or 0,
+        # #148: seconds before the shot (game speed 1.0), and the most its
+        # attack animation allows.
+        "attack_delay": stats.get("attack_delay"),
+        "attack_delay_max": co.attack_delay_max(u, dat.graphics),
         # #139: conversion (seconds a Monk needs first; 32767 = can't be).
         "convert_resist": (stats.get("convert_resist") or 0) if (stats.get("convert_resist") or 0) < 32767 else 0,
         "no_convert": (stats.get("convert_resist") or 0) >= 32767,
@@ -3777,6 +3807,7 @@ def api_builder_node_info():
         "line_after": lines["after"].get(nid, []),
         "line_before": lines["before"].get(nid, []),
         "forms": len(forms),
+        "switch": switch,
         "upgrade": upgrade,
         "desc": _unit_desc(dat, nid),
         # A building too (#122): the Cumans' Feudal Siege Workshop, for anyone.

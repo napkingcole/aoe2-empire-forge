@@ -27,6 +27,9 @@
         // #135: shown once the unit has a range of its own (Skirmisher 1, Mangonel 3).
         ['min_range', 'Minimum range', 0.5, 0,    100,   i => i.fights && (i.range > 0 || i.min_range > 0)],
         ['reload', 'Reload time',   0.05, 0.1,    100,   i => i.fights],
+        // #148: seconds into the attack animation before the shot (Archer 0.35,
+        // Cavalry Archer 0.91); at most the animation's length (attack_delay_max).
+        ['attack_delay', 'Attack delay (s)', 0.01, 0, 10, i => i.fights && i.range > 0 && i.attack_delay != null],
         ['speed',  'Speed',         0.01, 0,      10,    i => i.moves],
         ['los',    'Line of sight', 1,    0,      100,   () => true],
         // Population taken (#121): 0.5 as the Karambit Warrior, 2 as the Sannahya.
@@ -38,7 +41,7 @@
     ];
     // The game's stat icons (static/icons/properties, as on the review step).
     const STAT_ICON = { hp: 'heart', attack: 'attack', melee: 'armor', pierce: 'pierce_armor',
-                        range: 'range', min_range: 'range', reload: 'reload_time', speed: 'speed',
+                        range: 'range', min_range: 'range', reload: 'reload_time', attack_delay: 'reload_time', speed: 'speed',
                         los: 'line_of_sight', pop: 'fa-solid fa-people-group', reflect: 'fa-solid fa-rotate-left',
                         convert_resist: 'fa-solid fa-hand-sparkles' };
     const statIcon = f => STAT_ICON[f].startsWith('fa-')
@@ -1063,8 +1066,8 @@
                     </div>
                 </div>
                 <div class="tt-insp-note">The game's own ${esc(up.tech || '')}, researched at the Town Center: every
-                    ${esc(inf && inf.name || '')} becomes a ${esc(item.name)} (twice the HP), and Palisade Gates
-                    get twice the HP too.</div>
+                    ${esc(inf && inf.name || '')} becomes a ${esc(item.name)} (twice the HP), and every
+                    Palisade Gate a Fort Gate (500 HP, a Palisade Gate's price).</div>
                 <div class="tt-insp-row"><label class="tt-insp-label" for="tt-bu-age">Researched from</label>
                     <select id="tt-bu-age">${ages.join('')}</select></div>
                 <div class="tt-insp-section">Research</div>
@@ -1897,6 +1900,29 @@
             ${mine && game ? `<div class="tt-insp-note">A unit has one charge: this replaces its own (${esc(gameLabel)}).</div>` : ''}`;
     }
 
+    // #155: the form a unit switches into (the Ratha's melee mode, the
+    // Immortal's ranged one).  The stats above reach it as the same difference;
+    // a number set here is its own instead (civ_overrides._apply_unit_edits).
+    const FORM_FIELDS = ['attack', 'range', 'min_range', 'reload', 'attack_delay'];
+    function formSection(inf, e) {
+        const sw = inf.switch, own = e.form || {};
+        const rows = STAT_FIELDS.filter(([f]) => FORM_FIELDS.includes(f) && STAT_FIELDS.find(r => r[0] === f)[5](sw))
+            .map(([f, nm, step, min, max]) => {
+                const id = `tt-insp-form-${f}`;
+                return `<div class="tt-insp-row">${label(id, nm, sw[f], own[f] !== undefined)}
+                    <div class="tt-insp-group"><span class="tt-insp-addon" aria-hidden="true">${statIcon(f)}</span>
+                    ${numInput({ id, value: own[f], base: sw[f], step, min, max: statMax(sw, f, max) })}</div></div>`;
+            }).join('');
+        if (!rows) return '';
+        return `<div class="tt-insp-section">Its other form: ${esc(sw.name)}</div>
+            <div class="tt-insp-note">It switches into this. Your changes above reach it as the same difference;
+                a number set here is its own instead.</div>
+            <div class="tt-insp-grid">${rows}</div>`;
+    }
+
+    // A field's most: the attack delay can't pass its animation's last frame.
+    const statMax = (inf, f, max) => f === 'attack_delay' && inf.attack_delay_max != null ? inf.attack_delay_max : max;
+
     function label(id, nm, base, edited) {
         return `<label class="tt-insp-label" for="${id}">${esc(nm)}
             <span class="tt-insp-base">${edited ? `game: ${esc(base)}` : ''}</span></label>`;
@@ -1906,6 +1932,7 @@
         const e = unitEdit(inf.id);
         const rows = STAT_FIELDS.filter(f => f[5](inf)).map(([f, nm, step, min, max]) => {
             const id = `tt-insp-${f}`;
+            max = statMax(inf, f, max);
             return `<div class="tt-insp-row">${label(id, nm, inf[f], e[f] !== undefined)}
                 <div class="tt-insp-group"><span class="tt-insp-addon" aria-hidden="true">
                     ${statIcon(f)}</span>
@@ -1947,6 +1974,7 @@
                     ${numInput({ id: 'tt-insp-train', value: e.train, base: tr.train, step: 1, min: 1, max: SHORT })}
                     <div class="tt-insp-fu" data-fu="train"></div></div>
             </div>${trainNote}
+            ${kind === 'unit' && inf.switch ? formSection(inf, e) : ''}
             ${kind === 'unit' ? `<label class="tt-insp-include">
                 <input type="checkbox" id="tt-insp-no-convert" ${e.no_convert || inf.no_convert ? 'checked' : ''}
                        ${inf.no_convert ? 'disabled title="The game\'s own: this unit can\'t be converted"' : ''}>
@@ -2126,8 +2154,19 @@
                 const el = body.querySelector(`#tt-insp-${f}`);
                 if (!el) continue;
                 el.addEventListener('change', () => {
-                    const v = el.value === '' ? null : clamp(parseFloat(el.value), min, max, step);
+                    const v = el.value === '' ? null : clamp(parseFloat(el.value), min, statMax(inf, f, max), step);
                     setUnitField(inf.id, f, v === inf[f] ? null : v);
+                    rerender();
+                });
+            }
+            for (const [f, , step, min, max] of STAT_FIELDS) {
+                const el = FORM_FIELDS.includes(f) && body.querySelector(`#tt-insp-form-${f}`);
+                if (!el) continue;
+                el.addEventListener('change', () => {
+                    const form = Object.assign({}, unitEdit(inf.id).form);
+                    const v = el.value === '' ? null : clamp(parseFloat(el.value), min, statMax(inf.switch, f, max), step);
+                    if (v === null || v === inf.switch[f]) delete form[f]; else form[f] = v;
+                    setUnitField(inf.id, 'form', Object.keys(form).length ? form : null);
                     rerender();
                 });
             }

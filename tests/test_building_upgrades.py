@@ -97,10 +97,27 @@ if bu:
     check("the game's name and tooltips: Revetments", (t.language_dll_name, t.language_dll_description,
                                                         t.language_dll_help) == (7164, 8164, 28164))
     cmds = [(c.type, int(c.a), int(c.b)) for c in dat.effects[t.effect_id].effect_commands]
-    check("the game's effect: Palisade Wall -> Fortified Palisade Wall, gates x2 HP",
-          (3, PALISADE, FORT_PALISADE) in cmds and sum(1 for c in cmds if c[0] == 5) == 16, cmds[:3])
-    check("...as a copy: the game's effect 580 is untouched", t.effect_id != 580)
+    check("the game's effect: Palisade Wall -> Fortified Palisade Wall", (3, PALISADE, FORT_PALISADE) in cmds, cmds[:3])
+    gates = [(789 + i, 2679 + i) for i in range(16)]
+    check("every Palisade Gate part -> its Fort Gate part, in place of x2 HP",
+          all((3, a, b, ) in cmds for a, b in gates) and not any(c[0] == 5 for c in cmds), cmds)
+    check("...as a copy: the game's effect 580 is untouched", t.effect_id != 580
+          and sum(1 for c in dat.effects[580].effect_commands if c.type == 5) == 16)
     U = dat.civs[SLOT].units
+    check("Fort Gates: 500 HP, a Palisade Gate's price (30 wood)",
+          all(U[b].hit_points == 500 for _, b in gates)
+          and [(c.type, c.amount) for c in U[2682].creatable.resource_costs if c.type >= 0] == [(1, 30)],
+          ([U[b].hit_points for _, b in gates][:3], [(c.type, c.amount) for c in U[2682].creatable.resource_costs]))
+    check("...the gate button moves to the Fort Gate (the Palisade Gate's train locations)",
+          all([(tl.unit_id, tl.button_id) for tl in U[b].creatable.train_locations]
+              == [(tl.unit_id, tl.button_id) for tl in U[a].creatable.train_locations] for a, b in gates))
+    from civ_appender import _OWN_STRING_NAMES                # noqa: E402
+    strings = {e["sid"]: e for e in r.get("bonus_results", {}).get("extra_unit_strings", [])}
+    sid = U[2682].language_dll_name
+    check("...named Fort Gate, with the Palisade Gate's tooltip", _OWN_STRING_NAMES.get(sid) == "Fort Gate"
+          and sid in strings and "Build <b>Fort Gate<b> (<cost>)" in strings[sid]["help_text"]
+          and "Reinforced wooden gate" in strings[sid]["help_text"], strings.get(sid))
+    check("another civ's Fort Gate is the game's", dat.civs[2].units[2682].hit_points == 3250)
     check("the upgrade takes over the build button (same Villager slot)",
           [(tl.unit_id, tl.button_id) for tl in U[FORT_PALISADE].creatable.train_locations][:1]
           == [(tl.unit_id, tl.button_id) for tl in U[PALISADE].creatable.train_locations][:1])

@@ -8123,8 +8123,87 @@ def appearance_ok(src, dst) -> bool:
                 and src.dead_fish.walking_graphic >= 0 and src.type_50.attack_graphic >= 0)
 
 
-def copy_unit_look(src, dst) -> None:
-    """Dress `dst` in `src`'s look (see APPEARANCE_KINDS's note)."""
+# ── Building looks by age (#146) ─────────────────────────────────────────────
+# A building is a different unit in each age: the shared age-up techs 101-103
+# EC_UPGRADE it (Barracks 12 -> 498 -> 132 -> 20; the Town Center's back, main,
+# centre, front and preview pieces each have their own chain).  The age units
+# share footprint and obstruction; what differs is art, plus HP.  Each civ's
+# copy of them carries its own art, so a civ keeps one age's look by giving the
+# later ages' units that age's art, and its buildings still gain HP each age.
+# Option -> the age whose look each age shows, Dark to Imperial.
+BUILDING_AGE_LOOKS: dict[str, tuple[int, int, int, int]] = {
+    "keep_feudal":        (1, 2, 2, 2),
+    "keep_castle":        (1, 2, 3, 3),
+    "castle_from_feudal": (1, 3, 3, 3),
+    "feudal_from_start":  (2, 2, 2, 2),
+}
+_AGE_UP_TECHS = (101, 102, 103)
+_AGE_LOOK_FIELDS = ("standing_graphic", "dying_graphic", "undead_graphic", "icon_id", "dead_unit_id",
+                    "damage_graphics")
+_AGE_LOOK_BUILDING_FIELDS = ("snow_graphic_id", "foundation_terrain_id")
+
+
+def building_age_chains(dat: DatFile) -> list[list[int]]:
+    """Every building the age-ups change, as its unit in each age [Dark,
+    Feudal, Castle, Imperial].  An age-up names the original unit (12 -> 132)
+    or, for a few, the last age's (Port 2143 -> 2142); one it skips keeps the
+    last age's unit (the Shipyard has no Feudal one)."""
+    ups: dict[int, dict[int, int]] = {}
+    for age, tid in enumerate(_AGE_UP_TECHS, start=2):
+        for c in dat.effects[dat.techs[tid].effect_id].effect_commands:
+            if c.type == 3:
+                ups.setdefault(age, {})[int(c.a)] = int(c.b)
+    targets = {b for m in ups.values() for b in m.values()}
+    chains = []
+    for base in sorted({a for m in ups.values() for a in m} - targets):
+        chain = [base]
+        for age in (2, 3, 4):
+            m = ups.get(age, {})
+            chain.append(m.get(base, m.get(chain[-1], chain[-1])))
+        chains.append(chain)
+    return chains
+
+
+def _apply_building_age_looks(dat: DatFile, civ_index: int, option) -> int:
+    """Give each age's building units the look of the age BUILDING_AGE_LOOKS
+    names, on this civ's own units: art only (_AGE_LOOK_FIELDS), so HP still
+    rises each age.  Read before written, so "Castle look from the Feudal Age"
+    copies the Castle art as it was.  Returns the number of units changed."""
+    plan = BUILDING_AGE_LOOKS.get(option) if isinstance(option, str) else None
+    if plan is None:
+        return 0
+    from copy import deepcopy
+    units = dat.civs[civ_index].units
+    look = {}
+    for chain in building_age_chains(dat):
+        for uid in chain:
+            u = units[uid] if 0 <= uid < len(units) else None
+            if u is not None and uid not in look:
+                look[uid] = ({f: deepcopy(getattr(u, f)) for f in _AGE_LOOK_FIELDS},
+                             {f: getattr(u.building, f) for f in _AGE_LOOK_BUILDING_FIELDS} if u.building else {})
+    n = 0
+    for chain in building_age_chains(dat):
+        for age, uid in enumerate(chain):
+            src = chain[plan[age] - 1]
+            if src == uid or uid not in look or src not in look:
+                continue
+            u = units[uid]
+            for f, v in look[src][0].items():
+                setattr(u, f, deepcopy(v))
+            if u.building:
+                for f, v in look[src][1].items():
+                    setattr(u.building, f, v)
+            n += 1
+    print(f"       Building looks: {option} ({n} age units)")
+    return n
+
+
+def copy_unit_look(src, dst, graphics=None) -> None:
+    """Dress `dst` in `src`'s look (see APPEARANCE_KINDS's note).  With
+    `graphics`, its attack delay stays the same in seconds: it is counted in
+    frames of the attack animation, which the look replaces (#148)."""
+    from civ_overrides import attack_delay, write_attack_delay
+    delay = attack_delay(dst, graphics)
     dst.standing_graphic = src.standing_graphic
     dst.dying_graphic    = src.dying_graphic
     dst.undead_graphic   = src.undead_graphic
@@ -8148,6 +8227,8 @@ def copy_unit_look(src, dst) -> None:
             dst.creatable.special_graphic = (src.creatable.special_graphic
                                              if src.creatable.special_graphic >= 0
                                              else src.type_50.attack_graphic)
+    if delay is not None:
+        write_attack_delay(dst, graphics, delay)
 
 
 def look_elite(dat: DatFile, src_id: int) -> int | None:
@@ -8184,7 +8265,7 @@ def _apply_uu_appearance(dat: DatFile, civ_index: int, civ_def: dict,
     for n, uid in enumerate(uu_ids):
         dst = units[uid] if 0 <= uid < len(units) else None
         if n == 1 and elite_src_id is not None and appearance_ok(template[elite_src_id], dst):
-            copy_unit_look(template[elite_src_id], dst)
+            copy_unit_look(template[elite_src_id], dst, dat.graphics)
             print(f"       UU appearance: {unit_label(dat, civ_index, uid)} wears {unit_label(dat, 0, elite_src_id)}")
             continue
         if not appearance_ok(src, dst):
@@ -8193,7 +8274,7 @@ def _apply_uu_appearance(dat: DatFile, civ_index: int, civ_def: dict,
             print(f"       WARNING: {msg}")
             warnings.append(msg)
             continue
-        copy_unit_look(src, dst)
+        copy_unit_look(src, dst, dat.graphics)
         print(f"       UU appearance: {unit_label(dat, civ_index, uid)} wears {unit_label(dat, 0, src_id)}")
 
 
@@ -8455,6 +8536,9 @@ def apply_civ(dat: DatFile, civ_def: dict, target_slot: int | None = None) -> di
         _copy_monastery_skin(_monastery_from, dat.civs[civ_index])
         if monastery_src_civ is not None:
             print(f"       Monastery: from DAT civ {monastery_src} ({monastery_src_civ.name!r})")
+
+    # Buildings that keep one age's look (#146), after every other building art.
+    _apply_building_age_looks(dat, civ_index, civ_def.get("building_ages"))
 
     # Starting scout: the deepcopy base (civ 1) starts with a Scout Cavalry, so
     # leaving this unset keeps vanilla behaviour.

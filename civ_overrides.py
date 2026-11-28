@@ -139,11 +139,49 @@ def _dominant_attack(u):
     return cls4 if (cls4 and (not cls3 or cls4.amount >= cls3.amount)) else cls3
 
 
-def write_unit_stats(u, stats: dict) -> None:
+def attack_delay(u, graphics) -> float | None:
+    """Seconds from the start of the attack animation to the shot (#148), at
+    game speed 1.0 as reload time is: frame_delay counts frames of the attack
+    graphic, so it means nothing without that graphic's frame duration (the
+    Archer's 15 frames x 0.023 s = 0.35 s; Cavalry Archer 35 x 0.026 = 0.91 s).
+    None when the unit has no attack graphic to count in."""
+    if u.type_50 is None or graphics is None:
+        return None
+    g = u.type_50.attack_graphic
+    gr = graphics[g] if 0 <= g < len(graphics) else None
+    if gr is None or not gr.frame_duration or not gr.frame_count:
+        return None
+    return round(u.type_50.frame_delay * gr.frame_duration, 3)
+
+
+def attack_delay_max(u, graphics) -> float | None:
+    """The longest delay its attack animation can hold: its last frame."""
+    if attack_delay(u, graphics) is None:
+        return None
+    gr = graphics[u.type_50.attack_graphic]
+    return round((gr.frame_count - 1) * gr.frame_duration, 3)
+
+
+def write_attack_delay(u, graphics, secs: float) -> None:
+    """The shot `secs` into the attack animation, in whole frames of it.  No
+    vanilla effect writes attribute 41, so this is unit data only (the
+    Mangudai's own 23 frames against the Cavalry Archer's 35); never past the
+    animation's last frame."""
+    if attack_delay(u, graphics) is None:
+        return
+    gr = graphics[u.type_50.attack_graphic]
+    u.type_50.frame_delay = max(0, min(gr.frame_count - 1, round(float(secs) / gr.frame_duration)))
+
+
+def write_unit_stats(u, stats: dict, graphics=None) -> None:
     """Write player-set stats onto one unit: hp, speed, range, min_range,
-    reload, attack, melee, pierce, los, reflect (%), pop, train.  Absent (or None) means "keep the game's".
+    reload, attack delay (with `graphics`), attack, melee, pierce, los, reflect
+    (%), pop, train.  Absent (or None) means "keep the game's".
     Shared by the unique unit's overrides and the tech tree's unit edits."""
     stats = {k: v for k, v in stats.items() if v is not None}
+
+    if "attack_delay" in stats and graphics is not None:
+        write_attack_delay(u, graphics, stats["attack_delay"])
 
     if "hp" in stats:
         u.hit_points = int(stats["hp"])
@@ -327,7 +365,7 @@ def _apply_uu_overrides(dat, slot: int, uu_info: dict | None, draft: dict,
     for u, sfx in tiers:
         if u is not None:
             write_unit_stats(u, {k[:-len(sfx)]: v for k, v in overrides.items()
-                                 if k.endswith(sfx) and not isinstance(v, dict)})
+                                 if k.endswith(sfx) and not isinstance(v, dict)}, dat.graphics)
             # Bonus damage and armour classes, {class: amount} per tier, as on the tech tree.
             if isinstance(overrides.get(f"bonus{sfx}"), dict):
                 write_bonus_attacks(u, overrides[f"bonus{sfx}"])
@@ -775,7 +813,7 @@ def form_look(units, look: int) -> int:
 
 # Fields a form only takes if it already has that stat: the packed Trebuchet
 # neither attacks nor stands still, the unpacked one never moves.
-_COMBAT_FIELDS = ("attack", "range", "reload", "min_range")
+_COMBAT_FIELDS = ("attack", "range", "reload", "min_range", "attack_delay")
 
 
 def upgrade_successors(dat) -> dict[int, set[int]]:
@@ -901,9 +939,12 @@ def write_unit_pop(u, n: float) -> None:
     slot.type, slot.amount, slot.flag = (_HEADROOM, need, 0) if need else (-1, 0, 0)
 
 
-def read_unit_stats(u) -> dict:
+def read_unit_stats(u, graphics=None) -> dict:
     """The values write_unit_stats writes, as the unit has them now."""
     out = {"hp": u.hit_points, "speed": u.speed, "los": u.line_of_sight}
+    delay = attack_delay(u, graphics)
+    if delay is not None:
+        out["attack_delay"] = delay
     pop = unit_pop(u)
     if pop is not None:
         out["pop"] = pop
@@ -995,28 +1036,31 @@ def _apply_unit_edits(dat, slot: int, overrides: dict) -> int:
     # an age: edited to 2000 in the Dark Age, it is 2900 in Imperial).
     for uid, e in sorted(edits.items()):
         stats = {k: v for k, v in e.items()
-                 if k not in ("cost", "train", "bonus", "armour", "name", "age", "skin", "appearance")}
+                 if k not in ("cost", "train", "bonus", "armour", "name", "age", "skin", "appearance", "form")}
         if not (0 <= uid < len(units) and units[uid] is not None):
             continue
-        node_now = read_unit_stats(units[uid])
+        node_now = read_unit_stats(units[uid], dat.graphics)
         delta = {k: v - node_now[k] for k, v in stats.items() if k in node_now}
         for _, u, is_node in each_form(uid):
             if is_node:
-                write_unit_stats(u, stats)
+                write_unit_stats(u, stats, dat.graphics)
                 if e.get("bonus"):
                     write_bonus_attacks(u, e["bonus"])
                 if e.get("armour"):
                     write_armours(u, e["armour"])
             else:
-                carry_to_form(u, delta, e)
+                carry_to_form(u, delta, e, dat.graphics)
+                # #155: the switching form's own numbers, where set, over the difference.
+                if e.get("form") and u.id == switch_partner(units, uid):
+                    write_unit_stats(u, e["form"], dat.graphics)
     return len(touched)
 
 
-def carry_to_form(u, delta: dict, e: dict) -> None:
+def carry_to_form(u, delta: dict, e: dict, graphics=None) -> None:
     """A node's edit on another of its forms: the same difference, so the form
     keeps its own (the War Chariot's Barrage keeps its own attack when the
     Focus Fire gains 2).  A stat the form lacks stays unset."""
-    now = read_unit_stats(u)
+    now = read_unit_stats(u, graphics)
     own = {k: now[k] + d for k, d in delta.items() if k in now}
     for k in _COMBAT_FIELDS:
         if k in own and not _fights(u):
@@ -1027,7 +1071,9 @@ def carry_to_form(u, delta: dict, e: dict) -> None:
         own["hp"] = max(1, int(own["hp"]))
     if e.get("no_convert"):
         own["no_convert"] = True                  # a Monk with Relic as its Monk
-    write_unit_stats(u, own)
+    if own.get("attack_delay", 0) < 0:
+        own["attack_delay"] = 0
+    write_unit_stats(u, own, graphics)
     if e.get("bonus") and _fights(u):
         write_bonus_attacks(u, e["bonus"])
     # Armour on every form: a packed Trebuchet takes the same bonuses.
@@ -1342,13 +1388,13 @@ def _apply_unit_skins(dat, slot: int, overrides: dict, civ_result: dict) -> int:
             look = e["appearance"]
             src = dat.civs[0].units[look] if look < len(dat.civs[0].units) else None
             if src is not None and appearance_ok(src, units[uid]):
-                copy_unit_look(src, units[uid])
+                copy_unit_look(src, units[uid], dat.graphics)
                 n += 1
                 p = switch_partner(units, uid)
                 if p is not None:
                     other = dat.civs[0].units[form_look(dat.civs[0].units, look)]
                     if appearance_ok(other, units[p]):
-                        copy_unit_look(other, units[p])
+                        copy_unit_look(other, units[p], dat.graphics)
                         n += 1
                 print(f"       {_shown(units[uid])}: {unit_label(dat, 0, look)}'s look")
             else:
@@ -1368,6 +1414,17 @@ def _apply_unit_skins(dat, slot: int, overrides: dict, civ_result: dict) -> int:
                 copy_unit_skin(ref, units[f])
                 n += 1
         print(f"       {_shown(units[uid])}: the {e['skin']}' look")
+    # A new look brings its own attack animation; the player's attack delay
+    # is in seconds, so it is counted again in the new one's frames (#148).
+    for uid, e in norm_unit_edits(overrides.get("unit_edits")).items():
+        uid = int(uid)
+        if not ("skin" in e or "appearance" in e) or not (0 <= uid < len(units) and units[uid] is not None):
+            continue
+        if "attack_delay" in e:
+            write_attack_delay(units[uid], dat.graphics, e["attack_delay"])
+        p = switch_partner(units, uid)
+        if p is not None and "attack_delay" in (e.get("form") or {}):
+            write_attack_delay(units[p], dat.graphics, e["form"]["attack_delay"])
     return n
 
 
@@ -1560,8 +1617,11 @@ def _apply_building_upgrades(dat, slot: int, overrides: dict, civ_def: dict, civ
             warnings.append(f"{spec['tech']}: no free button at the Town Center, so it was left out.")
             continue
         src = dat.effects[spec["effect"]]
-        eff = _append_effect(dat, Effect(name=f"{spec['tech']} (civ {slot})",
-                                         effect_commands=[deepcopy(c) for c in src.effect_commands]))
+        cmds = [deepcopy(c) for c in src.effect_commands]
+        gates = spec.get("gates")
+        if gates:
+            cmds = _gates_to_fort_gates(dat, slot, gates, cmds, civ_result)
+        eff = _append_effect(dat, Effect(name=f"{spec['tech']} (civ {slot})", effect_commands=cmds))
         tpl = dat.techs[spec["template"]]
         name_sid = tpl.language_dll_name
         tech = _make_tech(spec["tech"], eff, slot, age_req=AGE_TECHS[e["age"]], location=spec["at"],
@@ -1574,6 +1634,45 @@ def _apply_building_upgrades(dat, slot: int, overrides: dict, civ_def: dict, civ
                      "age": e["age"], "at": spec["at"]})
         print(f"       {spec['tech']}: {spec['name']} at the Town Center (age {e['age']}), tech {tid}")
     return len(done)
+
+
+def _gates_to_fort_gates(dat, slot: int, gates: dict, cmds: list, civ_result: dict) -> list:
+    """Revetments' gates (BUILDING_UPGRADES' note): every Palisade Gate part
+    upgrades to its Fort Gate part, in place of the game's HP x2.  The Fort
+    Gate parts are this civ's own data: the Palisade Gate's price and train
+    locations (so the Villager's gate button moves to it, as quirk 3 needs),
+    `hp`, and a name of our own with the Palisade Gate's tooltip.  Returns the
+    effect's commands."""
+    from civ_appender import (_OWN_STRING_NAMES, _creation_sid, _editor_sid, _extended_tooltip_sid,
+                              _help_sid)
+    from copy import deepcopy
+    from build_civ import rich_unit_tooltip
+    units = dat.civs[slot].units
+    pairs = [(gates["from"] + i, gates["to"] + i) for i in range(gates["parts"])]
+    olds = {a for a, _ in pairs}
+    out = [c for c in cmds if not (c.type in (4, 5) and int(c.a) in olds)]
+    sid = _editor_sid(dat)
+    _OWN_STRING_NAMES[sid] = gates["name"]
+    for a, b in pairs:
+        old, new = units[a], units[b]
+        out.append(EffectCommand(type=3, a=a, b=b, c=-1, d=0.0))
+        new.hit_points = gates["hp"]
+        new.creatable.resource_costs = deepcopy(old.creatable.resource_costs)
+        new.creatable.train_locations = deepcopy(old.creatable.train_locations)
+        new.language_dll_name, new.language_dll_creation, new.language_dll_help = (
+            sid, _creation_sid(sid), _help_sid(sid))
+    head = units[pairs[3][1]]                           # the one on the Villager's button (792 -> 2682)
+    rich = rich_unit_tooltip(dat, pairs[3][0], gates["name"])
+    if rich:
+        rich = rich.replace("Fragile wooden gate", "Reinforced wooden gate")
+    civ_result.setdefault("bonus_results", {}).setdefault("extra_unit_strings", []).append({
+        "sid": sid, "name": gates["name"], "desc_sid": _help_sid(sid),
+        "help_text": rich or format_unit_tooltip_help(head, gates["name"]),
+        "ext_sid": _extended_tooltip_sid(sid),
+        "ext_text": rich or format_unit_extended_tooltip(head, gates["name"]),
+    })
+    civ_result.setdefault("renamed_units", {}).update({b: sid for _, b in pairs})
+    return out
 
 
 # ── The whole DAT write for one civ ───────────────────────────────────────────
