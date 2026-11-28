@@ -2387,6 +2387,8 @@ function _ttEnsureStyles() {
         .tt-insp-bonus .tt-insp-fu { grid-column: 1 / -1; margin-top: -2px; }
         .tt-insp-fu-status { font: italic 400 11px 'Inter', sans-serif; letter-spacing: 0; color: #7a5424; }
         .tt-insp-reset { margin-top: 18px; width: 100%; padding: 6px; font-family: 'Cinzel', serif; letter-spacing: .04em; }
+        .tt-insp-saved { margin-top: 6px; text-align: left; }
+        .tt-insp-saved-sub { display: block; font-family: system-ui, sans-serif; font-size: 11px; letter-spacing: 0; opacity: .75; }
     `;
     document.head.appendChild(ttStyle);
 }

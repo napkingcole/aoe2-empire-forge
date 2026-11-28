@@ -1139,7 +1139,7 @@ function populateReview() {
 
   const identityRows = [
     _reviewRow("Name",         draft.alias || "<em class='text-danger'>Not set</em>"),
-    _reviewRow("Tagline",      draft.tagline ? `A ${draft.tagline} Civilization` : "<em class='text-muted'>None</em>"),
+    _reviewRow("Tagline",      draft.tagline ? `${_esc(draft.tagline)} civilization` : "<em class='text-muted'>None</em>"),
     _reviewRow("Architecture", draft.architecture ? archName : "<em class='text-danger'>Not set</em>"),
     _reviewRow("Castle Skin",  castleName),
     _reviewRow("Wonder Skin",  wonderName),

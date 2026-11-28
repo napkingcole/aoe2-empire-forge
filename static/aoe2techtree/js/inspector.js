@@ -773,10 +773,6 @@
                             ${KINDS.map(([k, label]) => `<option value="${k}">${label}</option>`).join('')}</select>
                         <span id="tt-pick-count" class="text-muted small"></span>
                     </div>
-                    <div id="tt-pick-suggest" class="tt-pick-suggest mb-3" hidden>
-                        <div class="tt-pick-suggest-head">Suggested</div>
-                        <div class="uu-grid tt-pick-grid" id="tt-pick-suggest-grid"></div>
-                    </div>
                     <div id="tt-pick-saved" class="tt-pick-suggest mb-3" hidden>
                         <div class="tt-pick-suggest-head d-flex align-items-center gap-2">Your units
                             <span class="ms-auto"></span>
@@ -788,6 +784,10 @@
                             <input type="file" accept=".json,application/json" id="tt-pick-saved-file" hidden></div>
                         <div class="tt-pick-saved-msg small text-muted" id="tt-pick-saved-msg"></div>
                         <div class="uu-grid tt-pick-grid" id="tt-pick-saved-grid"></div>
+                    </div>
+                    <div id="tt-pick-suggest" class="tt-pick-suggest mb-3" hidden>
+                        <div class="tt-pick-suggest-head">Suggested</div>
+                        <div class="uu-grid tt-pick-grid" id="tt-pick-suggest-grid"></div>
                     </div>
                     <div class="btn-group btn-group-sm flex-wrap mb-3" role="group" id="tt-pick-groups"></div>
                     <div class="uu-grid tt-pick-grid" id="tt-pick-grid"></div>
@@ -876,7 +876,7 @@
                     <div class="tt-pick-stats">${esc(k.sub)}</div></div>`).join('');
             grid.innerHTML = own + list.map(u => `<div class="uu-card${u.id === opts.current && !u.skin ? ' selected' : ''}" data-pick="${u.id}"
                     ${u.skin ? `data-skin="${esc(u.skin)}"` : ''} title="${esc(u.name)}${u.skin ? ` — the ${esc(u.skin)}' version` : ''}">
-                    ${typeof _previewBtnHtml === 'function' && !u.skin ? _previewBtnHtml(u.id, u.name) : ''}
+                    ${typeof _previewBtnHtml === 'function' ? _previewBtnHtml(u.id, u.name, u.skin ? u.civ_index : null) : ''}
                     ${badge(u.group)}
                     <img class="uu-card-icon" src="${u.skin ? `/api/unit-icon/${u.id}?civ=${u.civ_index}&${datQuery().slice(1)}`
                         : unitImage(u.id)}" alt="" loading="lazy">
@@ -1143,6 +1143,24 @@
             ${siegeOnly && !line ? '<button type="button" class="tt-insp-reset" id="tt-pick-uu2">Pick a Standard Unique Unit…</button>' : ''}
             <button type="button" class="tt-insp-reset" id="tt-pick-open">${siegeOnly && !line ? 'Build a Unique Unit…' : 'Choose a unit…'}</button>`;
         panel.querySelector('#tt-pick-uu2')?.addEventListener('click', () => window.efUU?.pick('second_uu'));
+        // Saved new lines (not upgrades or replacements), ships at the Dock only.
+        const savedFits = line ? null : e => e.line.from == null && e.line.replaces == null
+            && !!(catalog.byId[e.line.base] || {}).naval === (ctx.building === 45);
+        // Here too, not only in the window: one click puts a saved line in.
+        if (savedFits) loadSaved().then(all => {
+            const fit = all.filter(e => e.kind === 'line' && savedFits(e));
+            if (!fit.length || !current || current.item !== item) return;
+            const box = document.createElement('div');
+            box.innerHTML = `<div class="tt-insp-section">Your units</div>` + fit.map(e => `
+                <button type="button" class="tt-insp-reset tt-insp-saved" data-saved="${esc(e.id)}" title="${esc(e.line.description || '')}">
+                    ${esc(e.name || baseName(e.line.base))}<span class="tt-insp-saved-sub">${esc(savedSub(e))}</span></button>`).join('');
+            box.querySelectorAll('[data-saved]').forEach(b => b.addEventListener('click', () => {
+                const entry = fit.find(e => e.id === b.dataset.saved);
+                pickerModal?.hide();
+                addSavedLine(entry, ctx.building, ctx.age, null, null);
+            }));
+            panel.appendChild(box);
+        });
         const open = () => openUnitPicker({
             title: line ? rebaseTitle : siegeOnly ? 'Build a unique unit: start from any unit' : `Add a unit to the ${ctx.buildingName || 'building'}`,
             sub: line ? rebaseNote
@@ -1151,9 +1169,7 @@
             building: ctx.building, current: line ? tierBase(line, ctx.n) : null,
             suggested: line || siegeOnly ? null : realFor(ctx.building).then(rs => rs.filter(r => !_localtree.units.includes(r.base))),
             suggestTitle: 'Regional units here',
-            // Saved new lines (not upgrades or replacements), ships at the Dock only.
-            saved: line ? null : e => e.line.from == null && e.line.replaces == null
-                && !!(catalog.byId[e.line.base] || {}).naval === (ctx.building === 45),
+            saved: savedFits,
             onSaved: e => addSavedLine(e, ctx.building, ctx.age, null, null),
             classes: null,
             onCancel: line ? back : null,

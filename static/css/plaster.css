@@ -2078,6 +2078,7 @@ img.card-main-image {
 .ul-icon { width: 48px; height: 48px; object-fit: contain; flex-shrink: 0; border-radius: var(--r-sm); background: var(--parch-mid); }
 .ul-main { flex: 1; min-width: 0; }
 .ul-body { margin-top: .2rem; color: var(--ink-mid); overflow-wrap: anywhere; }
+.ul-use { margin-top: .25rem; }
 .ul-age { font-size: .72rem; text-transform: uppercase; letter-spacing: .03em; color: var(--ink-light); }
 .ul-actions { flex-direction: row; margin-top: 0; flex-shrink: 0; }
 @media (max-width: 575px) { .ul-row { flex-wrap: wrap; } .ul-actions { width: 100%; justify-content: flex-end; } }

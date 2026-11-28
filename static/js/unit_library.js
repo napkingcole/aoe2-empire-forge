@@ -37,6 +37,7 @@
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const say = (msg, kind = "muted") => { status.className = `small mb-3 text-${kind}`; status.textContent = msg; };
   const unitName = id => units[id]?.name || `unit ${id}`;
+  const uNaval = id => !!units[id]?.naval;          // a saved ship goes back in at the Dock only
   function unitImage(id) {
     const u = units[id];
     return u?.art ? `/static/aoe2techtree/img/Unit/${u.icon}.png` : `/api/unit-icon/${id}`;
@@ -62,7 +63,10 @@
     const changed = l.tiers.filter(t => t.edits && Object.keys(t.edits).length).length;
     const bits = [where, `${l.tiers.length} tier${l.tiers.length === 1 ? "" : "s"}`,
                   changed ? `${changed} with changed stats` : ""].filter(Boolean);
-    return { icon: unitImage(l.appearance ?? l.base), sub: bits.join(" · "), body: tiers, title: l.description || "" };
+    const use = l.replaces != null ? `In a civ's tech tree, press Replace on the ${esc(unitName(l.replaces))}: it's under "Your units".`
+              : l.from != null ? `In a civ's tech tree, press the "+" under the ${esc(unitName(l.from))}: it's under "Your units".`
+              : `In a civ's tech tree, press "+ Add Unit" at any building${uNaval(l.base) ? " (a ship: the Dock)" : ""}: it's under "Your units".`;
+    return { icon: unitImage(l.appearance ?? l.base), sub: bits.join(" · "), body: tiers, title: l.description || "", use };
   }
   function editsView(e) {
     const rows = Object.entries(e.unit_edits).map(([id, ed]) => {
@@ -73,7 +77,8 @@
     if (t) rows.push(`<div class="text-muted">${t} upgrade${t === 1 ? "" : "s"} with a new price or research time</div>`);
     const n = Object.keys(e.unit_edits).length;
     return { icon: unitImage(e.unit), sub: `The ${esc(unitName(e.unit))} line · ${[n ? `${n} unit${n === 1 ? "" : "s"}` : "", t ? `${t} upgrade${t === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ")}`,
-             body: rows.join("") };
+             body: rows.join(""),
+             use: `In a civ's tech tree, click any unit of the ${esc(unitName(e.unit))} line: "Your saved changes" on its panel.` };
   }
   function uuView(e) {
     const u = e.uu, base = uus[u.km_idx];
@@ -83,7 +88,8 @@
                   u.appearance != null ? "another unit's look" : "", flags.length ? flags.join(", ") : ""].filter(Boolean);
     return { icon: u.appearance != null ? `/api/unit-icon/${u.appearance}` : (base?.icon || `/api/unit-icon/0`),
              sub: `Based on the ${esc(base?.name || `unit #${u.km_idx}`)}${base?.retired ? " (retired: no longer offered)" : ""}`,
-             body: esc(bits.join(" · ") || "Its own stats"), title: u.description || "" };
+             body: esc(bits.join(" · ") || "Its own stats"), title: u.description || "",
+             use: "In a civ's Unique Unit step, or its second unique unit: at the top of the picker." };
   }
   const VIEW = { line: lineView, edits: editsView, uu: uuView };
 
@@ -109,6 +115,7 @@
           <div class="ul-name fw-semibold">${esc(e.name || "Unnamed")}</div>
           <div class="ul-sub small text-muted">${v.sub}</div>
           <div class="ul-body small">${v.body}</div>
+          <div class="ul-use small text-muted"><i class="fa-solid fa-arrow-right-to-bracket me-1"></i>${v.use}</div>
         </div>
         <div class="cb-card-actions ul-actions">
           <a class="btn btn-sm btn-link" href="/api/unit-library/export?ids=${encodeURIComponent(e.id)}" title="Download to share" aria-label="Download to share"><i class="fa-solid fa-download"></i></a>
