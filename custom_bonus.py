@@ -250,6 +250,61 @@ AURA_STATS: dict[str, dict] = {
 }
 AURA_RANGE = (1, 20, 8)          # min, max, default — the game's run 3 to 16
 
+# #133.  On-hit effects: each hit changes one stat of the target for a few
+# seconds.  The game's own are a DAT task on the attacker (action 157,
+# "Stinger"), switched on by Combat Ability bit 128 — the Liao Dao's bleed, the
+# White Feather Guard's slow; Curare (Tupi) writes the same task from its
+# script.  search_wait_time names the stat, work_value_1 the amount,
+# work_value_2 the seconds:
+#   damage over time  regeneration (109), in HP per MINUTE, negative: the Liao
+#                     Dao's -180 for 3 s is 9 damage; Curare's -20 for 15 s, 5
+#   slow              movement speed (5), a fraction: the White Feather Guard's
+#                     and Bolas Rider's -0.15 for 10 s
+# Both hit everything but buildings, siege and ships (class -1448), as all of
+# the game's do.  The stats panel shows the one damage-over-time icon, a blood
+# drop, whatever the word: the game has no poison or fire icon.
+STINGERS: dict[str, dict] = {
+    "dot":  {"attr": 109, "template": 1920, "max": 100, "secs": (1, 60, 15), "default": 5},   # Liao Dao
+    "slow": {"attr": 5,   "template": 1959, "max": 90,  "secs": (1, 60, 10), "default": 15},  # White Feather Guard
+}
+DOT_KINDS = ("poison", "bleed", "burn")
+_STINGER_BIT = 128
+
+
+def stinger_task_value(kind: str, value: float, secs: float) -> float:
+    """work_value_1 for `value` (damage per hit, or % slower) over `secs`."""
+    if kind == "dot":
+        return -float(value) * 60.0 / float(secs)
+    return -float(value) / 100.0
+
+
+def stinger_text(kind: str, value: float, secs: float, word: str | None = None) -> str:
+    if kind == "dot":
+        return f"each hit deals {_fmt_num(value)} {word or 'poison'} damage over {_fmt_num(secs)} seconds"
+    return f"each hit slows the target {_fmt_num(value)}% for {_fmt_num(secs)} seconds"
+
+
+def norm_stinger(kind: str, value, secs, word=None) -> dict | None:
+    """A cleaned on-hit effect {value, secs[, kind]}, or None if it does nothing."""
+    spec = STINGERS[kind]
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    lo, hi, default = spec["secs"]
+    try:
+        secs = float(secs if secs is not None else default)
+    except (TypeError, ValueError):
+        secs = default
+    value = min(value, spec["max"])
+    if value <= 0:
+        return None
+    out = {"value": int(value) if value == int(value) else value,
+           "secs": int(max(lo, min(hi, round(secs))))}
+    if kind == "dot":
+        out["kind"] = word if word in DOT_KINDS else DOT_KINDS[0]
+    return out
+
 
 def aura_task_value(stat: str, value: float) -> tuple[float, bool]:
     """(work_value_1, multiply flag) for an aura of +`value` (% or flat)."""
@@ -361,6 +416,11 @@ ATTRS: dict[str, dict] = {
     # accuracy" is an ADD of 35 to attribute 11.  Per unit like the two above,
     # and `ceiling` keeps a unit at or under 100% — vanilla never goes past it
     # (Thumb Ring and Warwolf SET 100), so what the engine does there is untested.
+    # #138.  Melee damage sent back to the attacker, in percent; written as
+    # a fraction, as Lamellar Armor ADDs 0.25 to attribute 118 for "reflect
+    # 25% melee damage".  Melee only (UGC guide); no unit ships with any.
+    "reflect":       {"label": "melee damage reflected", "ops": ("add",), "positive": True, "pct": True,
+                      "max": 100, "fraction": True, "fields": [118], "kinds": ("unit",)},
     "accuracy":      {"label": "accuracy", "ops": ("add",), "max": 100, "pct": True, "ceiling": 100,
                       "unit_field": "accuracy_percent", "fields": [11], "kinds": ("unit", "building")},
     # #114/#111.  Extra shots: attribute 102 (projectiles fired) and 107 (the
@@ -387,6 +447,13 @@ ATTRS: dict[str, dict] = {
     # group or villager job) and its range.  See the "aura" resolver.
     "aura":          {"label": "aura", "ops": ("add",), "positive": True, "aura": True,
                       "fields": [], "kinds": ("unit", "building", "job")},
+    # #133.  On hit: damage over time (the player names it poison, bleed or
+    # burn) and a slow.  Tasks on the units (the build), switched on by the
+    # card — see STINGERS and the "stinger" resolver.  Units only.
+    "dot":           {"label": "damage over time", "ops": ("add",), "positive": True, "stinger": True,
+                      "fields": [], "kinds": ("unit",)},
+    "slow":          {"label": "slows on hit", "ops": ("add",), "positive": True, "stinger": True,
+                      "pct": True, "fields": [], "kinds": ("unit",)},
     # ── Techs ── (EC_TECH_COST / EC_TECH_TIME; see tech_effect_commands)
     "tech_cost":     {"label": "cost",             "ops": ("mul", "add"),                        "kinds": ("tech",)},
     "research_speed":{"label": "research speed",   "ops": ("mul",), "faster": True,             "kinds": ("tech",)},
@@ -431,7 +498,10 @@ _POP_CAP_RESOURCE = 32
 #   {"steps": True}                  grows each age: every effect carries
 #                                    "steps" {"0"|"101"|"102"|"103": TOTAL}
 #   {"building": 68, "building_name": "Mill"}   once the first Mill is built
-# A building combines with either.  Each step is one civ-owned auto-fire tech
+#   {"tech": 47, "tech_name": "Chemistry"}      once Chemistry is researched (#144)
+# A building and a tech combine with either, and with each other: each is one
+# more prerequisite of the card's techs, as vanilla's "C-Bonus" techs that
+# wait on a researched tech do.  Each step is one civ-owned auto-fire tech
 # whose prerequisites are the age and/or the building's marker, which is how
 # vanilla writes them: Vietnamese "+2% arc HP feudal/castle/imp" (642-644) and
 # Malians "inf +1 armor feudal/castle/imp" (591-593) are one tech per age, each
@@ -570,6 +640,8 @@ _HEAL_ACTION = 105
 POP_SPACE_SKIP_CLASSES = frozenset({27, 39, 49})    # walls, gates, farms
 _POP_STORAGE = 4
 _TARGETED_ONLY = 3                     # blast attack level: no splash
+_UNITS_ONLY = 2                        # ...splash on units, not trees or resources
+_BLAST_LEVEL = 44                      # attribute: Blast Attack Level
 
 
 # The Fortified Church reaches a custom civ only by UPGRADING the Monastery
@@ -824,6 +896,9 @@ def catalog() -> dict:
                        for k, v in AURA_STATS.items()],
         "aura_affects": aura_affects_options(),
         "aura_range": {"min": AURA_RANGE[0], "max": AURA_RANGE[1], "default": AURA_RANGE[2]},
+        "stingers": {k: {"max": v["max"], "default": v["default"], "secs_min": v["secs"][0],
+                         "secs_max": v["secs"][1], "secs_default": v["secs"][2]} for k, v in STINGERS.items()},
+        "dot_kinds": list(DOT_KINDS),
         "tokens": {k: {"word": w, "icon": f"/static/icons/{icon}"} for k, (w, icon) in TEXT_TOKENS.items()},
     }
 
@@ -876,8 +951,9 @@ def _norm_card(raw) -> dict | None:
     if when.get("steps"):
         effects = [e for e in effects if e["attr"] != "cost_set"]
     if when.get("relics"):
-        # Switched on, not stacked: an aura is the same at one relic as at four.
-        effects = [e for e in effects if e["attr"] != "aura"]
+        # Switched on, not stacked: an aura is the same at one relic as at four,
+        # and so is an on-hit effect.
+        effects = [e for e in effects if not (ATTRS[e["attr"]].get("aura") or ATTRS[e["attr"]].get("stinger"))]
     named: dict[str, int] = {}
     for i, e in enumerate(effects):
         if e["attr"] == "cost_set":
@@ -1062,6 +1138,11 @@ def _norm_effect(raw) -> dict | None:
             rng = default
         rng = max(lo, min(hi, round(rng)))
         out.update(value=min(out["value"], AURA_STATS[stat]["max"]), stat=stat, affects=affects, range=int(rng))
+    if spec.get("stinger"):
+        hit = norm_stinger(raw["attr"], out["value"], raw.get("secs"), raw.get("kind"))
+        if hit is None:
+            return None
+        out.update(hit)
     if raw["attr"] == "resources":
         res = raw.get("resource", "gold")
         out["resource"] = res if res in CIV_RESOURCES else "gold"
@@ -1105,6 +1186,16 @@ def _norm_when(raw, family: str, first_target: dict) -> dict:
     if bid in TRIGGER_BUILDINGS:
         when["building"] = bid
         when["building_name"] = TRIGGER_BUILDINGS[bid][0]
+    # Once a tech is researched (#144).  Not an age tech: an age has its own gate.
+    try:
+        tid = int(raw.get("tech"))
+    except (TypeError, ValueError):
+        tid = None
+    if tid is not None and tid >= 0 and tid not in TECH_AGES:
+        name = raw.get("tech_name")
+        name = "".join(c for c in name if c.isprintable()).strip()[:60] if isinstance(name, str) else ""
+        when["tech"] = tid
+        when["tech_name"] = name or f"tech {tid}"
     return when
 
 
@@ -1121,7 +1212,7 @@ def _norm_stepped_effect(raw) -> dict | None:
     spec = ATTRS.get(raw.get("attr"))
     if spec is None:
         return None
-    if spec.get("novalue") or spec.get("aura"):
+    if spec.get("novalue") or spec.get("aura") or spec.get("stinger"):
         return _norm_effect(raw)                 # an aura doesn't grow: it comes with the first step
     raw_steps = raw.get("steps")
     if not isinstance(raw_steps, dict):
@@ -1200,6 +1291,8 @@ def effect_text(eff: dict, target: dict | None = None) -> str:
         amount = f"+{_fmt_num(v)}{'%' if st.get('pct') else ''}"
         return (f"gives nearby {_aura_affects_label(eff['affects'])} {amount} {st['label']} "
                 f"(range {eff['range']})")
+    if spec.get("stinger"):
+        return stinger_text(eff["attr"], v, eff["secs"], eff.get("kind"))
     if eff["attr"] == "cost_set":
         text = f"costs {_fmt_num(v)} {eff['resource']}"
     elif eff["attr"] == "trickle":
@@ -1252,6 +1345,8 @@ def gate_text(card: dict) -> str:
         parts.append(f"from the {CIV_AGES[when['age']]} Age")
     if when.get("building_name"):
         parts.append(f"once {_a(when['building_name'])} is built")
+    if when.get("tech_name"):
+        parts.append(f"once {when['tech_name']} is researched")
     return (" " + ", ".join(parts)) if parts else ""
 
 
@@ -1332,6 +1427,8 @@ def _gate_reqs(card: dict, resolve=None, age=None) -> list[int]:
     if bid in TRIGGER_BUILDINGS:
         marker = resolve("trigger", bid) if resolve else TRIGGER_BUILDINGS[bid][1]
         reqs.append(marker if marker is not None else -1)    # -1: never fires; the build warns
+    if when.get("tech") is not None:
+        reqs.append(when["tech"])                            # once researched (#144)
     return reqs
 
 
@@ -1440,7 +1537,7 @@ def card_text(card: dict) -> str:
     targets = card["targets"]
     when = card.get("when") or {}
     if targets[0]["type"] == "civ":
-        return ", ".join(_civ_effect_text(e, when.get("age"), bool(when.get("building")))
+        return ", ".join(_civ_effect_text(e, when.get("age"), bool(when.get("building") or when.get("tech") is not None))
                          for e in card["effects"]) + gate_text(card)
     subject = _join([target_subject(t) for t in targets])
     effects = _merge_cost_set(card["effects"])
@@ -1567,7 +1664,7 @@ def effect_commands(eff: dict, selectors: list[tuple[int, int]]) -> list[EffectC
         fields = [_RES_COST[eff["resource"]]]
 
     if eff["op"] == "add":
-        cmd_type, d = EC_ADD, v
+        cmd_type, d = EC_ADD, (v / 100.0 if spec.get("fraction") else v)
     elif spec.get("faster"):
         cmd_type, d = EC_MULTIPLY, 1.0 / (1.0 + v / 100.0)
     else:
@@ -1713,6 +1810,13 @@ def _plain_commands(card: dict, line_of, resolve=None) -> list[EffectCommand]:
                 cmds.extend(EffectCommand(type=EC_ADD, a=uid, b=-1, c=_COMBAT_ABILITY, d=float(_AURA_BIT))
                             for uid, _ in resolve("aura", (sel, eff))
                             if resolve("ability_bit", (uid, _AURA_BIT, eff)))
+        elif spec.get("stinger"):
+            # The same, for an on-hit effect: its task on the units (the
+            # build), then Combat Ability bit 128 — what Curare's script ADDs.
+            if resolve:
+                cmds.extend(EffectCommand(type=EC_ADD, a=uid, b=-1, c=_COMBAT_ABILITY, d=float(_STINGER_BIT))
+                            for uid in resolve("stinger", (sel, eff))
+                            if resolve("ability_bit", (uid, _STINGER_BIT, eff)))
         elif eff["attr"] == "trickle":
             # The buildings get a generate task scaled by a civ resource of its
             # own; this card adds its rate to that resource (an add, so two
@@ -1736,6 +1840,19 @@ def _plain_commands(card: dict, line_of, resolve=None) -> list[EffectCommand]:
                         d = min(d, spec["ceiling"] - base)      # accuracy stops at 100%
                     if d:
                         cmds.extend(EffectCommand(type=EC_ADD, a=uid, b=-1, c=f, d=d) for f in spec["fields"])
+                        if eff["attr"] == "blast_radius" and d > 0:
+                            # Blast level 0 reaches everything in the radius,
+                            # trees and gold and stone included (#140): 274
+                            # units ship with it and no splash, the Camel
+                            # Rider and the villagers among them.  2 reaches
+                            # units only, as the Knight's and the Cataphract's
+                            # do; Peltasts SETs attribute 44 the same way.
+                            # Level 1 (Onager, Trebuchet) cuts trees on
+                            # purpose and stays.
+                            lvl = resolve("blast_level", uid)
+                            if lvl is not None and lvl & 3 == 0:
+                                cmds.append(EffectCommand(type=EC_SET, a=uid, b=-1, c=_BLAST_LEVEL,
+                                                          d=float((lvl & ~3) | _UNITS_ONLY)))
                         if (eff["attr"] == "projectiles" and not resolve("is_building", uid)
                                 and resolve("ability_bit", (uid, _VOLLEY_BIT, eff))):
                             cmds.append(EffectCommand(type=EC_ADD, a=uid, b=-1, c=_COMBAT_ABILITY,
@@ -1785,6 +1902,8 @@ def team_problem(card: dict) -> str | None:
         return "Population space only works on this civ's own buildings."
     if any(e["attr"] == "aura" for e in card["effects"]):
         return "An aura is written onto this civ's own units and buildings, which allies don't have."
+    if any(ATTRS[e["attr"]].get("stinger") for e in card["effects"]):
+        return "An on-hit effect is written onto this civ's own units, which allies don't have."
     return None
 
 

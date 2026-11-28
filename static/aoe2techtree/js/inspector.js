@@ -4,7 +4,7 @@
  *
  * Edits live in two maps that mirror the draft keys the build reads
  * (civ_overrides._apply_unit_edits / _apply_tech_edits):
- *   unit_edits {unit id: {hp, attack, melee, pierce, range, reload, speed, los,
+ *   unit_edits {unit id: {hp, attack, melee, pierce, range, min_range, reload, speed, los, reflect,
  *                         train, cost: {food, wood, stone, gold}, bonus: {cls: n},
  *                         armour: {cls: n | "immune"}}}
  *   tech_edits {tech id: {cost: {...}, time}}
@@ -22,22 +22,30 @@
         ['attack', 'Attack',        1,    0,      SHORT, i => i.fights],
         ['melee',  'Melee armour',  1,   -SHORT,  SHORT, () => true],
         ['pierce', 'Pierce armour', 1,   -SHORT,  SHORT, () => true],
-        ['range',  'Range',         0.5,  0,      100,   i => i.fights],
+        // A Monk converts and heals from its range (Block Printing adds 3).
+        ['range',  'Range',         0.5,  0,      100,   i => i.fights || i.monk],
+        // #135: shown once the unit has a range of its own (Skirmisher 1, Mangonel 3).
+        ['min_range', 'Minimum range', 0.5, 0,    100,   i => i.fights && (i.range > 0 || i.min_range > 0)],
         ['reload', 'Reload time',   0.05, 0.1,    100,   i => i.fights],
         ['speed',  'Speed',         0.01, 0,      10,    i => i.moves],
         ['los',    'Line of sight', 1,    0,      100,   () => true],
         // Population taken (#121): 0.5 as the Karambit Warrior, 2 as the Sannahya.
         ['pop',    'Population',    0.5,  0,      100,   i => i.pop != null],
+        // #138: % of melee damage sent back to the attacker (Lamellar Armor: 25).
+        ['reflect', 'Melee damage reflected %', 1, 0,  100,   i => i.kind === 'unit'],
+        // #139: seconds a Monk needs before it can convert this unit (War Elephant: 2).
+        ['convert_resist', 'Conversion resistance (s)', 1, 0, 100, i => i.kind === 'unit' && !i.no_convert],
     ];
     // The game's stat icons (static/icons/properties, as on the review step).
     const STAT_ICON = { hp: 'heart', attack: 'attack', melee: 'armor', pierce: 'pierce_armor',
-                        range: 'range', reload: 'reload_time', speed: 'speed', los: 'line_of_sight',
-                        pop: 'fa-solid fa-people-group' };
+                        range: 'range', min_range: 'range', reload: 'reload_time', speed: 'speed',
+                        los: 'line_of_sight', pop: 'fa-solid fa-people-group', reflect: 'fa-solid fa-rotate-left',
+                        convert_resist: 'fa-solid fa-hand-sparkles' };
     const statIcon = f => STAT_ICON[f].startsWith('fa-')
         ? `<i class="${STAT_ICON[f]}" style="font-size:.8rem;opacity:.8"></i>`
         : `<img src="/static/icons/properties/${STAT_ICON[f]}.png" alt="">`;
 
-    let edits = { unit_edits: {}, tech_edits: {}, added_lines: [] };
+    let edits = { unit_edits: {}, tech_edits: {}, added_lines: [], building_upgrades: [] };
     let panel = null;
     let current = null;          // { item, element_height }
     const infoCache = {};        // "kind:id" -> node-info response (a promise)
@@ -400,7 +408,7 @@
             catalog.loading = false;
             if (units.status !== 'ok') return;
             catalog.units = units.units;
-            for (const u of units.units) catalog.byId[u.id] = u;
+            for (const u of units.units) if (!u.skin) catalog.byId[u.id] = u;   // a Chronicles version shares its unit's id
             // A base saved before the catalog had it (or one it now dedupes away).
             for (const b of (opts.other || [])) if (!catalog.byId[b.id]) catalog.byId[b.id] = Object.assign({ art: true }, b);
             catalog.roles = opts.roles || [];
@@ -462,12 +470,15 @@
         window._ttSetTreeUnits?.(r.units, []);
     }
 
-    function suggestionsFor(from) {
-        if (!suggestCache[from]) {
-            suggestCache[from] = fetch(`/api/builder/unit-catalog?suggest_for=${from}${datQuery()}`)
+    // tier: for a tier of an added line, which has no tree node to leave the
+    // game's own upgrades to (added_lines.suggested_upgrades).
+    function suggestionsFor(from, tier = false) {
+        const key = `${from}${tier ? ':tier' : ''}`;
+        if (!suggestCache[key]) {
+            suggestCache[key] = fetch(`/api/builder/unit-catalog?suggest_for=${from}${tier ? '&tier=1' : ''}${datQuery()}`)
                 .then(r => r.json()).then(r => r.suggested || []).catch(() => []);
         }
-        return suggestCache[from];
+        return suggestCache[key];
     }
 
     function lineInfo(base, role, from) {
@@ -490,16 +501,58 @@
         if (u && u.art) return `${_imgroot}/Unit/${u.icon}.png`;
         return `/api/unit-icon/${id}?${datQuery().slice(1)}`;
     }
+    // added_lines.tier_bases: the unit each tier copies — its own, else the
+    // tier before's (Norse Warrior, Berserk, Elite Berserk).
+    function tierBases(line) {
+        const out = [];
+        let cur = line.base;
+        for (const t of line.tiers) { if (t.base != null) cur = t.base; out.push(cur); }
+        return out;
+    }
+    function tierBase(line, n) { return tierBases(line)[n ?? 0]; }
+    // The first tier of the run copying the same unit as tier n.
+    function runStart(bases, n) {
+        let s = n;
+        while (s > 0 && bases[s - 1] === bases[n]) s--;
+        return s;
+    }
+    function runLength(bases, n) {
+        const s = runStart(bases, n);
+        let e = s;
+        while (e + 1 < bases.length && bases[e + 1] === bases[s]) e++;
+        return e - s + 1;
+    }
     // What a line's nodes show: its look's picture when it wears one.
-    // A tier may wear its own look (the Halberdier after a Heavy Pikeman).
+    // A tier may wear its own look (the Halberdier after a Heavy Pikeman); a
+    // tier of another unit wears that unit's, not the line's look.
+    // A Chronicles civ's version of a unit (#145, added_lines.chronicles_versions):
+    // the catalog row a line with `skin` takes its names and pictures from.
+    function skinRow(id, civ) {
+        return civ ? (catalog.units || []).find(u => u.id === id && u.skin === civ) : null;
+    }
+    // A line's unit as the line shows it: its Chronicles name when it has one
+    // (the build names it from the game: "Mangonel", not "Mangonel (Achaemenids)").
+    function lineUnitName(line, id) {
+        const r = skinRow(id, line.skin);
+        return r ? r.name.replace(` (${line.skin})`, '') : baseName(id);
+    }
     function lineImage(line, n) {
         const own = n != null && line.tiers[n] ? line.tiers[n].appearance : null;
-        return unitImage(own ?? line.appearance ?? line.base);
+        const b = tierBase(line, n);
+        const civ = line.skin ? (catalog.units || []).find(u => u.skin === line.skin) : null;
+        if (own == null && civ && (b !== line.base || line.appearance == null)) {
+            return `/api/unit-icon/${b}?civ=${civ.civ_index}&${datQuery().slice(1)}`;
+        }
+        return unitImage(own ?? (b === line.base ? line.appearance ?? line.base : b));
     }
+    function tierIcon(line, n) { return baseIcon(tierBase(line, n)); }
 
     // added_lines.default_names: tier 1 the base's (or tier 1's own) name,
     // the last "Elite …", any between "Veteran …" / "Heavy …".
+    // A line of Monks climbs added_lines.HOLY_LADDER instead (#139).
+    const HOLY_LADDER = ['Acolyte', 'Monk', 'Enlightened Monk', 'Ascended Monk'];
     function defaultNames(stem, n) {
+        if (HOLY_LADDER.includes(stem) && n <= HOLY_LADDER.length) return HOLY_LADDER.slice(0, n);
         if (n === 1) return [stem];
         const mid = ['Veteran', 'Heavy'].slice(0, n - 2);
         return [stem, ...mid.map(m => `${m} ${stem}`), `Elite ${stem}`];
@@ -508,6 +561,10 @@
     // Halberdier -> Elite Halberdier, Elite Skirmisher -> Imperial Skirmisher.
     const EXTEND_PREFIXES = ['Elite', 'Imperial', 'Royal', 'Legendary'];
     function extensionNames(fromName, n) {
+        if (HOLY_LADDER.includes(fromName)) {
+            const rest = HOLY_LADDER.slice(HOLY_LADDER.indexOf(fromName) + 1);
+            if (rest.length >= n) return rest.slice(0, n);
+        }
         const words = fromName.split(' ');
         const stem = words.filter(w => !EXTEND_PREFIXES.includes(w)).join(' ') || fromName;
         const free = EXTEND_PREFIXES.filter(p => !words.includes(p));
@@ -517,15 +574,22 @@
     }
     function defaultTierName(ref) {
         const { line, n } = ref;
+        // A tier of another unit starts a run of its own, named for that unit.
+        const bases = tierBases(line);
+        const k0 = runLength(bases, 0);
+        if (n >= k0) {
+            const s = runStart(bases, n);
+            return defaultNames(line.tiers[s].name || lineUnitName(line, bases[s]), runLength(bases, n))[n - s];
+        }
         if (line.replaces != null) return line.tiers[0].name || baseName(line.base);
         if (line.from != null) {
             // Named for its unit when that isn't the one extended (Houfnice).
             const first = line.tiers[0].name || (line.base !== line.from ? baseName(line.base) : '');
-            if (first) return n ? extensionNames(first, line.tiers.length - 1)[n - 1] : first;
-            return extensionNames(baseName(line.from), line.tiers.length)[n];
+            if (first) return n ? extensionNames(first, k0 - 1)[n - 1] : first;
+            return extensionNames(baseName(line.from), k0)[n];
         }
-        const stem = line.tiers[0].name || baseName(line.base);
-        return defaultNames(stem, line.tiers.length)[n];
+        const stem = line.tiers[0].name || lineUnitName(line, line.base);
+        return defaultNames(stem, k0)[n];
     }
     function tierName(key) {
         const ref = addedRef(key);
@@ -538,10 +602,10 @@
         const ref = addedRef(key);
         if (!ref) return null;
         const { line, n, tier } = ref;
-        const [base, defs] = await Promise.all([info('unit', line.base), lineInfo(line.base, line.role, line.from)]);
+        const [base, defs] = await Promise.all([info('unit', tierBase(line, n)), lineInfo(line.base, line.role, line.from)]);
         if (!base || base.status !== 'ok') return { name: tierName(key), desc: line.description || '' };
         const carried = {};
-        for (let i = 0; i <= n; i++) Object.assign(carried, line.tiers[i].edits || {});
+        for (let i = runStart(tierBases(line), n); i <= n; i++) Object.assign(carried, line.tiers[i].edits || {});
         const stat = f => carried[f] !== undefined ? carried[f] : base[f];
         let upgrade = null;
         if (n || line.from != null) {
@@ -597,11 +661,71 @@
             if (preset.edits) t.edits = clone(preset.edits);
             if (preset.upgrade) t.upgrade = clone(preset.upgrade);
             if (preset.appearance != null) line.appearance = preset.appearance;
+            if (preset.skin) line.skin = preset.skin;           // a Chronicles civ's version (#145)
         }
         if (from != null) line.from = from;
         if (replaces != null) line.replaces = replaces;
         edits.added_lines.push(line);
         relayout(tierItemId(line, 0));
+    }
+
+    // ── Your units (#150) ───────────────────────────────────────────────────
+    // Added lines and line edits saved outside any civ (unit_library.py), to
+    // add to another civ's tree.  A civ takes a copy, as it does a card.
+    let savedUnits = null;                       // promise of the library's entries
+    function loadSaved(force) {
+        if (!savedUnits || force) {
+            savedUnits = fetch('/api/unit-library').then(r => r.json()).then(r => r.units || []).catch(() => []);
+        }
+        return savedUnits;
+    }
+    async function saveUnit(entry, btn) {
+        const was = btn.innerHTML;
+        btn.disabled = true;
+        const r = await fetch('/api/unit-library', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                                     body: JSON.stringify(entry) }).catch(() => null);
+        loadSaved(true);
+        btn.innerHTML = r && r.ok ? '<i class="fa-solid fa-check me-1"></i>Saved to your units' : 'Couldn\'t save it';
+        setTimeout(() => { if (btn.isConnected) { btn.innerHTML = was; btn.disabled = false; } }, 2500);
+    }
+    function lineEntry(line) {
+        const { id, ...rest } = clone(line);
+        return { kind: 'line', name: tierName(`a${line.id}.0`), line: rest };
+    }
+    // A saved line into this tree: where the "+" was (`building`), tier 1 in
+    // `age` and the tiers after it keeping their distance, an age holding two
+    // at most (civ_schema.norm_added_lines).
+    function addSavedLine(entry, building, age, from, replaces) {
+        const line = clone(entry.line);
+        line.id = Math.max(0, ...edits.added_lines.map(l => l.id)) + 1;
+        line.building = building;
+        delete line.from; delete line.replaces;
+        if (from != null) line.from = from;
+        if (replaces != null) line.replaces = replaces;
+        const shift = age - line.tiers[0].age;
+        const per = {};
+        line.tiers = line.tiers.map(t => ({ ...t, age: Math.min(4, Math.max(1, t.age + shift)) }))
+            .filter(t => (per[t.age] = (per[t.age] || 0) + 1) <= 2);
+        edits.added_lines.push(line);
+        relayout(tierItemId(line, 0));
+    }
+    function savedSub(entry) {
+        const ages = entry.line.tiers.map(t => AGE_NAMES[t.age - 1].replace(/ Age$/, ''));
+        return `${entry.line.tiers.length} tier${entry.line.tiers.length === 1 ? '' : 's'} · ${ages.join(' → ')}`;
+    }
+    // A game line's changes as one entry: every unit's edits and its upgrade's.
+    function editsEntry(id) {
+        const ch = lineChanges(id);
+        const units = lineUnits(id);
+        const before = lines.before || {};
+        const root = units.find(u => !(before[u] || []).length) ?? +id;
+        return { kind: 'edits', name: `${baseName(root)} line`, unit: root,
+                 unit_edits: Object.fromEntries(ch.unitKeys.map(k => [k, clone(edits.unit_edits[k])])),
+                 tech_edits: Object.fromEntries(ch.techKeys.map(k => [k, clone(edits.tech_edits[k])])) };
+    }
+    function editsSummary(entry) {
+        const n = Object.keys(entry.unit_edits).length, t = Object.keys(entry.tech_edits).length;
+        return [n ? `${n} unit${n === 1 ? '' : 's'}` : '', t ? `${t} upgrade${t === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ');
     }
 
     // ── The unit picker window ──────────────────────────────────────────────
@@ -626,6 +750,7 @@
     function pickerShell() {
         // The wizard's unit preview lives in its <main>, which is hidden while
         // the tree is full screen: it opened at zero size, backdrop only.
+        window._ttEnsureStyles?.();             // outside the tree too: the starting scout (#134)
         const preview = document.getElementById('modal-unit-preview');
         if (preview && preview.parentElement !== document.body) document.body.appendChild(preview);
         if (pickerEl) return pickerEl;
@@ -647,6 +772,18 @@
                         <select id="tt-pick-kind" class="form-select form-select-sm" style="max-width:13rem" aria-label="Kind">
                             ${KINDS.map(([k, label]) => `<option value="${k}">${label}</option>`).join('')}</select>
                         <span id="tt-pick-count" class="text-muted small"></span>
+                    </div>
+                    <div id="tt-pick-saved" class="tt-pick-suggest mb-3" hidden>
+                        <div class="tt-pick-suggest-head d-flex align-items-center gap-2">Your units
+                            <span class="ms-auto"></span>
+                            <button type="button" class="btn btn-sm btn-link p-0" id="tt-pick-saved-import">
+                                <i class="fa-solid fa-file-import me-1"></i>Import a file…</button>
+                            <a class="btn btn-sm btn-link p-0" id="tt-pick-saved-all" href="/api/unit-library/export">
+                                <i class="fa-solid fa-download me-1"></i>Download all</a>
+                            <a class="btn btn-sm btn-link p-0" href="/builder/units" target="_blank" rel="noopener">Manage your units</a>
+                            <input type="file" accept=".json,application/json" id="tt-pick-saved-file" hidden></div>
+                        <div class="tt-pick-saved-msg small text-muted" id="tt-pick-saved-msg"></div>
+                        <div class="uu-grid tt-pick-grid" id="tt-pick-saved-grid"></div>
                     </div>
                     <div id="tt-pick-suggest" class="tt-pick-suggest mb-3" hidden>
                         <div class="tt-pick-suggest-head">Suggested</div>
@@ -708,7 +845,8 @@
         const groups = GROUPS.filter(([g]) => g === 'all' || (g === 'here' ? here.length
             : units.some(u => u.group === g)));
         if (!groups.some(([g]) => g === pickerState.group)) pickerState.group = here.length ? 'here' : 'all';
-        if (opts.first != null) pickerState.group = here.length ? 'here' : 'all';
+        // Open where the unit to keep is (a Berserk tier at the Barracks: All).
+        if (opts.first != null) pickerState.group = here.some(u => u.id === opts.first) ? 'here' : 'all';
         if (opts.pool) pickerState.group = 'all';
 
         groupsEl.innerHTML = groups.map(([g, label]) => {
@@ -736,11 +874,12 @@
                     <img class="uu-card-icon" src="${esc(k.img)}" alt="" loading="lazy">
                     <div class="uu-card-name">${esc(k.name)}</div>
                     <div class="tt-pick-stats">${esc(k.sub)}</div></div>`).join('');
-            grid.innerHTML = own + list.map(u => `<div class="uu-card${u.id === opts.current ? ' selected' : ''}" data-pick="${u.id}"
-                    title="${esc(u.name)}">
-                    ${typeof _previewBtnHtml === 'function' ? _previewBtnHtml(u.id, u.name) : ''}
+            grid.innerHTML = own + list.map(u => `<div class="uu-card${u.id === opts.current && !u.skin ? ' selected' : ''}" data-pick="${u.id}"
+                    ${u.skin ? `data-skin="${esc(u.skin)}"` : ''} title="${esc(u.name)}${u.skin ? ` — the ${esc(u.skin)}' version` : ''}">
+                    ${typeof _previewBtnHtml === 'function' ? _previewBtnHtml(u.id, u.name, u.skin ? u.civ_index : null) : ''}
                     ${badge(u.group)}
-                    <img class="uu-card-icon" src="${unitImage(u.id)}" alt="" loading="lazy">
+                    <img class="uu-card-icon" src="${u.skin ? `/api/unit-icon/${u.id}?civ=${u.civ_index}&${datQuery().slice(1)}`
+                        : unitImage(u.id)}" alt="" loading="lazy">
                     <div class="uu-card-name">${esc(u.name)}</div>
                     <div class="tt-pick-stats">${cardStats(u)}</div>
                 </div>`).join('') || (own ? '' : `<div class="text-muted small fst-italic">${units.length
@@ -755,6 +894,8 @@
                 picked = true;
                 pickerModal.hide();
                 const id = card.dataset.pick === '' ? null : +card.dataset.pick;
+                // A Chronicles civ's version: a copy of the unit in that civ's art and name (#145).
+                if (card.dataset.skin) return opts.onPick(id, { skin: card.dataset.skin });
                 // The game's own upgrade into this unit brings its price, picked here or
                 // above; a unit the game has as its own line is added as itself.
                 opts.onPick(id, sug.find(p => (p.source === 'game' || p.source === 'real') && p.base === id));
@@ -795,6 +936,7 @@
             pickerModal.hide();
             opts.onPick(sug[+card.dataset.suggest].base, sug[+card.dataset.suggest]);
         }));
+        await drawSaved(el, opts, () => { picked = true; pickerModal.hide(); });
         search.value = '';
         search.oninput = draw;
         kindSel.value = 'all';
@@ -803,12 +945,80 @@
         setTimeout(() => search.focus({ preventScroll: true }), 200);
     }
 
+    // The picker's "Your units" strip: the saved lines `opts.saved` accepts
+    // here, each added whole by `opts.onSaved`; download, delete and import
+    // manage the library.  Hidden where a saved line can't go (a tier, a look).
+    async function drawSaved(el, opts, close) {
+        const box = el.querySelector('#tt-pick-saved');
+        box.hidden = !opts.saved;
+        if (!opts.saved) return;
+        const grid = box.querySelector('#tt-pick-saved-grid');
+        const msg = box.querySelector('#tt-pick-saved-msg');
+        msg.textContent = '';
+        const all = await loadSaved();
+        const fit = all.filter(e => e.kind === 'line' && opts.saved(e));
+        box.querySelector('#tt-pick-saved-all').hidden = !all.length;
+        grid.innerHTML = fit.map(e => {
+            const look = e.line.appearance ?? e.line.base;
+            return `<div class="uu-card tt-pick-saved-card" data-saved="${esc(e.id)}" title="${esc(e.line.description || e.name)}">
+                ${typeof _previewBtnHtml === 'function' ? _previewBtnHtml(look, e.name) : ''}
+                <img class="uu-card-icon" src="${unitImage(look)}" alt="" loading="lazy">
+                <div class="uu-card-name">${esc(e.name || baseName(e.line.base))}</div>
+                <div class="tt-pick-stats">${esc(savedSub(e))}</div>
+                <div class="tt-pick-saved-tools">
+                    <a href="/api/unit-library/export?ids=${encodeURIComponent(e.id)}" data-tool title="Download to share"
+                        aria-label="Download to share"><i class="fa-solid fa-download"></i></a>
+                    <button type="button" data-tool data-del title="Delete from your units" aria-label="Delete from your units">
+                        <i class="fa-solid fa-trash"></i></button></div>
+            </div>`;
+        }).join('') || `<div class="text-muted small fst-italic" style="grid-column:1/-1">${all.length
+            ? 'None of your saved units fit here.' : 'Save a line from its panel ("Save to your units"), or import one someone shared.'}</div>`;
+        if (typeof _wirePreviewButtons === 'function') _wirePreviewButtons(grid);
+        grid.querySelectorAll('[data-saved]').forEach(card => {
+            const entry = fit.find(e => e.id === card.dataset.saved);
+            card.addEventListener('click', ev => {
+                if (ev.target.closest('[data-tool]')) return;
+                close();
+                opts.onSaved(entry);
+            });
+            const del = card.querySelector('[data-del]');
+            del.addEventListener('click', async () => {
+                // Two clicks rather than confirm(), as the custom bonus library.
+                if (!del.dataset.armed) {
+                    del.dataset.armed = '1';
+                    del.innerHTML = '<span class="small">Delete?</span>';
+                    setTimeout(() => { if (del.isConnected) { delete del.dataset.armed; del.innerHTML = '<i class="fa-solid fa-trash"></i>'; } }, 3000);
+                    return;
+                }
+                await fetch(`/api/unit-library/${encodeURIComponent(entry.id)}`, { method: 'DELETE' }).catch(() => null);
+                loadSaved(true);
+                drawSaved(el, opts, close);
+            });
+        });
+        const file = box.querySelector('#tt-pick-saved-file');
+        box.querySelector('#tt-pick-saved-import').onclick = () => file.click();
+        file.onchange = async () => {
+            const f = file.files[0];
+            file.value = '';
+            if (!f) return;
+            const fd = new FormData();
+            fd.append('file', f);
+            const r = await fetch('/api/unit-library/import', { method: 'POST', body: fd })
+                .then(x => x.json()).catch(() => ({ error: 'Couldn\'t read that file.' }));
+            loadSaved(true);
+            await drawSaved(el, opts, close);
+            msg.textContent = r.error || [r.added ? `Added ${r.added} unit${r.added === 1 ? '' : 's'}.` : 'Nothing new in that file.',
+                r.skipped ? `${r.skipped} already saved.` : '', r.invalid ? `${r.invalid} couldn't be read.` : ''].filter(Boolean).join(' ');
+        };
+    }
+
     // The "+" under the last unit of a line: add tiers after it (an extension).
     // Its first tier starts in the next age (the same one in the Imperial Age),
     // a copy of that unit unless another is picked.
     function extend(item) {
         const ref = addedRef(item.node_id);
         if (ref) return addTier(ref, item.added);            // an added line: one more tier
+        if (kindOf(item) === 'building') return addBuildingUpgrade(item);
         const from = item.node_id;
         const fromName = (window._ttNodeName ? window._ttNodeName(item) : baseName(from)).replace(/\n/g, ' ');
         const age = Math.min(4, (item.age_id || 1) + 1);
@@ -818,8 +1028,66 @@
                 + `Pick the ${fromName} itself to make a stronger copy of it, like the Imperial Skirmisher.`,
             building: item.building_id, current: from, first: from,
             suggested: suggestionsFor(from),
+            saved: e => e.line.from === from && e.line.building === item.building_id,
+            onSaved: e => addSavedLine(e, item.building_id, Math.max(e.line.tiers[0].age, item.age_id || 1), from, null),
             onPick: (base, preset) => preset && preset.replaces ? pickReplacement(preset)
                 : addLine(item.building_id, age, base, from, null, preset),
+        });
+    }
+
+    // The game's own upgrade after a building (#141, added_lines.BUILDING_UPGRADES):
+    // Revetments under the Palisade Wall.  One suggestion, so the "+" adds it
+    // at the game's price and opens its panel.
+    async function addBuildingUpgrade(item) {
+        const inf = await info('building', item.node_id);
+        const up = inf && inf.status === 'ok' ? (inf.building_upgrades || [])[0] : null;
+        if (!up || edits.building_upgrades.some(b => b.id === up.id)) return;
+        edits.building_upgrades.push({ id: up.id, age: up.age, cost: { ...up.cost }, time: up.time });
+        relayout(`Building_${up.to}_${up.to}`);
+    }
+
+    function renderBuildingUpgrade(item) {
+        const bu = edits.building_upgrades.find(b => b.id === item.bupgrade.id);
+        if (!bu) { current = null; return mount(panel); }
+        const focused = focusKey(document.activeElement);
+        const scrollTop = panel.scrollTop;
+        info('building', item.bupgrade.from).then(inf => {
+            if (!current || current.item !== item) return;
+            const up = (inf && inf.building_upgrades || []).find(u => u.id === bu.id) || {};
+            const ages = [1, 2, 3, 4].map(a => `<option value="${a}" ${a === bu.age ? 'selected' : ''}>${AGE_NAMES[a - 1]}${a === up.age ? ' (suggested)' : ''}</option>`);
+            panel.innerHTML = `<div class="tt-insp-head">
+                    <img class="tt-insp-icon" src="${_imgroot}/Building/${item.picture_index}.png" alt="">
+                    <div>
+                        <div class="tt-insp-title">${esc(item.name)}</div>
+                        <div class="tt-insp-kind">Added upgrade after the ${esc(inf && inf.name || '')} · ${AGE_NAMES[bu.age - 1]}</div>
+                    </div>
+                </div>
+                <div class="tt-insp-note">The game's own ${esc(up.tech || '')}, researched at the Town Center: every
+                    ${esc(inf && inf.name || '')} becomes a ${esc(item.name)} (twice the HP), and Palisade Gates
+                    get twice the HP too.</div>
+                <div class="tt-insp-row"><label class="tt-insp-label" for="tt-bu-age">Researched from</label>
+                    <select id="tt-bu-age">${ages.join('')}</select></div>
+                <div class="tt-insp-section">Research</div>
+                ${costBlock('tt-bu-cost', bu.cost, up.cost || {})}
+                <div class="tt-insp-row">${label('tt-bu-time', 'Research time', up.time, bu.time !== up.time)}
+                    ${numInput({ id: 'tt-bu-time', value: bu.time, base: up.time, step: 1, min: 1, max: SHORT })}</div>
+                <button type="button" class="tt-insp-reset" id="tt-bu-remove">Remove this upgrade</button>`;
+            panel.querySelector('#tt-bu-age').addEventListener('change', e => { bu.age = +e.target.value; relayout(item.id); });
+            panel.querySelectorAll('.tt-insp-cost input[data-res]').forEach(inp => inp.addEventListener('change', () => {
+                const v = Math.max(0, Math.round(+inp.value || 0));
+                if (v) bu.cost[inp.dataset.res] = v; else delete bu.cost[inp.dataset.res];
+                window._ttCommit?.(); later();
+            }));
+            panel.querySelector('#tt-bu-time').addEventListener('change', e => {
+                bu.time = Math.max(1, Math.round(+e.target.value || up.time || 40));
+                window._ttCommit?.(); later();
+            });
+            panel.querySelector('#tt-bu-remove').addEventListener('click', () => {
+                edits.building_upgrades = edits.building_upgrades.filter(b => b !== bu);
+                current = null; mount(panel); relayout();
+            });
+            panel.scrollTop = scrollTop;
+            restoreFocus(focused);
         });
     }
 
@@ -839,6 +1107,8 @@
             suggested: replacementsFor(item.node_id),
             suggestTitle: 'The game\'s own',
             realOnly,
+            saved: realOnly ? null : e => e.line.replaces === item.node_id && e.line.building === item.building_id,
+            onSaved: e => addSavedLine(e, item.building_id, item.age_id || 1, null, item.node_id),
             onPick: (base, preset) => preset && preset.replaces ? pickReplacement(preset)
                 : addLine(item.building_id, item.age_id || 1, base, null, item.node_id),
         });
@@ -854,26 +1124,53 @@
             if (again) select(again[0], again[1]);
             else { current = null; markSelected(null); mount(panel); }
         };
+        // A later tier changes only its own unit (and the tiers after it that
+        // don't pick one); tier 1 changes the line's base.
+        const rebaseTitle = line && ctx.n ? 'Change this tier\'s unit' : 'Change the base unit';
+        const rebaseNote = line && line.tiers.length > 1
+            ? (ctx.n ? 'This tier, and the tiers after it that don\'t pick their own, copy this unit, with its own stats.'
+                : 'The first tier, and the tiers after it that don\'t pick their own, copy this unit; your edits stay.')
+            : 'Every tier is a copy of this unit; your edits stay.';
         panel.innerHTML = `<div class="tt-insp-head"><div>
-                <div class="tt-insp-title">${line ? 'Change the base unit' : siegeOnly ? 'A second unique unit' : 'Add a unit'}</div>
+                <div class="tt-insp-title">${line ? rebaseTitle : siegeOnly ? 'A second unique unit' : 'Add a unit'}</div>
                 <div class="tt-insp-kind">${esc(ctx.buildingName || '')} · ${AGE_NAMES[ctx.age - 1]}</div>
             </div></div>
             <div class="tt-insp-note">${line
-                ? 'Every tier is a copy of this unit; your edits stay.'
+                ? rebaseNote
                 : siegeOnly
                 ? 'The Castle trains a second unique unit beside your first. Pick a standard one, ready-made with its Elite upgrade, or build your own from any unit, with as many upgrades as you like. Either way, bonuses for unique units reach it.'
                 : 'Pick a unit. A regional one joins as the game\'s own; any other becomes a new line, copied, starting in this age, that you can add tiers to, rename and change.'}</div>
             ${siegeOnly && !line ? '<button type="button" class="tt-insp-reset" id="tt-pick-uu2">Pick a Standard Unique Unit…</button>' : ''}
             <button type="button" class="tt-insp-reset" id="tt-pick-open">${siegeOnly && !line ? 'Build a Unique Unit…' : 'Choose a unit…'}</button>`;
         panel.querySelector('#tt-pick-uu2')?.addEventListener('click', () => window.efUU?.pick('second_uu'));
+        // Saved new lines (not upgrades or replacements), ships at the Dock only.
+        const savedFits = line ? null : e => e.line.from == null && e.line.replaces == null
+            && !!(catalog.byId[e.line.base] || {}).naval === (ctx.building === 45);
+        // Here too, not only in the window: one click puts a saved line in.
+        if (savedFits) loadSaved().then(all => {
+            const fit = all.filter(e => e.kind === 'line' && savedFits(e));
+            if (!fit.length || !current || current.item !== item) return;
+            const box = document.createElement('div');
+            box.innerHTML = `<div class="tt-insp-section">Your units</div>` + fit.map(e => `
+                <button type="button" class="tt-insp-reset tt-insp-saved" data-saved="${esc(e.id)}" title="${esc(e.line.description || '')}">
+                    ${esc(e.name || baseName(e.line.base))}<span class="tt-insp-saved-sub">${esc(savedSub(e))}</span></button>`).join('');
+            box.querySelectorAll('[data-saved]').forEach(b => b.addEventListener('click', () => {
+                const entry = fit.find(e => e.id === b.dataset.saved);
+                pickerModal?.hide();
+                addSavedLine(entry, ctx.building, ctx.age, null, null);
+            }));
+            panel.appendChild(box);
+        });
         const open = () => openUnitPicker({
-            title: line ? 'Change the base unit' : siegeOnly ? 'Build a unique unit: start from any unit' : `Add a unit to the ${ctx.buildingName || 'building'}`,
-            sub: line ? 'Every tier is a copy of this unit; your edits stay.'
+            title: line ? rebaseTitle : siegeOnly ? 'Build a unique unit: start from any unit' : `Add a unit to the ${ctx.buildingName || 'building'}`,
+            sub: line ? rebaseNote
                 : siegeOnly ? `Starting in the ${AGE_NAMES[ctx.age - 1]}: a copy you can change, with tiers after it. Heroes train like any unit here, without hero rules.`
                 : `Starting in the ${AGE_NAMES[ctx.age - 1]}. The units above are added as the game's own, with their Elite upgrade; any other is a copy you can change. Heroes train like any unit here, without hero rules.`,
-            building: ctx.building, current: line ? line.base : null,
+            building: ctx.building, current: line ? tierBase(line, ctx.n) : null,
             suggested: line || siegeOnly ? null : realFor(ctx.building).then(rs => rs.filter(r => !_localtree.units.includes(r.base))),
             suggestTitle: 'Regional units here',
+            saved: savedFits,
+            onSaved: e => addSavedLine(e, ctx.building, ctx.age, null, null),
             classes: null,
             onCancel: line ? back : null,
             onPick: (base, preset) => {
@@ -883,8 +1180,22 @@
                     mount(panel);
                     return;
                 }
-                if (line) {
+                if (line && ctx.n) {
+                    const tier = line.tiers[ctx.n];
+                    if (base == null) return back();
+                    if (base === tierBase(line, ctx.n - 1)) delete tier.base;
+                    else tier.base = base;
+                    looksFor(base).then(looks => {
+                        if (tier.appearance != null && !looks.some(l => l.id === tier.appearance)) {
+                            delete tier.appearance;
+                            relayout(tierItemId(line, ctx.n));
+                        }
+                    });
+                    relayout(tierItemId(line, ctx.n));
+                } else if (line) {
                     line.base = base;
+                    // A Chronicles version picked, or a plain unit (#145).
+                    if (preset && preset.skin) line.skin = preset.skin; else delete line.skin;
                     // A look must fit the new base's kind and size; the build drops one that doesn't.
                     looksFor(base).then(looks => {
                         if (line.appearance != null && !looks.some(l => l.id === line.appearance)) {
@@ -894,7 +1205,7 @@
                     });
                     relayout(tierItemId(line, ctx.n || 0));
                 } else {
-                    addLine(ctx.building, ctx.age, base);
+                    addLine(ctx.building, ctx.age, base, null, null, preset && preset.skin ? preset : null);
                 }
             },
         });
@@ -939,8 +1250,36 @@
         const ages = addableAges(ref.line, added);
         if (!ages.length) return;
         const last = ref.line.tiers[ref.line.tiers.length - 1].age;
-        ref.line.tiers.push({ age: ages.find(a => a > last) ?? ages[0], name: '' });
-        relayout(tierItemId(ref.line, ref.line.tiers.length - 1));
+        pickTier(ref.line, ages.find(a => a > last) ?? ages[0]);
+    }
+    // A new last tier: the same unit again (an "Elite …" copy, edits carried
+    // on), the game's own upgrade out of it (Elite Berserk, at its price), or
+    // any unit, copied with its own stats.
+    function pickTier(line, age) {
+        const last = line.tiers.length - 1;
+        const prev = tierBase(line, last);
+        const prevName = tierName(`a${line.id}.${last}`);
+        openUnitPicker({
+            title: `Add a tier after the ${prevName}`,
+            sub: `The ${prevName} upgrades into it in the ${AGE_NAMES[age - 1]}. Pick the ${baseName(prev)} to `
+                + `continue the same unit, your changes carried on; any other unit is copied with its own stats.`,
+            building: line.building, current: prev, first: prev,
+            suggested: suggestionsFor(prev, true).then(list => list.filter(p => !p.replaces && p.source !== 'real')),
+            suggestTitle: `The game's upgrades after the ${baseName(prev)}`,
+            onPick: (base, preset) => {
+                if (base == null) return;
+                const t = { age, name: '' };
+                if (base !== prev) t.base = base;
+                if (preset) {
+                    if (preset.source === 'card') t.name = preset.name;
+                    if (preset.edits) t.edits = clone(preset.edits);
+                    if (preset.upgrade) t.upgrade = clone(preset.upgrade);
+                    if (preset.appearance != null) t.appearance = preset.appearance;
+                }
+                line.tiers.push(t);
+                relayout(tierItemId(line, line.tiers.length - 1));
+            },
+        });
     }
 
     function lineSection(ref, item, defs, repAges) {
@@ -984,8 +1323,8 @@
                 <span class="tt-insp-basename">${esc(was)}</span></div>` : ''}
             ${line.from != null ? `<div class="tt-insp-row tt-insp-baserow"><span class="tt-insp-label">Upgrades from</span>
                 <span class="tt-insp-basename">${esc(item.added.fromName || baseName(line.from))}</span></div>` : ''}
-            <div class="tt-insp-row tt-insp-baserow"><span class="tt-insp-label">Copy of</span>
-                <span class="tt-insp-basename">${esc(baseName(line.base))}</span>
+            <div class="tt-insp-row tt-insp-baserow"><span class="tt-insp-label">${line.tiers.length > 1 ? 'This tier copies' : 'Copy of'}</span>
+                <span class="tt-insp-basename">${esc(baseName(tierBase(line, n)))}</span>
                 <button type="button" class="tt-insp-link" id="tt-line-base">change</button></div>
             ${swap ? `<div class="tt-insp-note">Researching the ${esc(was)} upgrade gives this unit instead, and the
                 button takes its name. The button keeps the ${esc(was)}'s picture: the game can't change a
@@ -999,27 +1338,39 @@
                 ? `Each tier is researched at the ${esc(item.added.fromName || '')}'s upgrade button, after the one before, and takes over its train button.`
                 : swap ? `Each tier after it gets its own upgrade, one row below the unit's button, after the ${esc(was)} upgrade.`
                 : 'Each tier after the first gets its own upgrade, one row below the unit\'s button.'}
-                A stat you change carries on to later tiers unless they set their own.</div>`}`}
+                A stat you change carries on to later tiers of the same unit unless they set their own; a tier of another unit starts from that unit's stats.</div>`}`}
             <div class="tt-insp-row"><label class="tt-insp-label" for="tt-line-desc">Description</label>
                 <textarea class="tt-insp-num tt-insp-text tt-insp-desc" id="tt-line-desc" rows="3" maxlength="300"
                     placeholder="The ${esc(baseName(line.base))}'s own description">${esc(line.description || '')}</textarea></div>
             <div class="tt-insp-row"><label class="tt-insp-label" for="tt-line-role">Computer player trains it as</label>
                 <select id="tt-line-role"><option value="">${auto ? `Automatic: ${esc(auto)}` : 'Automatic (no line found; the computer player won\'t train it)'}</option>${roles}</select></div>
             ${line.tiers.length > 1 ? `<div class="tt-insp-note">The computer player trains the first tier only: it researches just the upgrades it knows by name.</div>` : ''}
-            <div class="tt-insp-row tt-insp-baserow"><span class="tt-insp-label">${line.tiers.length > 1 ? 'Appearance (every tier)' : 'Appearance'}</span>
+            <div class="tt-insp-row tt-insp-baserow"><span class="tt-insp-label">${line.tiers.length < 2 ? 'Appearance'
+                    : tierBases(line).every(b => b === line.base) ? 'Appearance (every tier)' : `Appearance (the ${esc(baseName(line.base))} tiers)`}</span>
                 <span class="tt-insp-basename">${line.appearance == null ? 'Its own'
                     : esc(look ? look.name : `unit ${line.appearance}`)}</span>
                 <button type="button" class="tt-insp-link" id="tt-line-look">change</button></div>
             ${line.tiers.length > 1 ? (() => {
                 const own = line.tiers[n].appearance;
                 const ol = own != null ? catalog.byId[own] : null;
+                const sameUnit = tierBase(line, n) === line.base;
                 return `<div class="tt-insp-row tt-insp-baserow"><span class="tt-insp-label">This tier's look</span>
-                <span class="tt-insp-basename">${own == null ? 'The same as every tier'
+                <span class="tt-insp-basename">${own == null ? (sameUnit ? 'The same as every tier' : 'Its own')
                     : esc(ol ? ol.name : `unit ${own}`)}</span>
                 <button type="button" class="tt-insp-link" id="tt-tier-look">change</button></div>`;
             })() : ''}
+            <button type="button" class="tt-insp-reset" id="tt-line-save"><i class="fa-solid fa-bookmark me-1"></i>Save to your units</button>
             <button type="button" class="tt-insp-reset" id="tt-line-remove">${swap ? `Undo: back to the ${esc(was)}` : 'Remove this line'}</button>
         </div>`;
+    }
+
+    // A Monk tier's look (#139): a whole Monk skin, as the identity step's —
+    // the Monk, its relic carrier and its corpse (civ_appender.monk_skin_units).
+    function monkLookRow(tier, skins) {
+        return `<div class="tt-insp-row"><label class="tt-insp-label" for="tt-tier-monk">This tier's Monk look</label>
+                <select id="tt-tier-monk"><option value="">The civilization's own</option>${skins.map(o =>
+                    `<option value="${o.value}" ${o.value === tier.monk_skin ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select></div>
+            <div class="tt-insp-note">The whole Monk: robes, walk, its convert and heal animations, carrying a relic, and the body it leaves.</div>`;
     }
 
     function wireLine(ref, item) {
@@ -1036,14 +1387,23 @@
         panel.querySelectorAll('[data-drop]').forEach(b => b.addEventListener('click', () => {
             const i = +b.dataset.drop;
             if (line.tiers.length === 1) return removeLine(line);
+            // The tier after keeps the unit it copied (Elite Berserk stays one
+            // when the Berserk before it goes).
+            const keep = tierBase(line, i + 1);
             line.tiers.splice(i, 1);
+            const next = line.tiers[i];
+            if (next && !i) {                       // the new first tier's unit is the line's base
+                line.base = keep;
+                delete next.base;
+            } else if (next && tierBase(line, i) !== keep) next.base = keep;
             relayout(tierItemId(line, Math.min(n, line.tiers.length - 1)));
         }));
         const add = panel.querySelector('#tt-line-add');
         add?.addEventListener('change', () => {
             if (!add.value) return;
-            line.tiers.push({ age: +add.value, name: '' });
-            relayout(tierItemId(line, line.tiers.length - 1));
+            const age = +add.value;
+            add.value = '';
+            pickTier(line, age);
         });
         panel.querySelector('#tt-line-role')?.addEventListener('change', e => {
             line.role = e.target.value === '' ? null : +e.target.value;
@@ -1064,9 +1424,10 @@
         }));
         panel.querySelector('#tt-tier-look')?.addEventListener('click', () => openUnitPicker({
             title: `Choose a look for the ${tierName(`a${line.id}.${n}`)}`,
-            sub: `Units of the same kind and size as the ${baseName(line.base)}, so the art fits. Only this tier wears it.`,
-            pool: looksFor(line.base), current: line.tiers[n].appearance ?? null,
-            ownLook: line.appearance ?? line.base, ownLabel: 'Same as every tier',
+            sub: `Units of the same kind and size as the ${baseName(tierBase(line, n))}, so the art fits. Only this tier wears it.`,
+            pool: looksFor(tierBase(line, n)), current: line.tiers[n].appearance ?? null,
+            ownLook: tierBase(line, n) === line.base ? line.appearance ?? line.base : tierBase(line, n),
+            ownLabel: tierBase(line, n) === line.base ? 'Same as every tier' : 'Its own look',
             onPick: id => {
                 if (id == null) delete line.tiers[n].appearance;
                 else line.tiers[n].appearance = id;
@@ -1077,6 +1438,8 @@
             select({ id: '__rebase', add: { building: line.building, age: line.tiers[0].age,
                      buildingName: item.added.buildingName, line: line.id, n } }, current.element_height);
         });
+        const sv = panel.querySelector('#tt-line-save');
+        sv?.addEventListener('click', () => saveUnit(lineEntry(line), sv));
         const rm = panel.querySelector('#tt-line-remove');
         rm?.addEventListener('click', () => {
             if (rm.dataset.armed) return removeLine(line);
@@ -1104,7 +1467,7 @@
         // (the Paladin tech for a unit in the Paladin's place): its price and
         // age are that vanilla tech's, edited as on the unit it replaced.
         const replacing = line.replaces != null && n === 0;
-        const [base, defs, rep] = await Promise.all([info('unit', line.base), lineInfo(line.base, line.role, line.from),
+        const [base, defs, rep] = await Promise.all([info('unit', tierBase(line, n)), lineInfo(line.base, line.role, line.from),
                                                      line.replaces != null ? info('unit', line.replaces) : null]);
         if (!current || current.item !== item) return;
         const t0 = line.replaces != null ? (n === 0 ? item : (known[tierItemId(line, 0)] || [])[0]) : null;
@@ -1120,8 +1483,23 @@
                 </div>
             </div>
             ${lineSection(ref, item, defs && defs.status === 'ok' ? defs : null, repAges)}
+            ${base && base.status === 'ok' && base.monk_skins ? monkLookRow(tier, base.monk_skins) : ''}
             <div id="tt-insp-body"></div>`;
         wireLine(ref, item);
+        if (base && base.status === 'ok' && base.monk_skins) {
+            // A Monk's look is a whole Monk skin, not another unit's (they
+            // don't fit: APPEARANCE_KINDS), so its rows give way to the skin,
+            // which goes where they were, above "Remove this line".
+            for (const id of ['#tt-line-look', '#tt-tier-look']) panel.querySelector(id)?.closest('.tt-insp-row')?.remove();
+            const rm = panel.querySelector('#tt-line-remove');
+            const row = panel.querySelector('#tt-tier-monk')?.closest('.tt-insp-row');
+            if (rm && row) rm.before(row, row.nextElementSibling);
+        }
+        panel.querySelector('#tt-tier-monk')?.addEventListener('change', e => {
+            if (e.target.value === '') delete tier.monk_skin;
+            else tier.monk_skin = +e.target.value;
+            relayout(item.id);
+        });
         // The replacement's age is the replaced unit's: moving it moves the
         // game's upgrade and its tree node (civ_overrides._apply_age_moves),
         // which the replacement is drawn on.
@@ -1138,10 +1516,11 @@
                 ? 'Point Empire Forge at your game (step 1) to see and edit stats.' : 'This unit has no stats to edit.'}</div>`;
             return;
         }
-        // The tier starts as the base with every earlier tier's edits carried
-        // on (added_lines._flowed_edits), so its boxes show what it will be.
+        // The tier starts as its unit with every earlier tier's edits of that
+        // unit carried on (added_lines._flowed_edits), so its boxes show what
+        // it will be.
         const carried = {};
-        for (let i = 0; i < n; i++) Object.assign(carried, line.tiers[i].edits || {});
+        for (let i = runStart(tierBases(line), n); i < n; i++) Object.assign(carried, line.tiers[i].edits || {});
         const inf = clone(base);
         inf.id = key;
         inf.name = defaultTierName(ref);
@@ -1324,6 +1703,7 @@
         if (item.add && item.add.full) return renderCastleFull();
         if (item.add) return renderPicker(item);
         if (item.added) return renderAdded(item);
+        if (item.bupgrade) return renderBuildingUpgrade(item);
         const focused = focusKey(document.activeElement);
         const scrollTop = panel.scrollTop;
         const kind = kindOf(item);
@@ -1383,10 +1763,16 @@
             const v = +e.target.value;
             const was = kind === 'building' ? (unitEdit(item.node_id).age ?? inf.age_move.age) : null;
             (kind === 'tech' ? setTechField : setUnitField)(item.node_id, 'age', v === inf.age_move.age ? null : v);
+            // Back to the game's age: nothing to list, so no opt-out to keep.
+            if (v === inf.age_move.age) (kind === 'tech' ? setTechField : setUnitField)(item.node_id, 'show_bonus', null);
             // A building moved later takes the units and techs moved earlier
             // with it, as many ages (none ends up before it).
             if (kind === 'building' && v > was) await shiftContents(item, (own, game) => Math.max(v, own + v - was));
             relayout(item.id);
+        });
+        body.querySelector('#tt-insp-age-bonus')?.addEventListener('change', e => {
+            (kind === 'tech' ? setTechField : setUnitField)(item.node_id, 'show_bonus', e.target.checked ? null : false);
+            window._ttCommit?.();
         });
         body.querySelector('#tt-insp-shift')?.addEventListener('click', async () => {
             const own = unitEdit(item.node_id).age;
@@ -1441,8 +1827,74 @@
         return `<div class="tt-insp-row"><label class="tt-insp-label" for="tt-insp-age">Available from</label>
             <select id="tt-insp-age" class="${own != null ? 'is-edited' : ''}" ${opts.length < 2 ? 'disabled' : ''}
                 title="${opts.length < 2 ? 'Its building, or what comes before it, isn\'t available any earlier' : ''}">${opts.join('')}</select></div>`
+            // #149: a move is listed among the civ bonuses in game ("Gillnets
+            // available in Feudal Age") unless unticked; only the opt-out is saved.
+            + (own != null && !addedRef(item.node_id) ? `<label class="tt-insp-include">
+                <input type="checkbox" id="tt-insp-age-bonus"
+                       ${(kind === 'tech' ? techEdit(item.node_id) : unitEdit(item.node_id)).show_bonus === false ? '' : 'checked'}>
+                <span>Show as a civ bonus in-game</span></label>` : '')
             + (n > 0 ? `<button type="button" class="tt-insp-reset" id="tt-insp-shift"
                 title="Each of its units and techs ${n} age${n > 1 ? 's' : ''} earlier than the game's, none before the building">Move its units and techs up ${n} age${n > 1 ? 's' : ''}</button>` : '');
+    }
+
+    // "Also needs" (#144): a tech it waits for, as the Hand Cannoneer waits for
+    // Chemistry (civ_overrides._apply_node_needs).  The techs are the custom
+    // bonus composer's list.
+    let needTechs = null;
+    function loadNeedTechs() {
+        if (!needTechs) needTechs = fetch('/api/builder/custom-bonus/catalog').then(r => r.json())
+            .then(c => c.techs || []).catch(() => []);
+        return needTechs;
+    }
+    function needsRow(inf, e) {
+        if (!inf.needs.ok) {
+            return `<div class="tt-insp-row"><span class="tt-insp-label">Also needs</span>
+                <div class="tt-insp-note">Not for this one: ${esc(inf.needs.why)}.</div></div>`;
+        }
+        loadNeedTechs().then(list => {
+            const sel = panel && panel.querySelector('#tt-insp-needs');
+            if (!sel || sel.dataset.filled) return;
+            sel.dataset.filled = '1';
+            [...sel.options].filter(o => o.textContent === '…').forEach(o => o.remove());
+            sel.insertAdjacentHTML('beforeend', list.map(t =>
+                `<option value="${t.id}" ${t.id === e.needs ? 'selected' : ''}>${esc(t.name)}</option>`).join(''));
+        });
+        return `<div class="tt-insp-row"><label class="tt-insp-label" for="tt-insp-needs">Also needs</label>
+            <select id="tt-insp-needs" class="${e.needs != null ? 'is-edited' : ''}">
+                <option value="">Nothing more (the game's)</option>
+                ${e.needs != null ? `<option value="${e.needs}" selected>…</option>` : ''}</select></div>
+            <div class="tt-insp-note">It becomes available only once this is researched, as the Hand Cannoneer waits for Chemistry.</div>`;
+    }
+
+    // A charge on any unit (#137), as the unique unit's (civ_overrides.write_charge):
+    // a charge attack (the Comitatenses'), or a dodge — one melee hit (the Iron
+    // Pagoda, every 40 s) or projectiles (the Shrivamsha Rider, 5, one per 4 s).
+    const CHARGE_KINDS = { attack: 'Charge attack', melee: 'Ignores one melee hit', ranged: 'Dodges projectiles' };
+    const DODGE_SECS = { melee: 40, ranged: 4 };
+    function chargeOf(e) { return e.charge_pool != null ? 'attack' : e.defense_charge || ''; }
+    function chargeSection(inf, e) {
+        const game = inf.charge;
+        const gameLabel = !game ? 'None' : game.kind === 'attack' ? `Charge attack (+${game.pool})`
+            : game.kind === 'other' ? 'Its own special charge' : CHARGE_KINDS[game.kind];
+        const mine = chargeOf(e);
+        const opts = Object.entries(CHARGE_KINDS).filter(([k]) => k !== 'attack' || inf.fights)
+            .map(([k, l]) => `<option value="${k}" ${k === mine ? 'selected' : ''}>${l}</option>`).join('');
+        const fields = mine === 'attack' ? `
+            <div class="tt-insp-row">${label('tt-insp-charge_pool', 'Bonus damage', game && game.kind === 'attack' ? game.pool : '',
+                                             !!(game && game.kind === 'attack'))}
+                ${numInput({ id: 'tt-insp-charge_pool', value: e.charge_pool, base: 10, step: 1, min: 1, max: 1000 })}</div>
+            <div class="tt-insp-row">${label('tt-insp-charge_rate', 'Recharge per second', game && game.kind === 'attack' ? game.rate : '',
+                                             !!(game && game.kind === 'attack'))}
+                ${numInput({ id: 'tt-insp-charge_rate', value: e.charge_rate, base: 0.25, step: 0.05, min: 0.01, max: 100 })}</div>`
+            : mine ? `
+            <div class="tt-insp-row">${label('tt-insp-defense_recharge', 'Seconds per charge', game && game.kind === mine ? game.secs : '',
+                                             !!(game && game.kind === mine))}
+                ${numInput({ id: 'tt-insp-defense_recharge', value: e.defense_recharge, base: DODGE_SECS[mine], step: 1, min: 0.5, max: 600 })}</div>` : '';
+        return `<div class="tt-insp-section">Charge</div>
+            <div class="tt-insp-row"><label class="tt-insp-label" for="tt-insp-charge">Charge</label>
+                <select id="tt-insp-charge" class="${mine ? 'is-edited' : ''}"><option value="">The game's: ${esc(gameLabel)}</option>${opts}</select></div>
+            ${fields}
+            ${mine && game ? `<div class="tt-insp-note">A unit has one charge: this replaces its own (${esc(gameLabel)}).</div>` : ''}`;
     }
 
     function label(id, nm, base, edited) {
@@ -1495,6 +1947,12 @@
                     ${numInput({ id: 'tt-insp-train', value: e.train, base: tr.train, step: 1, min: 1, max: SHORT })}
                     <div class="tt-insp-fu" data-fu="train"></div></div>
             </div>${trainNote}
+            ${kind === 'unit' ? `<label class="tt-insp-include">
+                <input type="checkbox" id="tt-insp-no-convert" ${e.no_convert || inf.no_convert ? 'checked' : ''}
+                       ${inf.no_convert ? 'disabled title="The game\'s own: this unit can\'t be converted"' : ''}>
+                <span>Cannot be converted</span></label>` : ''}
+            ${!addedRef(inf.id) && inf.needs ? needsRow(inf, e) : ''}
+            ${kind === 'unit' ? chargeSection(inf, e) : ''}
             ${inf.fights ? bonusSection(inf) : ''}
             ${kind === 'unit' && window.ArmourClasses ? '<div id="tt-insp-armour"></div>' : ''}
             <div class="tt-insp-section">Cost ${e.cost ? '<button type="button" class="tt-insp-link" id="tt-insp-cost-reset">use the game\'s</button>' : ''}</div>
@@ -1504,7 +1962,41 @@
             ${costNote}${lineNote}
             ${inf.upgrade ? upgradeSection(inf.upgrade) : ''}
             ${(Object.keys(e).length || (inf.upgrade && edits.tech_edits[String(inf.upgrade.id)]))
-                ? '<button type="button" class="tt-insp-reset" id="tt-insp-reset">Reset everything on this unit</button>' : ''}`;
+                ? '<button type="button" class="tt-insp-reset" id="tt-insp-reset">Reset everything on this unit</button>' : ''}
+            ${kind === 'unit' && !addedRef(inf.id) && lineChanges(inf.id).many
+                ? '<button type="button" class="tt-insp-reset" id="tt-insp-line-reset">Reset this line</button>' : ''}
+            ${kind === 'unit' && !addedRef(inf.id) ? '<div id="tt-insp-lib"></div>' : ''}`;
+    }
+
+    // "Reset this line": the game's line this unit is in (Militia to Champion),
+    // as the game has it.  Clears every unit's edits and its upgrade's, and
+    // removes the added units hanging off it: upgrades after it and
+    // replacements in it.  What's ticked stays — that's the tree, a separate
+    // choice (the user, 2026-11-20).
+    function lineUnits(id) {
+        const before = lines.before || {};
+        const out = new Set([+id, ...(before[id] || []).map(Number)]);
+        for (let grew = true; grew;) {
+            grew = false;
+            for (const [u, anc] of Object.entries(before)) {
+                if (!out.has(+u) && anc.some(a => out.has(+a))) { out.add(+u); grew = true; }
+            }
+        }
+        return [...out];
+    }
+    function lineChanges(id) {
+        const units = lineUnits(id);
+        const own = new Set(units);
+        const unitKeys = units.map(String).filter(k => edits.unit_edits[k]);
+        const techKeys = units.map(u => lines.upgrade[u]).filter(t => t != null && edits.tech_edits[String(t)]).map(String);
+        const added = edits.added_lines.filter(l => own.has(l.from) || own.has(l.replaces));
+        const edited = units.filter(u => edits.unit_edits[String(u)]
+            || (lines.upgrade[u] != null && edits.tech_edits[String(lines.upgrade[u])])).length;
+        const total = unitKeys.length + techKeys.length + added.length;
+        // Only worth a button of its own when it does more than this unit's reset.
+        const many = total > 0 && (units.length > 1 || added.length > 0)
+            && total > (edits.unit_edits[String(id)] ? 1 : 0) + (techKeys.includes(String(lines.upgrade[id])) ? 1 : 0);
+        return { unitKeys, techKeys, added, edited, many };
     }
 
     // Look: another civ's own version of this unit, its art and its name on
@@ -1639,6 +2131,31 @@
                     rerender();
                 });
             }
+            body.querySelector('#tt-insp-needs')?.addEventListener('change', ev => {
+                setUnitField(inf.id, 'needs', ev.target.value === '' ? null : +ev.target.value);
+                rerender();
+            });
+            // #137: a charge attack or a dodge.  One charge per unit, so a pick
+            // clears the other kind's fields.
+            body.querySelector('#tt-insp-charge')?.addEventListener('change', ev => {
+                for (const f of ['charge_pool', 'charge_rate', 'defense_charge', 'defense_recharge']) setUnitField(inf.id, f, null);
+                const k = ev.target.value;
+                if (k === 'attack') setUnitField(inf.id, 'charge_pool', 10);
+                else if (k) setUnitField(inf.id, 'defense_charge', k);
+                rerender();
+            });
+            for (const [f, lo, hi] of [['charge_pool', 1, 1000], ['charge_rate', 0.01, 100], ['defense_recharge', 0.5, 600]]) {
+                body.querySelector(`#tt-insp-${f}`)?.addEventListener('change', ev => {
+                    const v = ev.target.value === '' ? null : Math.min(hi, Math.max(lo, parseFloat(ev.target.value)));
+                    setUnitField(inf.id, f, f === 'charge_pool' && v == null ? 10 : v);
+                    rerender();
+                });
+            }
+            // #139: can't be converted, as the unique unit's trait.
+            body.querySelector('#tt-insp-no-convert')?.addEventListener('change', ev => {
+                setUnitField(inf.id, 'no_convert', ev.target.checked ? true : null);
+                rerender();
+            });
             const tr = body.querySelector('#tt-insp-train');
             tr?.addEventListener('change', () => {
                 const v = tr.value === '' ? null : clamp(parseFloat(tr.value), 1, SHORT, 1);
@@ -1717,6 +2234,28 @@
             }
         }
 
+        const lineReset = body.querySelector('#tt-insp-line-reset');
+        lineReset?.addEventListener('click', () => {
+            const ch = lineChanges(inf.id);
+            if (!lineReset.dataset.armed) {
+                const parts = [];
+                const n = ch.edited;
+                if (n) parts.push(`undoes your changes to ${n} unit${n === 1 ? '' : 's'}`);
+                if (ch.added.length) parts.push(`removes ${ch.added.map(l => tierName(`a${l.id}.0`)).join(', ')}`);
+                lineReset.dataset.armed = '1';
+                lineReset.textContent = `Click again: ${parts.join(' and ')}`;
+                return;
+            }
+            for (const k of ch.unitKeys) delete edits.unit_edits[k];
+            for (const k of ch.techKeys) delete edits.tech_edits[k];
+            const gone = new Set(ch.added);
+            if (gone.size) {
+                edits.added_lines = edits.added_lines.filter(l => !gone.has(l));
+                relayout(current && current.item.id);
+            } else rerender();
+        });
+        const lib = body.querySelector('#tt-insp-lib');
+        if (lib) fillLibRow(lib, inf);
         body.querySelector('#tt-insp-reset')?.addEventListener('click', () => {
             const ref = addedRef(inf.id);
             if (ref) {
@@ -1730,6 +2269,33 @@
                 if (inf.upgrade) delete edits.tech_edits[String(inf.upgrade.id)];
             }
             rerender();
+        });
+    }
+
+    // A game line's changes, saved (#150): "Save this line's changes", and
+    // any saved for this line to put on it in their place.
+    async function fillLibRow(box, inf) {
+        const units = new Set(lineUnits(inf.id));
+        const mine = (await loadSaved()).filter(e => e.kind === 'edits' && units.has(e.unit));
+        if (!box.isConnected) return;
+        const ch = lineChanges(inf.id);
+        box.innerHTML = `${ch.edited ? `<button type="button" class="tt-insp-reset" id="tt-insp-lib-save">
+                <i class="fa-solid fa-bookmark me-1"></i>Save this line's changes to your units</button>` : ''}
+            ${mine.length ? `<div class="tt-insp-row"><label class="tt-insp-label" for="tt-insp-lib-pick">Your saved changes</label>
+                <select id="tt-insp-lib-pick"><option value="">Put saved changes on this line…</option>${mine.map(e =>
+                    `<option value="${esc(e.id)}">${esc(e.name)} (${esc(editsSummary(e))})</option>`).join('')}</select></div>
+            <div class="tt-insp-note">They take the place of this line's changes; upgrades and replacements you added stay.</div>` : ''}`;
+        const sv = box.querySelector('#tt-insp-lib-save');
+        sv?.addEventListener('click', () => saveUnit(editsEntry(inf.id), sv));
+        box.querySelector('#tt-insp-lib-pick')?.addEventListener('change', ev => {
+            const e = mine.find(x => x.id === ev.target.value);
+            if (!e) return;
+            for (const k of ch.unitKeys) delete edits.unit_edits[k];
+            for (const k of ch.techKeys) delete edits.tech_edits[k];
+            for (const [k, v] of Object.entries(e.unit_edits)) if (units.has(+k)) edits.unit_edits[k] = clone(v);
+            const ups = new Set([...units].map(u => lines.upgrade[u]).filter(t => t != null).map(String));
+            for (const [k, v] of Object.entries(e.tech_edits)) if (ups.has(k)) edits.tech_edits[k] = clone(v);
+            later();
         });
     }
 
@@ -1782,6 +2348,16 @@
             else { current = null; mount(panel); }
         },
         addedLines: () => edits.added_lines,
+        // The unit picker for other steps (#134: any unit as the starting
+        // scout): every land unit in the game, by group, with a search.
+        pickUnit: opts => openUnitPicker({ building: null, ...opts }),
+        // A unit's name from the picker's catalog, once loaded (a promise).
+        async unitName(id) {
+            if (!catalog.loaded) loadCatalog();
+            for (let i = 0; i < 100 && !catalog.loaded; i++) await new Promise(r => setTimeout(r, 300));
+            return (catalog.byId[id] || {}).name || null;
+        },
+        buildingUpgrades: () => edits.building_upgrades,
         realUnits,
         realReplacements,
         addedTip,
@@ -1789,11 +2365,13 @@
         canAddTier,
         tierName,
         baseIcon,
+        tierIcon,
         lineImage,
         unitImage,
         load(e) {
             edits = { unit_edits: clone(e && e.unit_edits), tech_edits: clone(e && e.tech_edits),
-                      added_lines: Array.isArray(e && e.added_lines) ? JSON.parse(JSON.stringify(e.added_lines)) : [] };
+                      added_lines: Array.isArray(e && e.added_lines) ? JSON.parse(JSON.stringify(e.added_lines)) : [],
+                      building_upgrades: Array.isArray(e && e.building_upgrades) ? JSON.parse(JSON.stringify(e.building_upgrades)) : [] };
             current = null;
             for (const k of Object.keys(known)) delete known[k];             // a new drawing
             for (const k of Object.keys(stepsCache)) delete stepsCache[k];   // the draft may have changed

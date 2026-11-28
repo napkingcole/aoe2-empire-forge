@@ -50,6 +50,8 @@ _FLAG_TEXT = {
     "bonus_dmg_resist": "resists {v}% bonus damage",
     "charge_pool": "charge attack (+{v} damage)",
     "defense_charge": "defensive charge vs {v}",
+    "dot_damage": "+{v} damage over time per hit",     # "+5 poison damage per hit"
+    "slow_pct": "slows targets {v}% on hit",
 }
 
 
@@ -86,7 +88,8 @@ def _unit_block(entry: dict | None, uu: dict) -> dict | None:
         cost = " ".join(f"{ov[f'cost_{r}']}{r[0].upper()}" for r in ("food", "wood", "stone", "gold")
                         if ov.get(f"cost_{r}"))
     flags = uu.get("advanced_flags") or {}
-    traits = [t.format(v=_fmt(flags[k])) for k, t in _FLAG_TEXT.items() if flags.get(k)]
+    traits = [t.format(v=_fmt(flags[k])).replace("damage over time", f"{flags.get('dot_kind') or 'poison'} damage")
+              for k, t in _FLAG_TEXT.items() if flags.get(k)]
     up = norm_elite_upgrade(uu.get("elite_upgrade")) or (entry or {}).get("elite_upgrade")
     up_text = ""
     if up:

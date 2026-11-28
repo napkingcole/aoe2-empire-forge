@@ -1234,6 +1234,29 @@ def _patch_per_civ_techtree(civ_json_path: Path, civ_def: dict,
         data.setdefault("civ_techs_units", []).extend(added)
         changed += len(added)
 
+    # The game's own building upgrades (#141): Fortified Palisade Wall under the
+    # Palisade Wall, needing Revetments at the Town Center — the shape of the
+    # game's Fortified Wall nodes (155 under 117, tech 194 at the University).
+    for bu in (civ_result or {}).get("building_upgrades") or []:
+        if dat is None:
+            break
+        to, tech = dat.civs[slot].units[bu["to"]], dat.techs[bu["tech"]]
+        data.setdefault("civ_techs_buildings", []).append({
+            "Name": "Fortified Palisade Wall", "Node Type": "BuildingNonTech",
+            "Link Node Type": "BuildingNonTech", "Draw Node Type": "Building", "Use Type": "Building",
+            "Node Status": "ResearchRequired", "Name String ID": to.language_dll_name,
+            "Age ID": bu["age"], "Building ID": bu["to"], "Building in new column": False,
+            "Building upgraded from ID": bu["from"], "Help String ID": to.language_dll_name + 21000,
+            "Link ID": bu["from"], "Node ID": bu["to"], "Picture Index": to.icon_id,
+            "Prerequisite IDs": [bu["tech"], 0, 0, 0, 0],
+            "Prerequisite Types": ["Tech", "None", "None", "None", "None"]})
+        data.setdefault("civ_techs_units", []).append({
+            "Name": tech.name, "Node Type": "Research", "Link Node Type": "BuildingTech",
+            "Draw Node Type": "UnitTech", "Use Type": "Tech", "Node Status": "ResearchedCompleted",
+            "Name String ID": tech.language_dll_name, "Age ID": bu["age"], "Building ID": bu["at"],
+            "Help String ID": tech.language_dll_help, "Node ID": bu["tech"], "Picture Index": tech.icon_id})
+        changed += 2
+
     print(f"  CivTechTrees/{civ_json_path.name}: {changed} nodes updated")
     return json.dumps(data, separators=(",", ":")).encode("utf-8")
 

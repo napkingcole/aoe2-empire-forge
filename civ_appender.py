@@ -150,7 +150,10 @@ MONK_SKIN_OPTIONS: list[dict] = [
 # Pagan Priest draws its own decay over it (an undead graphic, copied with it).
 # Same 30-task layout as the Monk, so the heal/convert graphics line up.
 SCENARIO_MONK_SKINS: dict[int, tuple[int, int, int]] = {
-    1023: (1023, 1024, 1025),     # PRIEST, PRIEST_D, RPRIEST
+    # The Priest picks a relic up into 1400 ("Priest with Relic", its own
+    # icon), not 1025 — the same art, but 1025 shows the Monk's icon (#139,
+    # read off its pick-up task: civ_overrides.relic_partner).
+    1023: (1023, 1024, 1400),     # PRIEST, PRIEST_D, RPRIEST
     1940: (1940, 1024, 1941),     # PGPRIEST, PRIEST_D, RPGPRIEST
 }
 
@@ -270,6 +273,19 @@ STARTING_SCOUT_UNITS: dict[int, str] = {
     1755: "Camel Scout",
     2550: "Champi Runner",
 }
+
+
+def starting_scout_ok(dat: DatFile, value) -> bool:
+    """May a civ start with unit `value` (#134)?  Any land unit the game has —
+    one the civ can't train too, as the Incas' Champi Runner — but not a
+    building, a ship (it would start on land) or a dead-unit/projectile."""
+    from added_lines import NAVAL_CLASSES
+    if not isinstance(value, int) or isinstance(value, bool):
+        return False
+    units = dat.civs[0].units
+    u = units[value] if 0 <= value < len(units) else None
+    return (u is not None and u.type == 70 and u.creatable is not None
+            and u.class_ not in NAVAL_CLASSES and u.speed > 0)
 
 # ── KM UU index → (make_avail_tech_id, elite_upgrade_tech_id) ────────────────
 # Source: fritz-net/AoE2-Civbuilder modding/civbuilder.cpp uuTechIDs[] init +
@@ -922,8 +938,9 @@ MAX_TOTAL_CIVS = 63
 # Three independent consumers, each given a non-overlapping block. Each unit
 # or tech now needs only ONE pool slot (the "name" id) — creation/help/
 # tech-tree are all derived from it via _creation_sid/_help_sid/_tech_tree_sid.
-#   1. KM-custom UU strings (km_custom_uu.py): 2 slots/civ — indices
-#      [civ_index*2, civ_index*2+1] (UU name, Elite name).
+#   1. KM-custom UU strings (km_custom_uu.py): 2 slots/civ (UU name, Elite
+#      name) from KM_UU_STRING_POOL, picked clear of the lobby (#147) — see
+#      there.  No longer pool indices 0-125.
 #   2. Castle/Imperial UT button names (_append_unique_tech_stubs): 2 more
 #      slots/civ, offset to start right after block 1's full reservation.
 #   3. Bonus 308/309/310 unit strings (Imperial Scorpion/Royal Battle
@@ -2364,31 +2381,31 @@ def _civ_present_units(civ_def: dict, dat: DatFile | None = None,
     # "+ Add Unit" lines built for this civ (added_lines.apply_added_lines).
     if dat is not None and civ_index is not None:
         present |= getattr(dat, "_ef_added_units", {}).get(civ_index, set())
-    card_techs: set[int] = set()
+    card_techs = card_unlock_techs(civ_def)
     for entry in get_civ_bonuses(civ_def):
         if isinstance(entry, (list, tuple)) and entry:
             spec = _UNLOCK_UNIT_BONUSES.get(int(entry[0]))
             if spec:
                 present |= set(spec["units"])
-                card_techs |= set(spec["techs"])
     if dat is not None:
         if civ_index is not None:
             units = dat.civs[civ_index].units
-            own = lambda tid: dat.techs[tid].civ == civ_index    # noqa: E731
+            # The cards' own copies are made with the bonuses, after the tree
+            # page's added lines ask: until then the originals stand in.
+            own = lambda tid: dat.techs[tid].civ == civ_index or tid in card_techs    # noqa: E731
         else:
             units = dat.civs[1].units
             card_techs |= set(_KM_UU_TECHS.get(get_km_uu_index(civ_def), ()))
             own = card_techs.__contains__
         tree = set(_tree_unit_ids(civ_def))
         present -= tree - _trainable_tree_units(dat, units, tree, own)
-        if civ_index is None:
-            # A KM catalog unit's card makes its own tech at build time, so the
-            # template has nothing for `own` to find: the Caravel left out of
-            # the preview never met the demolition line on Dock button 8.
-            present |= tree & {u for bid, ids in KM_UNIT_CARDS.items()
-                               if any(e and int(e[0]) == bid for e in get_civ_bonuses(civ_def)
-                                      if isinstance(e, (list, tuple)))
-                               for u in ids}
+        # A KM catalog unit's card makes its own tech at build time, so until
+        # then there is nothing for `own` to find: the Caravel left out of the
+        # preview never met the demolition line on Dock button 8.
+        present |= tree & {u for bid, ids in KM_UNIT_CARDS.items()
+                           if any(e and int(e[0]) == bid for e in get_civ_bonuses(civ_def)
+                                  if isinstance(e, (list, tuple)))
+                           for u in ids}
         present |= _team_bonus_units(dat, civ_def)
         # Only on top of a real tree: an empty set means "bare tree, no
         # constraint" to every caller, and own-tech units alone would turn
@@ -2396,6 +2413,21 @@ def _civ_present_units(civ_def: dict, dat: DatFile | None = None,
         if civ_index is not None and present:
             present |= _own_tech_units(dat, civ_index)
     return present
+
+
+def card_unlock_techs(civ_def: dict) -> set[int]:
+    """The game's techs this civ's "Unlock ..." cards (a tree node stands in
+    for one) copy for it while the bonuses are applied: the War Chariot's
+    1065, the Immortal's 1114/1115.  Anything that looks before then — the
+    tree page's added lines — counts them as the civ's own; added_lines.
+    relink_card_techs points what it built at the copies afterwards."""
+    out: set[int] = set()
+    for entry in get_civ_bonuses(civ_def):
+        if isinstance(entry, (list, tuple)) and entry:
+            spec = _UNLOCK_UNIT_BONUSES.get(int(entry[0]))
+            if spec:
+                out |= set(spec["techs"])
+    return out
 
 
 def _own_tech_units(dat: DatFile, civ_index: int) -> set[int]:
@@ -3353,6 +3385,14 @@ def _replacement_units(civ_def: dict) -> frozenset:
         | (tree & _BUTTON_EIGHT_SHIPS)
 
 
+def _card_tech_copies(dat: DatFile, civ_index: int) -> dict[int, int]:
+    """{the game's tech: this civ's copy} for the unlock cards built so far
+    (see card_unlock_techs)."""
+    if not hasattr(dat, "_ef_card_tech_copies"):
+        dat._ef_card_tech_copies = {}
+    return dat._ef_card_tech_copies.setdefault(civ_index, {})
+
+
 def _rebuild_unlock_techs(dat: DatFile, civ_index: int, spec: dict) -> dict:
     """Civ-owned copies of an unlock card's global techs, with the standard
     prerequisites in spec["rebuild"].  Returns {original: copy}, the same
@@ -3443,23 +3483,30 @@ CHRONICLES_SIDS: dict = {k: _campaign_sid(CHRONICLES_UNIT_POOL_OFFSET + i)
 EXTERNAL_MOD_POOL_START = 1700
 _SID_OFFSETS = (0, DLL_CREATION_OFFSET, DLL_CREATION_OFFSET + 20000, DLL_HELP_OFFSET,
                 DLL_TECH_TREE_OFFSET)
-_UNOVERRIDABLE_SIDS = ((91000, 91734), (170000, 170999))
+# 90000-90999 is the lobby's own text too: 69800-69928's +21000 lands on
+# "Select a region filter..." (90800s).
+_UNOVERRIDABLE_SIDS = ((90000, 90999), (91000, 91734), (170000, 170999))
 
 
-def _claimed_pool_indices() -> set[int]:
+def _block_pool_indices() -> set[int]:
+    """The fixed per-civ blocks: UTs, bonus units, heroes, Chronicles, UT help,
+    and Unhinged Empires' tail."""
     per_civ = MAX_TOTAL_CIVS
-    return (set(range(0, per_civ * KM_UU_POOL_SLOTS_PER_CIV))
-            | set(range(UT_POOL_OFFSET, CHRONICLES_UNIT_POOL_OFFSET + len(CHRONICLES_SIDS)))
+    return (set(range(UT_POOL_OFFSET, CHRONICLES_UNIT_POOL_OFFSET + len(CHRONICLES_SIDS)))
             | set(range(UT_POOL_OFFSET + 0, UT_POOL_OFFSET + per_civ * UT_POOL_SLOTS_PER_CIV))
             | set(range(UT_HELP_POOL_OFFSET, UT_HELP_POOL_OFFSET + per_civ * UT_HELP_SLOTS_PER_CIV + 1))
             | set(range(EXTERNAL_MOD_POOL_START, len(CAMPAIGN_STRING_POOL))))
 
 
-def _editor_pool() -> list[int]:
-    claimed = _claimed_pool_indices()
-    taken = {CAMPAIGN_STRING_POOL[i] + o for i in claimed for o in _SID_OFFSETS}
+def _clear_pool(claimed: set[int], also_taken: set[int] = frozenset(), need: int | None = None) -> list[int]:
+    """Pool ids, in order, outside `claimed`, whose derived ids stay clear of
+    every claimed id's, of `also_taken`, of _UNOVERRIDABLE_SIDS and of each
+    other; at most `need` of them."""
+    taken = {CAMPAIGN_STRING_POOL[i] + o for i in claimed for o in _SID_OFFSETS} | set(also_taken)
     out: list[int] = []
     for i, sid in enumerate(CAMPAIGN_STRING_POOL):
+        if need is not None and len(out) >= need:
+            break
         if i in claimed:
             continue
         ids = {sid + o for o in _SID_OFFSETS}
@@ -3468,6 +3515,29 @@ def _editor_pool() -> list[int]:
         out.append(sid)
         taken |= ids
     return out
+
+
+# The custom unique units' names: two a civ slot (unit, Elite).  They were the
+# pool's first 126 ids, 69800-70738, whose derived ids are the game's own UI:
+# +100000 the lobby (70036 -> 170036 "Accept", 170037 "Decline"), +21000 the
+# civ-picker DLL a mod can't override (so the train-button hover never showed).
+# A civ in a high slot wrote its unit's text over the lobby's (#147).
+KM_UU_STRING_POOL: list[int] = _clear_pool(_block_pool_indices(),
+                                           need=MAX_TOTAL_CIVS * KM_UU_POOL_SLOTS_PER_CIV)
+
+
+def _km_uu_sid(civ_index: int, k: int) -> int:
+    """The custom unique unit's name id for this civ slot: k 0 = unit, 1 = Elite."""
+    return KM_UU_STRING_POOL[civ_index * KM_UU_POOL_SLOTS_PER_CIV + k]
+
+
+def _claimed_pool_indices() -> set[int]:
+    km = set(KM_UU_STRING_POOL)
+    return _block_pool_indices() | {i for i, sid in enumerate(CAMPAIGN_STRING_POOL) if sid in km}
+
+
+def _editor_pool() -> list[int]:
+    return _clear_pool(_claimed_pool_indices())
 
 
 EDITOR_STRING_POOL: list[int] = _editor_pool()
@@ -4131,6 +4201,32 @@ def _aura_template(dat: DatFile):
                  if t.action_type == _AURA_ACTION), None)
 
 
+# On-hit tasks (#133): copied from the game's own — the Liao Dao's bleed, the
+# White Feather Guard's slow (custom_bonus.STINGERS) — with the amount and the
+# seconds set.  Switched on by Combat Ability bit 128.
+_STINGER_ACTION = 157
+
+
+def add_stinger_task(dat: DatFile, unit, kind: str, value: float, secs: float) -> bool:
+    """Append an on-hit task of `kind` ("dot"/"slow") to `unit`; False when the
+    game has no template to copy.  Doesn't touch the switch (bit 128)."""
+    import custom_bonus
+    spec = custom_bonus.STINGERS[kind]
+    units = dat.civs[0].units
+    src = units[spec["template"]] if spec["template"] < len(units) else None
+    template = next((t for t in (src.bird.tasks if src is not None and src.bird else ())
+                     if t.action_type == _STINGER_ACTION
+                     and int(t.search_wait_time) == spec["attr"]), None)
+    if template is None or unit is None or unit.bird is None:
+        return False
+    t = deepcopy(template)
+    t.id = len(unit.bird.tasks)
+    t.work_value_1 = custom_bonus.stinger_task_value(kind, value, secs)
+    t.work_value_2 = float(secs)
+    unit.bird.tasks.append(t)
+    return True
+
+
 _TRICKLE_RESOURCES = tuple(range(103, 134))
 _GENERATE_ACTION = 151
 _FEITORIA = 1021
@@ -4393,6 +4489,10 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
                     [i for i, u in enumerate(units) if u is not None and u.class_ == b and u.creatable])
             fits, bad = [], []
             for uid in uids:
+                # The Mercenaries' unit is paid in its own token (resource
+                # 214); a cost card would add a price to the free units.
+                if uid == _MERCENARY_UU_SLOT and has_mercenary_unit(dat, civ_index):
+                    continue
                 plans = [(c.units[uid], plan(c.units[uid])) for c in civs
                          if uid < len(c.units) and c.units[uid] is not None and c.units[uid].creatable]
                 if not plans:
@@ -4485,6 +4585,43 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
         reg[key] = out
         return out
 
+    # An on-hit effect (custom effects "dot" and "slow", #133): its task on
+    # this civ's own copies of the units, once per card effect; returns the
+    # units for the card to switch on (bit 128).  As with auras, a unit with
+    # the bit off has any task the bit would wake dropped first — none ship
+    # that way, but a dormant one would come on with ours.
+    def stinger_sources(selectors, eff):
+        reg = getattr(dat, "_ef_stingers", None)
+        if reg is None:
+            reg = dat._ef_stingers = {}
+        ids = {a for a, _ in selectors if a >= 0}
+        classes = {b for a, b in selectors if a < 0 and b >= 0}
+        ids |= {i for i, u in enumerate(units) if u is not None and u.class_ in classes}
+        ids = sorted(i for i in ids if i < n_units and units[i] is not None
+                     and units[i].bird is not None and units[i].type_50 is not None
+                     and units[i].type != 80)                       # units only
+        key = (civ_index, tuple(ids), json.dumps(eff, sort_keys=True))
+        if key in reg:
+            return reg[key]
+        cleared = getattr(dat, "_ef_stinger_cleared", None)
+        if cleared is None:
+            cleared = dat._ef_stinger_cleared = set()
+        out = []
+        for uid in ids:
+            u = units[uid]
+            if not int(u.type_50.break_off_combat or 0) & custom_bonus._STINGER_BIT \
+                    and (civ_index, uid) not in cleared:
+                u.bird.tasks[:] = [t for t in u.bird.tasks if t.action_type != _STINGER_ACTION]
+                for k, t in enumerate(u.bird.tasks):
+                    t.id = k
+            cleared.add((civ_index, uid))
+            if not add_stinger_task(dat, u, eff["attr"], eff["value"], eff["secs"]):
+                print("       WARNING: on-hit effect: no task in this game to copy — skipped")
+                break
+            out.append(uid)
+        reg[key] = out
+        return out
+
     # A Combat Ability bit a card switches on (auras 32, volleys 16): ADDed
     # once per unit, by the first card that asks, and never when the unit
     # already carries it — an ADD of a bit it has would carry into the next.
@@ -4507,8 +4644,13 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
         if kind == "is_building":
             u = units[arg] if 0 <= arg < n_units else None
             return u is not None and u.type == 80
+        if kind == "blast_level":
+            u = units[arg] if 0 <= arg < n_units else None
+            return u.type_50.blast_attack_level if u is not None and u.type_50 is not None else None
         if kind == "aura":
             return [] if team else aura_sources(*arg)
+        if kind == "stinger":
+            return [] if team else stinger_sources(*arg)
         if kind == "has_building":
             marker = marker_of(arg)
             return not tree_buildings or any(marker is not None and marker_of(b) == marker
@@ -4530,7 +4672,11 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
             return {u for u in custom_bonus.with_forms(set(arg))
                     if u < n_units and units[u] is not None}
         if kind == "uu":
-            return set() if team else custom_bonus.with_forms({u for u in uu_ids if u >= 0})
+            if team:
+                return set()
+            # The Mercenaries' free Elites are the Elite too (#142).
+            merc = {_MERCENARY_UU_SLOT} if has_mercenary_unit(dat, civ_index) else set()
+            return custom_bonus.with_forms({u for u in uu_ids if u >= 0}) | merc
         if kind == "added_line":
             return set() if team else set(getattr(dat, "_ef_added_lines", {}).get((civ_index, arg), ()))
         if kind == "techs":
@@ -4622,6 +4768,14 @@ def _apply_custom_bonuses(dat: DatFile, civ_index: int, civ_def: dict,
             print(f"  WARNING: {_msg}")
             warnings.append(_msg)
             continue
+        # Once a tech is researched (#144): one this civ's tree leaves out never is.
+        tid = (card.get("when") or {}).get("tech")
+        tree_techs = _tree_tech_ids(civ_def)
+        if tid is not None and tree_techs and tid in _editor_nodes()["techs"] and tid not in tree_techs:
+            _msg = (f"Custom bonus \"{text}\" waits for {card['when'].get('tech_name', 'a tech')}, "
+                    "which this civ's tech tree leaves out — it will never take effect.")
+            print(f"  WARNING: {_msg}")
+            warnings.append(_msg)
         bid = (card.get("when") or {}).get("building")
         if bid is not None and not resolve("has_building", bid):
             _msg = (f"Custom bonus \"{text}\" waits for a {card['when'].get('building_name', 'building')}, "
@@ -5244,6 +5398,7 @@ def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
     if bonus_id in _UNLOCK_UNIT_BONUSES and _UNLOCK_UNIT_BONUSES[bonus_id].get("rebuild"):
         spec = _UNLOCK_UNIT_BONUSES[bonus_id]
         made = _rebuild_unlock_techs(dat, civ_index, spec)
+        _card_tech_copies(dat, civ_index).update(made)
         print(f"       {spec['name']} unlocked: techs rebuilt for this civ {made}")
         _name_chronicles_units(dat, civ_index, spec, made, extra_strings, extra_unit_strings)
         return True
@@ -5263,6 +5418,8 @@ def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
             print(f"       WARNING: {spec['name']} unlock allocated no techs "
                   f"(bonus {bonus_id}) — unit will not appear")
             return True
+        _card_tech_copies(dat, civ_index).update(
+            {o: c for o, c in seen.items() if c != o and c != -1})
         print(f"       {spec['name']} unlocked: {len(allocated)} techs allocated "
               f"{spec['techs']}→{tuple(allocated)}")
         for uid, hp in spec.get("hp", {}).items():
@@ -5997,6 +6154,13 @@ def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
                 dst_rc.type   = src_rc.type
                 dst_rc.amount = src_rc.amount
                 dst_rc.flag   = src_rc.flag
+        # A wall takes its piece for each direction from its graphics' angles,
+        # and vanilla City Wall is placed and built on the palisade foundation
+        # (graphic 214), which has ONE: walls went up facing one way only
+        # (#152).  Fortified Wall's construction graphic has five, as both
+        # walls' standing graphics do; this civ's copy carries its architecture.
+        if city_wall.building and fort_wall.building:
+            city_wall.building.construction_graphic_id = fort_wall.building.construction_graphic_id
         city_wall.hit_points          = 4800   # vs Fortified Wall 3000
         city_wall.blast_defense_level = 2
         if city_wall.type_50 and fort_wall.type_50:
@@ -7164,7 +7328,7 @@ def _lock_unclaimed_optin_techs(dat: DatFile, civ_index: int, civ_def: dict) -> 
     # make-avail tech (Incas start with a Champi Runner and do unlock tech 1350).
     # Never disable the tech that enables the scout this civ starts with.
     scout = civ_def.get("starting_scout")
-    if scout in STARTING_SCOUT_UNITS:
+    if scout in STARTING_SCOUT_UNITS or starting_scout_ok(dat, scout):
         for tid in list(optin):
             eid = dat.techs[tid].effect_id
             if not (0 <= eid < len(dat.effects)):
@@ -7285,10 +7449,9 @@ def _own_renamed_uu_strings(dat: DatFile, civ_index: int, civ_def: dict,
     uu = uu if isinstance(uu, dict) else {}
     if not ((uu.get("name") or "").strip() or (uu.get("description") or "").strip()):
         return
-    pool_base = civ_index * KM_UU_POOL_SLOTS_PER_CIV
     units = dat.civs[civ_index].units
-    for uid, sid in ((uu_id, _campaign_sid(pool_base + 0)),
-                     (elite_id, _campaign_sid(pool_base + 1))):
+    for uid, sid in ((uu_id, _km_uu_sid(civ_index, 0)),
+                     (elite_id, _km_uu_sid(civ_index, 1))):
         if 0 <= uid < len(units) and units[uid] is not None:
             # For logs and warnings (unit_label): the name the routes will write.
             old = _display_name(units[uid].language_dll_name, units[uid].name)
@@ -7298,14 +7461,14 @@ def _own_renamed_uu_strings(dat: DatFile, civ_index: int, civ_def: dict,
             units[uid].language_dll_creation = _creation_sid(sid)
             units[uid].language_dll_help = _help_sid(sid)
     if 0 <= elite_tech_id < len(dat.techs) and dat.techs[elite_tech_id].civ == civ_index:
-        sid = _campaign_sid(pool_base + 1)
+        sid = _km_uu_sid(civ_index, 1)
         tech = dat.techs[elite_tech_id]
         tech.language_dll_name = sid
         tech.language_dll_description = _creation_sid(sid)
         tech.language_dll_help = _help_sid(sid)
         tech.language_dll_tech_tree = -1
     print(f"       KM UU (vanilla, renamed): units {uu_id}/{elite_id} and elite tech "
-          f"{elite_tech_id} use pool string ids from {_campaign_sid(pool_base)}")
+          f"{elite_tech_id} use pool string ids from {_km_uu_sid(civ_index, 0)}")
 
 
 def _apply_km_uu(dat: DatFile, civ_index: int, km_uu_index: int) -> tuple[int, int]:
@@ -7914,20 +8077,26 @@ def _copy_monk_skin(src_units: list, dst_civ) -> None:
         dst = dst_units[i] if i < len(dst_units) else None
         if src is None or dst is None:
             continue
-        dst.standing_graphic = src.standing_graphic
-        dst.dying_graphic    = src.dying_graphic
-        dst.undead_graphic   = src.undead_graphic
-        # Monastery training-panel button.  _copy_architecture deliberately does
-        # not touch icon_id (it would repaint every mobile unit in the set); the
-        # Monk is the one unit whose icon really is per-skin.
-        dst.icon_id          = src.icon_id
-        if src.dead_fish is not None and dst.dead_fish is not None:
-            dst.dead_fish.walking_graphic = src.dead_fish.walking_graphic
-        if src.type_50 is not None and dst.type_50 is not None:
-            dst.type_50.attack_graphic = src.type_50.attack_graphic
-        if src.bird is not None and dst.bird is not None:
-            for st, dt in zip(src.bird.tasks, dst.bird.tasks):
-                dt.proceeding_graphic_id = st.proceeding_graphic_id
+        copy_monk_look(src, dst)
+
+
+def copy_monk_look(src, dst) -> None:
+    """One unit of a Monk skin onto another (_copy_monk_skin's fields): a
+    civ's Monk trio, or an added Monk tier and its relic carrier (#139)."""
+    dst.standing_graphic = src.standing_graphic
+    dst.dying_graphic    = src.dying_graphic
+    dst.undead_graphic   = src.undead_graphic
+    # Monastery training-panel button.  _copy_architecture deliberately does
+    # not touch icon_id (it would repaint every mobile unit in the set); the
+    # Monk is the one unit whose icon really is per-skin.
+    dst.icon_id          = src.icon_id
+    if src.dead_fish is not None and dst.dead_fish is not None:
+        dst.dead_fish.walking_graphic = src.dead_fish.walking_graphic
+    if src.type_50 is not None and dst.type_50 is not None:
+        dst.type_50.attack_graphic = src.type_50.attack_graphic
+    if src.bird is not None and dst.bird is not None:
+        for st, dt in zip(src.bird.tasks, dst.bird.tasks):
+            dt.proceeding_graphic_id = st.proceeding_graphic_id
 
 
 # ── Unique unit appearance ────────────────────────────────────────────────────
@@ -8290,9 +8459,10 @@ def apply_civ(dat: DatFile, civ_def: dict, target_slot: int | None = None) -> di
     # Starting scout: the deepcopy base (civ 1) starts with a Scout Cavalry, so
     # leaving this unset keeps vanilla behaviour.
     scout_val = civ_def.get("starting_scout")
-    if scout_val in STARTING_SCOUT_UNITS:
+    if scout_val in STARTING_SCOUT_UNITS or starting_scout_ok(dat, scout_val):
+        # Any land unit, owned or not (#134): the engine spawns it.
         dat.civs[civ_index].resources[STARTING_SCOUT_RESOURCE] = float(scout_val)
-        print(f"       Starting scout: {STARTING_SCOUT_UNITS[scout_val]} ({scout_val})")
+        print(f"       Starting scout: {unit_label(dat, civ_index, scout_val)}")
     elif scout_val is not None:
         print(f"       WARNING: unknown starting_scout {scout_val!r} — keeping Scout Cavalry")
 
@@ -8428,9 +8598,8 @@ def apply_civ(dat: DatFile, civ_def: dict, target_slot: int | None = None) -> di
         # 100000) — the vanilla engine convention the Castle hover tooltip
         # actually keys off, not an independent pool slot (confirmed live —
         # see _help_sid's docstring for how this was tracked down).
-        pool_base = civ_index * KM_UU_POOL_SLOTS_PER_CIV
-        uu_name_sid    = _campaign_sid(pool_base + 0)
-        elite_name_sid = _campaign_sid(pool_base + 1)
+        uu_name_sid    = _km_uu_sid(civ_index, 0)
+        elite_name_sid = _km_uu_sid(civ_index, 1)
         uu_desc_sid    = _help_sid(uu_name_sid)
         elite_desc_sid = _help_sid(elite_name_sid)
         result = km_custom_uu.append_km_custom_uu(
@@ -8621,6 +8790,9 @@ def apply_civ(dat: DatFile, civ_def: dict, target_slot: int | None = None) -> di
     if "bonuses" in civ_def:
         bonus_results = _apply_bonuses(dat, civ_index, civ_def, tb_eff_id)
         bonus_results.setdefault("extra_unit_strings", [])
+        # The added lines were built first, against the game's unlock techs.
+        if added_lines.relink_card_techs(dat, civ_index):
+            print("       Added lines: requirements moved to this civ's unlock copies")
         # Bonus-allocated elite upgrade techs (e.g. Elite Caravel from bonus 69)
         # also have their research_location wiped by step 0; restore them now.
         for _clone_tid in bonus_results.get("bonus_tech_map", {}).values():
@@ -8793,6 +8965,7 @@ def apply_civ(dat: DatFile, civ_def: dict, target_slot: int | None = None) -> di
 
     print(f"       tech_tree_id(eff)={tt_eff_id}  team_bonus_id(eff)={tb_eff_id}  "
           f"TT_commands={_tt_cmd_count}  TB_commands={_tb_cmd_count}")
+    refresh_mercenary_unit(dat, civ_index)
     return {
         "civ_index":             civ_index,
         "lang_val":              lang_val,
@@ -8972,6 +9145,26 @@ def _setup_mercenary_uu_unit(dat: DatFile, civ_index: int, elite_uu_id: int) -> 
         ResourceCost(type=4, amount=1, flag=0),
     )
     dat.civs[civ_index].units[_MERCENARY_UU_SLOT] = clone
+    if not hasattr(dat, "_ef_mercenary_src"):
+        dat._ef_mercenary_src = {}
+    dat._ef_mercenary_src[civ_index] = elite_uu_id
+
+
+def has_mercenary_unit(dat: DatFile, civ_index: int) -> bool:
+    return civ_index in getattr(dat, "_ef_mercenary_src", {})
+
+
+def refresh_mercenary_unit(dat: DatFile, civ_index: int) -> None:
+    """Copy the finished Elite unique unit into the Mercenaries' slot again.
+
+    The slot is made when the UT is wired, before the unit's look, the unique
+    unit tab's stats and its name are written, so the free units at the
+    Castle came out as the Elite before any of that: a Gbeto dressed as the
+    Chakram Thrower trained as a plain Elite Gbeto (#142).  Called at the end
+    of apply_civ and of apply_civ_with_overrides."""
+    src = getattr(dat, "_ef_mercenary_src", {}).get(civ_index)
+    if src is not None:
+        _setup_mercenary_uu_unit(dat, civ_index, src)
 
 
 def _src_civ_uu_ids(dat: DatFile, civ_idx: int) -> tuple[set[int], set[int]]:

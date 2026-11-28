@@ -51,17 +51,31 @@
     </a>
   </div>
 
-  {# Custom Bonuses: a tool used inside the civ flow, so a slim strip under the
-     three steps (make it, play it, show it off) rather than a fourth column. #}
-  <div class="col-12">
-    <a href="{{ url_for('builder_custom_bonuses') }}" class="text-decoration-none">
-      <div class="card builder-option-card builder-option-strip">
+  {# Custom Bonuses and Your Units: tools used inside the civ flow, so two slim
+     strips side by side under the three steps (make it, play it, show it off). #}
+  <div class="col-md-6">
+    <a href="{{ url_for('builder_custom_bonuses') }}" class="text-decoration-none d-block h-100">
+      <div class="card h-100 builder-option-card builder-option-strip">
         <div class="card-body d-flex align-items-center gap-3 py-3 px-4 text-start">
           <div class="builder-option-icon flex-shrink-0"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
           <div>
             <h5 class="fw-bold mb-1">Custom Bonuses</h5>
             <p class="text-muted small mb-0">Make your own civ bonuses — any unit, unit line, group, building, villager job, tech or the
               whole civilization, with as many effects as you like — then use them in any civ and share them as a file.</p>
+          </div>
+        </div>
+      </div>
+    </a>
+  </div>
+  <div class="col-md-6">
+    <a href="{{ url_for('builder_unit_library') }}" class="text-decoration-none d-block h-100">
+      <div class="card h-100 builder-option-card builder-option-strip">
+        <div class="card-body d-flex align-items-center gap-3 py-3 px-4 text-start">
+          <div class="builder-option-icon flex-shrink-0"><i class="fa-solid fa-chess-knight"></i></div>
+          <div>
+            <h5 class="fw-bold mb-1">Your Units</h5>
+            <p class="text-muted small mb-0">The unit lines, line changes and unique units you've saved from your civs —
+              add them to any other civ, and share them as a file.</p>
           </div>
         </div>
       </div>

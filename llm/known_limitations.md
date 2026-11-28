@@ -68,11 +68,13 @@ Documented constraints in the AoE2 DE dat engine that affect what's achievable v
 
 ---
 
-## blast_damage / blast_attack_level Are Not Settable via EffectCommand
+## blast_damage Is Not Settable via EffectCommand
 
-**Symptom:** Attempting to apply a slow-on-attack or AOE damage aura via a tech has no effect.
+**Corrected 2026-11-25.** `blast_attack_level` IS settable: it's attribute 44
+(precedent Peltasts, effect 1253; our blast-radius card uses it, #140). A slow on
+attack is not `blast_damage` at all but a Stinger task (advanced_techniques.md).
 
-**Root cause:** `unit.type_50.blast_damage` and `unit.type_50.blast_attack_level` have no corresponding EffectCommand attribute ID.
+**Root cause:** `unit.type_50.blast_damage` has no EffectCommand attribute ID.
 
 **Workaround:** Pre-set these fields on the unit in the DAT. To gate behind a tech, create a cloned "buffed" unit with the fields pre-set (enabled=0), then use `EC_UPGRADE(base → clone)` + `EC_ENABLE(clone, 1)` in the tech effect.
 

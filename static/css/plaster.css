@@ -2051,6 +2051,8 @@ img.card-main-image {
 .cb-effect .cb-aura-stat, .cb-effect .cb-aura-affects { flex: 1 1 9rem; width: auto; }
 .cb-effect .cb-aura-range { display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
 .cb-effect .cb-aura-range input { width: 4.2rem; }
+/* An on-hit row: amount, kind of damage, seconds (#133). */
+.cb-effect .cb-dot-kind { flex: 0 1 9rem; width: auto; }
 .cb-op-fixed { min-width: 4rem; }
 .cb-preview { padding: .4rem .6rem; background: var(--parch-mid); border-radius: var(--r-sm); color: var(--ink-mid); }
 
@@ -2065,6 +2067,21 @@ img.card-main-image {
 .cb-tab:hover { background: var(--parch-mid); }
 .cb-tab.active { background: var(--crimson); color: var(--cream); }
 .cb-tab:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+
+/* Your Units page (unit_library.js) — one row per saved unit */
+.ul-list { display: flex; flex-direction: column; gap: .5rem; }
+.ul-row {
+  display: flex; align-items: flex-start; gap: .75rem;
+  border: 1px solid var(--border); border-radius: var(--r-sm);
+  background: var(--parch-light); padding: .6rem .75rem;
+}
+.ul-icon { width: 48px; height: 48px; object-fit: contain; flex-shrink: 0; border-radius: var(--r-sm); background: var(--parch-mid); }
+.ul-main { flex: 1; min-width: 0; }
+.ul-body { margin-top: .2rem; color: var(--ink-mid); overflow-wrap: anywhere; }
+.ul-use { margin-top: .25rem; }
+.ul-age { font-size: .72rem; text-transform: uppercase; letter-spacing: .03em; color: var(--ink-light); }
+.ul-actions { flex-direction: row; margin-top: 0; flex-shrink: 0; }
+@media (max-width: 575px) { .ul-row { flex-wrap: wrap; } .ul-actions { width: 100%; justify-content: flex-end; } }
 .cb-picker {
   border: 1px solid var(--border); border-radius: var(--r-sm);
   background: var(--parch-mid); padding: .5rem;
@@ -2135,7 +2152,7 @@ img.card-main-image {
 .cb-tab:disabled { opacity: .45; cursor: not-allowed; }
 .cb-tab:disabled:hover { background: var(--parch-light); }
 .cb-when-ages .cb-tab img { width: 1rem; height: 1rem; object-fit: contain; margin-right: .3rem; vertical-align: -3px; }
-.cb-when-building { width: auto; min-width: 11rem; }
+.cb-when-building, .cb-when-tech { width: auto; min-width: 11rem; }
 /* Grows each age: four age boxes in place of the one amount. */
 .cb-steps { display: flex; gap: .3rem; flex: 0 1 auto; }
 .cb-step { display: flex; align-items: center; gap: .15rem; margin: 0; }

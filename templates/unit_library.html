@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Your Units — AOE2: Empire Forge{% endblock %}
+
+{% block content %}
+<div id="ul-page">
+  <div class="text-center mb-4">
+    <h1 class="display-6 fw-bold">Your Units</h1>
+    <p class="text-muted mb-0">Units you've saved from your civs, ready to add to any other civ.<br>
+      Share them with other players as a <code>.json</code> file.</p>
+  </div>
+
+  <div class="row justify-content-center">
+    <div class="col-lg-8">
+
+      <div class="card mb-3">
+        <div class="card-header d-flex align-items-center gap-2 flex-wrap">
+          <span class="fw-semibold"><i class="fa-solid fa-chess-knight me-2" style="color:var(--gold)"></i>Your library</span>
+          <span id="ul-count" class="text-muted small"></span>
+          <div class="ms-auto d-flex gap-2">
+            <button type="button" id="ul-import" class="btn btn-sm btn-outline-secondary">
+              <i class="fa-solid fa-file-import me-1"></i>Import
+            </button>
+            <a id="ul-export-all" href="/api/unit-library/export" class="btn btn-sm btn-outline-secondary">
+              <i class="fa-solid fa-download me-1"></i>Export all
+            </a>
+            <input type="file" id="ul-import-file" accept=".json,application/json" class="d-none">
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="ul-status" class="small mb-3 text-muted" aria-live="polite"></div>
+          <div class="cb-tabs mb-3" role="tablist" id="ul-tabs">
+            <button type="button" class="cb-tab" role="tab" data-tab="new"><i class="fa-solid fa-plus me-1"></i>New lines <span class="ul-n"></span></button>
+            <button type="button" class="cb-tab" role="tab" data-tab="after"><i class="fa-solid fa-arrow-right-arrow-left me-1"></i>Upgrades &amp; replacements <span class="ul-n"></span></button>
+            <button type="button" class="cb-tab" role="tab" data-tab="edits"><i class="fa-solid fa-sliders me-1"></i>Line changes <span class="ul-n"></span></button>
+            <button type="button" class="cb-tab" role="tab" data-tab="uu"><i class="fa-solid fa-hand-fist me-1"></i>Unique units <span class="ul-n"></span></button>
+          </div>
+          <div class="form-text mt-0 mb-2" id="ul-tab-hint"></div>
+          <div id="ul-list" class="ul-list" role="tabpanel"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header fw-semibold">
+          <i class="fa-solid fa-circle-info me-2" style="color:var(--gold)"></i>How your units work
+        </div>
+        <div class="card-body small">
+          <ul class="mb-0">
+            <li><strong>Saving.</strong> In a civ's tech tree, an added line's panel has <em>Save to your units</em>, and a game line you've changed has <em>Save this line's changes to your units</em>. A unique unit's panel has <em>Save to your units</em> too.</li>
+            <li><strong>Using them.</strong> New lines appear under <em>Your units</em> in the tree's "+ Add Unit" window, starting in the age you add them to. A saved upgrade shows on the "+" under the same unit, and a replacement in that unit's Replace window. Line changes go back from a game line's panel (<em>Your saved changes</em>). Unique units appear at the top of the unique-unit picker, for either slot.</li>
+            <li><strong>Unique units stay unique units.</strong> A unique unit is built with its Castle button, Elite upgrade and AI line; a tree line with its tiers. One can't become the other, so each is offered only where it fits.</li>
+            <li><strong>Civs keep a copy.</strong> Adding a saved unit copies it into the civ, so a civ file you share works for anyone. Renaming or deleting one here doesn't change civs that already use it.</li>
+            <li><strong>Where they're saved:</strong> <code id="ul-path">your Empire Forge data folder</code>
+              — one file, beside your custom bonuses. Clearing your browser doesn't touch it.</li>
+            <li><strong>Sharing:</strong> the download button on a unit exports just that one; <em>Export all</em> exports your whole library. Importing skips units you already have.</li>
+          </ul>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/unit_library.js') }}"></script>
+{% endblock %}

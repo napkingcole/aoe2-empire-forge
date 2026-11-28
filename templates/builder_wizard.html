@@ -54,11 +54,10 @@
         <div class="col-md-6">
           <label class="form-label fw-semibold" for="civ-tagline">Civ Type / Tagline</label>
           <div class="input-group">
-            <span class="input-group-text text-muted" style="background: oklch(from var(--body-bg) calc(l + 0.04) c h); border-color: oklch(from var(--body-bg) calc(l + 0.18) c h); color: var(--accent-3);">A</span>
             <input type="text" id="civ-tagline" class="form-control" placeholder="Infantry" maxlength="30" autocomplete="off">
-            <span class="input-group-text text-muted" style="background: oklch(from var(--body-bg) calc(l + 0.04) c h); border-color: oklch(from var(--body-bg) calc(l + 0.18) c h); color: var(--accent-3);">Civilization</span>
+            <span class="input-group-text text-muted" style="background: oklch(from var(--body-bg) calc(l + 0.04) c h); border-color: oklch(from var(--body-bg) calc(l + 0.18) c h); color: var(--accent-3);">civilization</span>
           </div>
-          <div class="form-text">Shown on the civ selection screen as "A <em>X</em> Civilization".</div>
+          <div class="form-text">Opens the civ's description in game, as the game's own do: "<em>Infantry</em> civilization".</div>
         </div>
         <div class="col-12">
           <label class="form-label fw-semibold" for="civ-share-desc">Share Description <span class="fw-normal text-muted small">(optional)</span></label>
@@ -93,6 +92,9 @@
           </button>
         </div>
         <div class="scene-units">
+          <button type="button" class="scene-slot scene-slot--unit scene-slot--flag" data-slot="waypoint_flag">
+            <img id="scene-img-waypoint_flag" src="" alt="Waypoint flag">
+          </button>
           <button type="button" class="scene-slot scene-slot--unit scene-slot--monk" data-slot="monk_skin">
             <img id="scene-img-monk_skin" src="" alt="Monk">
           </button>
@@ -136,7 +138,7 @@
         </div>
         <div class="scene-control">
           <label for="flag-select">Waypoint Flag</label>
-          <div class="scene-control-voice">
+          <div class="scene-control-voice scene-control-flag">
             <select id="flag-select" class="form-select" data-slot="waypoint_flag"
                     title="The flag your rally points show. Every civilization has its own.">
               <option value="-1">— Architecture Default —</option>
@@ -146,9 +148,16 @@
         </div>
         <div class="scene-control">
           <label for="scout-select">Starting Scout</label>
-          <select id="scout-select" class="form-select" data-slot="starting_scout">
-            <option value="448">Loading…</option>
-          </select>
+          <div class="scene-control-voice">
+            <select id="scout-select" class="form-select" data-slot="starting_scout">
+              <option value="448">Loading…</option>
+            </select>
+            <button type="button" id="scout-custom-btn" class="btn btn-outline-secondary btn-sm"
+                    title="Customize the starting unit: name and stats" aria-label="Customize the starting unit"
+                    aria-expanded="false" aria-controls="scout-custom">
+              <i class="fa-solid fa-sliders"></i>
+            </button>
+          </div>
         </div>
         <div class="scene-control">
           <label for="voice-select">Voice</label>
@@ -161,6 +170,19 @@
               <i class="fa-solid fa-volume-high"></i>
             </button>
           </div>
+        </div>
+      </div>
+
+      {# The starting unit's name and stats: unit_edits on its unit, as the tree's side panel writes them (builder.js _scoutCustom) #}
+      <div id="scout-custom" class="card mb-4" hidden>
+        <div class="card-body py-3">
+          <div class="d-flex align-items-center gap-2 mb-2">
+            <img id="scout-custom-icon" src="" alt="" style="width:32px;height:32px;object-fit:contain">
+            <div class="fw-semibold small" id="scout-custom-title">Starting unit</div>
+            <button type="button" class="btn btn-sm btn-link ms-auto p-0" id="scout-custom-reset">Reset</button>
+          </div>
+          <div class="row g-2" id="scout-custom-fields"></div>
+          <div class="form-text mt-2" id="scout-custom-note"></div>
         </div>
       </div>
 
@@ -413,6 +435,13 @@
         <i class="fa-solid fa-circle-notch fa-spin me-2"></i>Loading extended unique unit information…
       </div>
 
+      {# The player's saved unique units (#150, unit_library.py) — builder.js renderUUSaved #}
+      <div id="uu-saved" class="tt-pick-suggest mb-3" hidden>
+        <div class="tt-pick-suggest-head d-flex align-items-center gap-2">Your units
+          <a class="ms-auto small fw-normal" href="{{ url_for('builder_unit_library') }}" target="_blank" rel="noopener">Manage your units</a></div>
+        <div id="uu-saved-grid" class="uu-grid"></div>
+      </div>
+
       {# Unit grid #}
       <div id="uu-grid" class="uu-grid mb-3">
         <div class="ef-loader" role="status"><img src="{{ url_for('static', filename='img/villager-building.webp') }}" alt=""><span>Loading…</span></div>
@@ -471,6 +500,13 @@
             <button type="button" class="btn btn-sm btn-link d-none" id="uu-appearance-reset">Use its own</button>
             <button type="button" class="btn btn-sm btn-outline-secondary" id="uu-appearance-btn">Change look…</button>
           </div>
+        </div>
+
+        {# Keep this unit, with its changes, for other civs (#150) #}
+        <div class="mt-3 d-flex align-items-center gap-2">
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="uu-save-lib">
+            <i class="fa-solid fa-bookmark me-1"></i>Save to your units</button>
+          <span class="small text-muted">Use it in another civ from the unique-unit picker.</span>
         </div>
       </div>
 
@@ -547,10 +583,13 @@
         {{ uo_row("melee",  "M. Armor",   pattern="-?[0-9]*") }}
         {{ uo_row("pierce", "P. Armor",   pattern="-?[0-9]*") }}
         {{ uo_row("range",  "Range",      pattern="[0-9]*\.?[0-9]*", inputmode="decimal", row_id="uo-row-range") }}
+        {{ uo_row("min_range", "Min Range", pattern="[0-9]*\.?[0-9]*", inputmode="decimal", row_id="uo-row-min_range") }}
         {{ uo_row("reload", "Reload",     pattern="[0-9]*\.?[0-9]*", inputmode="decimal", suffix="s") }}
         {{ uo_row("speed",  "Speed",      pattern="[0-9]*\.?[0-9]*", inputmode="decimal") }}
         {{ uo_row("train",  "Train Time", pattern="[1-9][0-9]*", suffix="s") }}
         {{ uo_row("pop",    "Population", pattern="[0-9]*\.?[0-9]*", inputmode="decimal") }}
+        {# #138: melee damage sent back, as Lamellar Armor's 25%. #}
+        {{ uo_row("reflect", "Reflects",  pattern="[0-9]*", suffix="%") }}
 
         {# ── Bonus damage, per tier (builder.js _uoRenderBonus) ─────────────────── #}
         <div id="uo-bonus" class="d-none">
@@ -688,6 +727,56 @@
                 Deals Trample Damage
               </label>
               <div class="form-text mt-0">Area-of-effect melee damage to nearby enemies.</div>
+            </div>
+          </div>
+
+          {# On hit (#133): the Liao Dao's bleed / Curare's poison, and the
+             White Feather Guard's slow — a task on the unit (action 157)
+             switched on by Combat Ability bit 128.  The word is the player's;
+             the game shows one blood-drop icon for every kind. #}
+          <div class="col-12">
+            <div class="form-check">
+              <input class="form-check-input ua-check" type="checkbox" id="ua-dot">
+              <label class="form-check-label small fw-semibold" for="ua-dot">
+                Damage Over Time
+              </label>
+              <div class="form-text mt-0">Each hit keeps hurting the target for a few seconds, as the Liao Dao's bleed and the Tupi's Curare poison. Not against buildings, siege or ships.</div>
+            </div>
+            <div class="ua-dot-inputs d-none ms-4 mt-2">
+              <div class="d-flex gap-2 align-items-center flex-wrap">
+                <input type="text" id="ua-dot-damage" class="form-control form-control-sm"
+                       style="width:60px;" pattern="[1-9][0-9]*" inputmode="numeric" placeholder="5" autocomplete="off" aria-label="Damage per hit">
+                <select id="ua-dot-kind" class="form-select form-select-sm" style="width:auto;" aria-label="Kind of damage">
+                  <option value="poison">poison damage</option>
+                  <option value="bleed">bleed damage</option>
+                  <option value="burn">burn damage</option>
+                </select>
+                <span class="small text-muted">over</span>
+                <input type="text" id="ua-dot-secs" class="form-control form-control-sm"
+                       style="width:60px;" pattern="[1-9][0-9]*" inputmode="numeric" placeholder="15" autocomplete="off" aria-label="Seconds">
+                <span class="small text-muted">seconds</span>
+              </div>
+              <div class="form-text mt-1">Liao Dao: 9 over 3 s. Curare: 5 over 15 s. The game shows the same blood-drop icon for every kind.</div>
+            </div>
+          </div>
+
+          <div class="col-12">
+            <div class="form-check">
+              <input class="form-check-input ua-check" type="checkbox" id="ua-slow">
+              <label class="form-check-label small fw-semibold" for="ua-slow">
+                Slows on Hit
+              </label>
+              <div class="form-text mt-0">Each hit slows the target for a few seconds, as the White Feather Guard. Not against buildings, siege or ships.</div>
+            </div>
+            <div class="ua-slow-inputs d-none ms-4 mt-2">
+              <div class="d-flex gap-2 align-items-center">
+                <input type="text" id="ua-slow-pct" class="form-control form-control-sm"
+                       style="width:60px;" pattern="[1-9][0-9]?" inputmode="numeric" placeholder="15" autocomplete="off" aria-label="Percent slower">
+                <span class="small text-muted">% slower for</span>
+                <input type="text" id="ua-slow-secs" class="form-control form-control-sm"
+                       style="width:60px;" pattern="[1-9][0-9]*" inputmode="numeric" placeholder="10" autocomplete="off" aria-label="Seconds">
+                <span class="small text-muted">seconds</span>
+              </div>
             </div>
           </div>
 

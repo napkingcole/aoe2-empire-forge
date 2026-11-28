@@ -36,7 +36,7 @@ from build_all import (_build_combined_data_zip, _build_combined_ui_zip, dat_jso
                        _ut_name, _ut_source, _BONUS_NAMES, _TEAM_BONUS_NAMES,
                        _UNIQUE_CASTLE_STRINGS, _UNIQUE_IMP_STRINGS,
                        _kv_text, ut_name_and_desc, ut_selection_text, ut_research_label,
-                       hero_string_lines, civ_tip_lines, civ_description, drop_unavailable)
+                       hero_string_lines, civ_tip_lines, civ_description, drop_unavailable, age_move_texts)
 from build_civ import (
     AI_PER_STUB, LANGUAGES, KM_TECHTREE_ORDER,
     _find_civ_slot, _civ_techtree_index, _civ_file_name,
@@ -1010,6 +1010,7 @@ def _run_build_job(job_id, sd, dat_path, civs_meta, ordered, replace_map, mod_na
                             for e in civ_bonuses if isinstance(e, list) and _BONUS_NAMES.get(str(e[0]))]
             # Custom bonus cards — the other two routes list them; this one didn't.
             _bonus_texts += [custom_bonus.card_text(c) for c in card_homes(civ_def)["civ"]]
+            _bonus_texts += age_move_texts(result)          # #149, as the other two routes
             uu_display = uu_override_name or (uu_info["name"] if uu_info else "Unique Unit")
             _tb_texts = [_TEAM_BONUS_NAMES.get(str(e[0]), "")
                          for e in team_bonus_entries if isinstance(e, list)]
@@ -1922,6 +1923,11 @@ def builder_custom_bonuses():
     return render_template("custom_bonuses.html")
 
 
+@app.route("/builder/units")
+def builder_unit_library():
+    return render_template("unit_library.html")
+
+
 @app.route("/api/custom-bonuses", methods=["GET"])
 def api_custom_bonuses_list():
     import custom_bonus
@@ -1969,6 +1975,60 @@ def api_custom_bonuses_export():
         cards = [c for c in cards if c["id"] in ids]
     body = json.dumps(custom_bonus.pack(cards), indent=2)
     name = "custom_bonus.json" if len(cards) == 1 else "custom_bonuses.json"
+    return app.response_class(body, mimetype="application/json", headers={
+        "Content-Disposition": f'attachment; filename="{name}"'})
+
+
+# ── Unit library (#150) ──────────────────────────────────────────────────────
+# Added lines and line edits saved from the tech tree editor — unit_library.py.
+
+@app.route("/api/unit-library", methods=["GET"])
+def api_unit_library_list():
+    import unit_library
+    return jsonify({"units": unit_library.load_library(), "path": str(unit_library.library_path())})
+
+
+@app.route("/api/unit-library", methods=["POST"])
+def api_unit_library_save():
+    import unit_library
+    entry = unit_library.upsert(request.get_json(silent=True) or {})
+    if entry is None:
+        return jsonify({"error": "There's nothing to save in that unit."}), 400
+    return jsonify(entry)
+
+
+@app.route("/api/unit-library/<entry_id>", methods=["DELETE"])
+def api_unit_library_delete(entry_id):
+    import unit_library
+    if not unit_library.delete(entry_id):
+        return jsonify({"error": "No such unit."}), 404
+    return jsonify({"ok": True})
+
+
+@app.route("/api/unit-library/import", methods=["POST"])
+def api_unit_library_import():
+    import unit_library
+    f = request.files.get("file")
+    try:
+        data = json.loads(f.read().decode("utf-8")) if f else request.get_json(force=True)
+    except (ValueError, UnicodeDecodeError):
+        return jsonify({"error": "That file isn't valid JSON."}), 400
+    if not unit_library.unpack(data):
+        return jsonify({"error": "No saved units found in that file."}), 400
+    return jsonify(unit_library.import_entries(data))
+
+
+@app.route("/api/unit-library/export")
+def api_unit_library_export():
+    """Download the library, or just ?ids=a,b — as a shareable file."""
+    import unit_library
+    entries = unit_library.load_library()
+    ids = {i for i in (request.args.get("ids") or "").split(",") if i}
+    if ids:
+        entries = [e for e in entries if e["id"] in ids]
+    body = json.dumps(unit_library.pack(entries), indent=2)
+    stem = "".join(c if c.isalnum() else "_" for c in entries[0]["name"]).strip("_") if len(entries) == 1 else ""
+    name = f"{stem or 'unit'}.json" if len(entries) == 1 else "custom_units.json"
     return app.response_class(body, mimetype="application/json", headers={
         "Content-Disposition": f'attachment; filename="{name}"'})
 
@@ -2102,6 +2162,7 @@ def _unit_stats_block(u) -> dict:
         "pierce_armor": u.creatable.displayed_pierce_armour,
         "range":       t50.max_range if t50.max_range > 0 else None,
         "min_range":   t50.min_range if t50.min_range > 0 else None,
+        "reflect":     round(t50.damage_reflection * 100, 2),
         "reload_time": round(t50.reload_time, 2),
         "speed":       round(u.speed, 2),
         "train_time":  train_time,
@@ -2912,6 +2973,7 @@ _HERO_CATALOG_CACHE: dict[str, list] = {}
 def api_builder_heroes():
     """The Heroes tab's catalog, from the player's DAT (heroes.hero_catalog).
     Empty when no game is found: the tab then says so instead of guessing."""
+    import added_lines
     import heroes
     from civ_appender import _string_table
     dat_path = _resolve_dat_path(request.args.get("dat_path"))
@@ -2919,9 +2981,11 @@ def api_builder_heroes():
         return jsonify({"heroes": [], "from_game": False})
     if dat_path not in _HERO_CATALOG_CACHE:
         dat = _get_dat(dat_path)
-        names = _string_table()
+        # Chronicles heroes (Alexander, Leonidas) are named in their own
+        # strings file; the build writes the hero's name as our own string.
+        names, chron = _string_table(), added_lines.chronicles_strings()
         _HERO_CATALOG_CACHE[dat_path] = heroes.hero_catalog(
-            dat, _unit_stats_block, lambda u: names.get(u.language_dll_name))
+            dat, _unit_stats_block, lambda u: names.get(u.language_dll_name) or chron.get(u.language_dll_name))
     return jsonify({"heroes": _HERO_CATALOG_CACHE[dat_path], "from_game": True})
 
 
@@ -2960,11 +3024,12 @@ def api_unit_icon(unit_id: int):
     return send_file(cached, mimetype="image/webp", max_age=0)
 
 
-_PREVIEW_VERSION = "v5"        # bump when game_sprites' output changes;
+_PREVIEW_VERSION = "v6"        # bump when game_sprites' output changes;
                                # prune_caches() deletes the older folders
                                # (v2: kept blocks across a moved box — square holes;
                                #  v3: frames under 20 ms dropped — browsers slowed them;
-                               #  v5: ships' kept blocks from the key — oar specks)
+                               #  v5: ships' kept blocks from the key — oar specks;
+                               #  v6: the scene's waypoint flag waves)
 _PREVIEWS_WARMED: set[str] = set()
 
 
@@ -3100,6 +3165,7 @@ def api_builder_appearances():
     """Looks a unique unit may wear (civ_appender.appearance_ok): every hero and
     every unit in the UU picker of the same kind and size.  ?unit=<game unit id>
     is the UU itself (its catalog entry's preview_unit)."""
+    import added_lines
     import heroes
     from civ_appender import appearance_ok, _string_table
     dat_path = _resolve_dat_path(request.args.get("dat_path"))
@@ -3113,14 +3179,16 @@ def api_builder_appearances():
     units = dat.civs[0].units
     if not 0 <= target < len(units) or units[target] is None:
         return jsonify({"looks": []})
-    names = _string_table()
-    hero_ids = {h["id"] for h in heroes.hero_catalog(
-        dat, _unit_stats_block, lambda u: names.get(u.language_dll_name))}
+    # The Chronicles units' names live in their own strings file: read from
+    # the main one only, the Hippeus had no name and was left out (#151).
+    names, chron = _string_table(), added_lines.chronicles_strings()
+    shown = lambda u: names.get(u.language_dll_name) or chron.get(u.language_dll_name)   # noqa: E731
+    hero_ids = {h["id"] for h in heroes.hero_catalog(dat, _unit_stats_block, shown)}
     pool = hero_ids | set(_uu_preview_units(dat).values())
     looks, seen = [], set()
     for uid in sorted(pool):
         u = units[uid] if 0 <= uid < len(units) else None
-        name = names.get(u.language_dll_name) if u is not None else None
+        name = shown(u) if u is not None else None
         if not name or name in seen or not appearance_ok(u, units[target]):
             continue
         seen.add(name)
@@ -3224,14 +3292,15 @@ def api_unit_preview(unit_id: int, kind: str):
 def _warm_previews(dat_path: str) -> None:
     """Render every hero's and unique unit's still in the background, so the
     pickers show them at once (the user's idea, 2026-10-22).  ~6 s for all."""
+    import added_lines
     import game_sprites
     import heroes
     from civ_appender import _string_table
     try:
         dat = _get_dat(dat_path)
-        names = _string_table()
+        names, chron = _string_table(), added_lines.chronicles_strings()
         ids = {h["id"] for h in heroes.hero_catalog(
-            dat, _unit_stats_block, lambda u: names.get(u.language_dll_name))}
+            dat, _unit_stats_block, lambda u: names.get(u.language_dll_name) or chron.get(u.language_dll_name))}
         ids |= set(_uu_preview_units(dat).values())
         for uid in sorted(ids):
             _render_preview(dat_path, uid, "still")
@@ -3243,6 +3312,7 @@ def _warm_previews(dat_path: str) -> None:
         scene += [("monk_skin", o["value"]) for o in MONK_SKIN_OPTIONS]
         scene += [("starting_scout", o["value"]) for o in _SCOUT_OPTIONS]
         scene += [("building", _WOODEN_FORT)]                         # card 460's Castle
+        scene += [("waypoint_flag", i) for i in range(1, len(dat.civs))]   # by DAT civ index
         # Moving buildings last: the Tupi waterfall alone takes about a minute.
         scene.sort(key=lambda sv: game_sprites.scene_animated(dat, *sv))
         for slot, value in scene:
@@ -3533,7 +3603,10 @@ def api_builder_unit_catalog():
             frm = int(suggest_for)
         except ValueError:
             return jsonify({"status": "error", "units": []}), 400
-        return jsonify({"status": "ok", "suggested": added_lines.suggested_upgrades(dat, frm, rows)})
+        # &tier=1: for a tier of an added line, which has no tree node to leave
+        # the game's own upgrades (Long Swordsman) to.
+        return jsonify({"status": "ok", "suggested": added_lines.suggested_upgrades(
+            dat, frm, rows, tier=request.args.get("tier") == "1")})
     real_for = request.args.get("real_for")
     if real_for not in (None, ""):
         # The "+" at a building: the game's own units it can add as themselves.
@@ -3667,6 +3740,28 @@ def api_builder_node_info():
         "attack": int(stats.get("attack") or 0), "melee": int(stats.get("melee") or 0),
         "pierce": int(stats.get("pierce") or 0),
         "range": round(stats.get("range") or 0, 2), "reload": round(stats.get("reload") or 0, 3),
+        "min_range": round(stats.get("min_range") or 0, 2), "reflect": stats.get("reflect") or 0,
+        # #139: conversion (seconds a Monk needs first; 32767 = can't be).
+        "convert_resist": (stats.get("convert_resist") or 0) if (stats.get("convert_resist") or 0) < 32767 else 0,
+        "no_convert": (stats.get("convert_resist") or 0) >= 32767,
+        "monk": u.class_ == 18,
+        # "Also needs" (#144): whether a tech can be added to what gives it.
+        "needs": co.needs_plan(dat, 1, nid) if kind != "tech" else None,
+        # Its own charge (#137): an attack charge (type 1, the Coustillier's),
+        # a dodge (5 melee: Iron Pagoda; 4 projectiles: Shrivamsha), or another
+        # the panel doesn't offer (the Fire Archer's charged volley, 6).
+        "charge": (None if u.creatable is None or not u.creatable.charge_type else {
+            "kind": {1: "attack", 5: "melee", 4: "ranged"}.get(u.creatable.charge_type, "other"),
+            "pool": round(u.creatable.max_charge, 2), "rate": round(u.creatable.recharge_rate, 4),
+            "secs": round(1 / u.creatable.recharge_rate, 1) if u.creatable.recharge_rate > 0 else None}),
+        # A Monk tier's look (#139): the identity step's Monk skins this game has.
+        "monk_skins": ([{"value": o["value"], "label": o["label"]}
+                        for o in __import__("civ_appender").MONK_SKIN_OPTIONS
+                        if __import__("civ_appender").monk_skin_units(dat, o["value"]) is not None]
+                       if co.relic_partner(units, nid) is not None else None),
+        # The game's own upgrades a "+" under this building offers (#141: Revetments).
+        "building_upgrades": [{"id": k, **{f: v[f] for f in ("to", "name", "tech", "age", "cost", "time")}}
+                              for k, v in __import__("added_lines").BUILDING_UPGRADES.items() if v["from"] == nid],
         # None: it houses others (a House, a Castle), or has no room to hold one.
         "pop": stats.get("pop"),
         "fights": co._fights(u), "moves": bool(u.speed),

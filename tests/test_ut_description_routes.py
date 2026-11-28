@@ -111,7 +111,13 @@ CIV = {
                     "effects": [{"id": 35, "multiplier": 1}]},
     "tree": {"units": [], "buildings": [], "techs": []},
     "unit_overrides": [], "button_moves": [], "free_techs": [],
+    # The tree's "Available from" moves are listed as one civ bonus (#149);
+    # Thumb Ring is moved but unticked ("Show as a civ bonus in-game").
+    "tech_edits": {"906": {"age": 1}, "65": {"age": 2}, "209": {"age": 3},
+                   "437": {"age": 2, "show_bonus": False}},
 }
+AGE_MOVES = ("Fishing Lines available in Dark Age; Gillnets available in Feudal Age; "
+             "Cavalier upgrade available in Castle Age")
 
 with tempfile.TemporaryDirectory() as tmp:
     tmp = Path(tmp)
@@ -169,6 +175,8 @@ def route_checks(route: str, texts: list[str]) -> None:
     check(f"[{route}] the hero's name and 'Create' label are written",
           "Probe Hero" in texts and "Create Probe Hero" in texts,
           [t for t in texts if "Hero" in t][:4])
+    check(f"[{route}] tree moves listed as a civ bonus, the unticked one left out (#149)",
+          f"• {AGE_MOVES}" in civ_text and "Thumb Ring" not in civ_text, civ_text[:400])
 
 
 DESCS = {}
@@ -220,6 +228,8 @@ with tempfile.TemporaryDirectory() as tmp:
     well_formed("wizard", raw_lines_of(Path(tmp) / "w.zip"))
     desc_of("wizard", raw_lines_of(Path(tmp) / "w.zip"))
     nothing_repaired("wizard")
+    check("[wizard] tree moves listed as a civ bonus, the unticked one left out (#149)",
+          any(f"• {AGE_MOVES}" in t and "Thumb Ring" not in t for t in wiz if "Unique Techs" in t))
     check("[wizard] the hero's name and 'Create' label are written",
           "Probe Hero" in wiz and "Create Probe Hero" in wiz, [t for t in wiz if "Hero" in t][:4])
 

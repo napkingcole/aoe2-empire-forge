@@ -140,8 +140,8 @@ def _dominant_attack(u):
 
 
 def write_unit_stats(u, stats: dict) -> None:
-    """Write player-set stats onto one unit: hp, speed, range, reload, attack,
-    melee, pierce, los, train.  Absent (or None) means "keep the game's".
+    """Write player-set stats onto one unit: hp, speed, range, min_range,
+    reload, attack, melee, pierce, los, reflect (%), pop, train.  Absent (or None) means "keep the game's".
     Shared by the unique unit's overrides and the tech tree's unit edits."""
     stats = {k: v for k, v in stats.items() if v is not None}
 
@@ -164,6 +164,16 @@ def write_unit_stats(u, stats: dict) -> None:
 
         if "reload" in stats:
             u.type_50.reload_time = u.type_50.displayed_reload_time = float(stats["reload"])
+
+        # #135.  Minimum range has no displayed copy: the panel reads min_range.
+        # Only on a unit with a range — a melee unit given one couldn't strike.
+        if "min_range" in stats and u.type_50.max_range > 0:
+            u.type_50.min_range = float(stats["min_range"])
+
+        # #138.  Melee damage reflected, in percent; the field is a fraction,
+        # as Lamellar Armor ADDs 0.25 to attribute 118 for 25%.
+        if "reflect" in stats:
+            u.type_50.damage_reflection = float(stats["reflect"]) / 100.0
 
         if "attack" in stats:
             v = int(stats["attack"])
@@ -191,8 +201,21 @@ def write_unit_stats(u, stats: dict) -> None:
             if u.creatable:
                 u.creatable.displayed_pierce_armour = v
 
+    # #139.  Seconds a Monk needs before it can convert this unit, both ends
+    # of the window, as the game's War Elephant (2 and 2); "can't be
+    # converted" is both at 32767, the unique unit's trait.
+    if u.creatable is not None:
+        if "convert_resist" in stats:
+            u.creatable.min_conversion_time_mod = u.creatable.max_conversion_time_mod = float(stats["convert_resist"])
+        if stats.get("no_convert"):
+            u.creatable.min_conversion_time_mod = u.creatable.max_conversion_time_mod = 32767.0
+
     if "pop" in stats:
         write_unit_pop(u, float(stats["pop"]))
+
+    # A charge attack or a dodge on any unit (#137), as the unique unit's.
+    if stats.get("charge_pool") is not None or stats.get("defense_charge"):
+        write_charge(u, stats)
 
     if "train" in stats and u.creatable:
         # train_time is a field of each TrainLocation, not of the unit, so a
@@ -374,6 +397,31 @@ def _apply_uu_overrides(dat, slot: int, uu_info: dict | None, draft: dict,
             if u and u.type_50:
                 u.type_50.break_off_combat = int(u.type_50.break_off_combat or 0) | 1
 
+    # On hit (#133): damage over time and a slow, the Liao Dao's and the White
+    # Feather Guard's — a task on the unit (action 157) and Combat Ability bit
+    # 128, from the start.  The bit wakes every such task on the unit, so a
+    # card that waits (an age, a unique tech) to give it one comes on early.
+    hits = []
+    if flags.get("dot_damage"):
+        hits.append(("dot", flags["dot_damage"], flags.get("dot_secs"), flags.get("dot_kind")))
+    if flags.get("slow_pct"):
+        hits.append(("slow", flags["slow_pct"], flags.get("slow_secs"), None))
+    if hits:
+        from civ_appender import add_stinger_task
+        import custom_bonus
+        for u, _ in tiers:
+            if not (u and u.type_50 and u.bird):
+                continue
+            ca = int(u.type_50.break_off_combat or 0)
+            if not ca & custom_bonus._STINGER_BIT and any(t.action_type == 157 for t in u.bird.tasks):
+                print("       WARNING: the unique unit's on-hit trait also switches on an on-hit "
+                      "card that waits for an age or a tech: it works from the start.")
+            for kind, value, secs, word in hits:
+                hit = custom_bonus.norm_stinger(kind, value, secs, word)
+                if hit:
+                    add_stinger_task(dat, u, kind, hit["value"], hit["secs"])
+            u.type_50.break_off_combat = ca | custom_bonus._STINGER_BIT
+
     if flags.get("bonus_dmg_resist") is not None:
         pct = float(flags["bonus_dmg_resist"])
         resistance = max(0.0, min(1.0, 1.0 - pct / 100.0))
@@ -381,39 +429,14 @@ def _apply_uu_overrides(dat, slot: int, uu_info: dict | None, draft: dict,
             if u and u.type_50:
                 u.type_50.bonus_damage_resistance = resistance
 
-    # Charge Attack is the Comitatenses / Coustillier charge: event 1 (attacking
-    # spends it), type 1 "attack charge".  This wrote type 2 until 2026-10-08 —
-    # undocumented ("??? charge" in the UGC guide) and used by no vanilla unit.
-    # Type 1 is not melee-only: Alexander's Mercenary Archer and Harald are
-    # ranged units that carry it.
-    if flags.get("charge_pool") is not None:
-        pool = float(flags["charge_pool"])
-        rate = float(flags.get("charge_rate") or 0.25)
-        for u, _ in tiers:
-            if u and u.creatable:
-                u.creatable.max_charge    = pool
-                u.creatable.recharge_rate = rate
-                u.creatable.charge_event  = 1
-                u.creatable.charge_type   = 1
-
-    # Defensive Charge (#125), as the game's own: type 5 "ignore melee attack"
-    # is the Iron Pagoda (1 stored, back every 40 s), type 4 "agility" the
-    # Shrivamsha Rider's projectile dodge (5 stored, one back every 4 s).
-    # Charging is passive (event 0).  A unit has one charge, so this replaces
-    # a Charge Attack; the wizard lets only one be ticked.
-    kind = flags.get("defense_charge")
-    if kind in _DEFENSE_CHARGES:
-        ctype, stored, secs = _DEFENSE_CHARGES[kind]
-        secs = float(flags.get("defense_recharge") or secs)
-        if flags.get("charge_pool") is not None:
-            print("       WARNING: the unique unit has both Charge Attack and Defensive Charge; "
-                  "a unit has one charge, so Defensive Charge was kept.")
-        for u, _ in tiers:
-            if u and u.creatable:
-                u.creatable.max_charge    = float(stored)
-                u.creatable.recharge_rate = 1.0 / max(secs, 0.1)
-                u.creatable.charge_event  = 0
-                u.creatable.charge_type   = ctype
+    # Charge Attack and Defensive Charge: write_charge, shared with the tree's
+    # unit panel (#137).
+    if flags.get("charge_pool") is not None and flags.get("defense_charge") in _DEFENSE_CHARGES:
+        print("       WARNING: the unique unit has both Charge Attack and Defensive Charge; "
+              "a unit has one charge, so Defensive Charge was kept.")
+    for u, _ in tiers:
+        if u is not None:
+            write_charge(u, flags)
 
     if flags.get("regen_hp"):
         regen_amount   = float(flags.get("regen_amount")   or 1)
@@ -429,6 +452,38 @@ def _apply_uu_overrides(dat, slot: int, uu_info: dict | None, draft: dict,
 
 # Defensive Charge: kind -> (charge type, charges stored, seconds per charge).
 _DEFENSE_CHARGES = {"melee": (5, 1, 40.0), "ranged": (4, 5, 4.0)}
+
+
+def write_charge(u, spec: dict) -> None:
+    """A unit's charge, from a unique unit's flags or a tree unit edit (#137).
+
+    Charge Attack is the Comitatenses / Coustillier charge: event 1 (attacking
+    spends it), type 1 "attack charge", `charge_pool` the bonus damage at full
+    charge, `charge_rate` the energy back per second.  This wrote type 2 until
+    2026-10-08 — undocumented ("??? charge" in the UGC guide) and used by no
+    vanilla unit.  Type 1 is not melee-only: Alexander's Mercenary Archer and
+    Harald are ranged units that carry it.
+
+    Defensive Charge (#125), as the game's own: type 5 "ignore melee attack" is
+    the Iron Pagoda (1 stored, back every 40 s), type 4 "agility" the Shrivamsha
+    Rider's projectile dodge (5 stored, one back every 4 s); `defense_recharge`
+    the seconds per charge.  Charging is passive (event 0).  A unit has one
+    charge, so a Defensive Charge wins over a Charge Attack in the same spec."""
+    if u.creatable is None:
+        return
+    if spec.get("charge_pool") is not None:
+        u.creatable.max_charge    = float(spec["charge_pool"])
+        u.creatable.recharge_rate = float(spec.get("charge_rate") or 0.25)
+        u.creatable.charge_event  = 1
+        u.creatable.charge_type   = 1
+    kind = spec.get("defense_charge")
+    if kind in _DEFENSE_CHARGES:
+        ctype, stored, secs = _DEFENSE_CHARGES[kind]
+        secs = float(spec.get("defense_recharge") or secs)
+        u.creatable.max_charge    = float(stored)
+        u.creatable.recharge_rate = 1.0 / max(secs, 0.1)
+        u.creatable.charge_event  = 0
+        u.creatable.charge_type   = ctype
 
 
 # ── Hero unit ─────────────────────────────────────────────────────────────────
@@ -660,9 +715,67 @@ _UNIT_FORMS: dict[int, tuple[int, ...]] = {
 }
 _VILLAGER, _CIVILIAN_CLASS = 83, 4    # Loom reaches every villager by class 4
 
+
+def switch_partner(units, uid: int) -> int | None:
+    """The unit `uid` switches into and back: the War Chariot's Focus Fire and
+    Barrage (1962/1980), the Ratha's melee and ranged, the Immortal's, the Jian
+    Swordsman's.  The DAT keeps it in unit.nothing on both units; a one-way
+    link is something else (the Serjeant names the Donjon it builds, a Champi
+    the Outpost), so only a pair naming each other counts (#143)."""
+    u = units[uid] if 0 <= uid < len(units) else None
+    p = u.nothing if u is not None else -1
+    if p == uid or not 0 <= p < len(units) or units[p] is None or units[p].nothing != uid:
+        return None
+    return p
+
+
+_RELIC = 285
+_PICK_UP, _DROP_OFF = 132, 136
+
+
+def relic_partner(units, uid: int) -> int | None:
+    """The unit `uid` becomes while it carries a relic (#139): the Monk's Monk
+    with Relic (125/286), the Warrior Priest's (1811/1831).  The DAT keeps it
+    as a number, not a unit field: the pick-up task (132, aimed at the relic)
+    holds the carrier in work_value_1, and the carrier's drop-off task (136)
+    the unit it turns back into.  Only a pair naming each other counts — the
+    Missionary picks up into the Monk's carrier, which drops off as a Monk."""
+    u = units[uid] if 0 <= uid < len(units) else None
+    t = next((t for t in (u.bird.tasks if u is not None and u.bird else ())
+              if t.action_type == _PICK_UP and t.unit_id == _RELIC), None)
+    c = int(t.work_value_1) if t is not None else -1
+    if c == uid or not 0 <= c < len(units) or units[c] is None or units[c].bird is None:
+        return None
+    if not any(d.action_type == _DROP_OFF and int(d.work_value_1) == uid for d in units[c].bird.tasks):
+        return None
+    return c
+
+
+def link_relic_pair(unit, carrier, uid: int, cid: int) -> None:
+    """Point a unit's pick-up at its carrier and the carrier's drop-off back."""
+    for t in unit.bird.tasks:
+        if t.action_type == _PICK_UP and t.unit_id == _RELIC:
+            t.work_value_1 = float(cid)
+    for t in carrier.bird.tasks:
+        if t.action_type == _DROP_OFF:
+            t.work_value_1 = float(uid)
+
+
+def form_partner(units, uid: int) -> int | None:
+    """A unit's other form: the mode it switches into, or its relic carrier."""
+    p = switch_partner(units, uid)
+    return p if p is not None else relic_partner(units, uid)
+
+
+def form_look(units, look: int) -> int:
+    """The look a unit's other form wears: the look's own other form when it
+    has one (an Immortal's ranged form on a ranged mode), else the same."""
+    p = switch_partner(units, look)
+    return look if p is None else p
+
 # Fields a form only takes if it already has that stat: the packed Trebuchet
 # neither attacks nor stands still, the unpacked one never moves.
-_COMBAT_FIELDS = ("attack", "range", "reload")
+_COMBAT_FIELDS = ("attack", "range", "reload", "min_range")
 
 
 def upgrade_successors(dat) -> dict[int, set[int]]:
@@ -696,6 +809,11 @@ def unit_forms(dat, units, uid: int) -> list[int]:
         forms += [i for i, u in enumerate(units)
                   if u is not None and i != uid and u.class_ == _CIVILIAN_CLASS]
     forms += [f for f in _UNIT_FORMS.get(uid, ()) if f not in forms]
+    # Its other form: a mode it switches into, or the unit it becomes while
+    # carrying a relic (a Monk's HP edit reaches the Monk with Relic, #139).
+    p = form_partner(units, uid)
+    if p is not None and p not in forms:
+        forms.append(p)
     # Each age tech upgrades from the ORIGINAL building (12 -> 498, 12 -> 132,
     # 12 -> 20), and a later one may start from an earlier variant, so walk all.
     age_up: dict[int, set[int]] = {}
@@ -792,10 +910,12 @@ def read_unit_stats(u) -> dict:
     if u.type_50 is not None:
         dom = _dominant_attack(u)
         out.update(range=u.type_50.max_range, reload=u.type_50.reload_time,
+                   min_range=u.type_50.min_range, reflect=round(u.type_50.damage_reflection * 100, 2),
                    attack=dom.amount if dom else u.type_50.displayed_attack,
                    melee=u.type_50.displayed_melee_armour)
     if u.creatable is not None:
         out["pierce"] = u.creatable.displayed_pierce_armour
+        out["convert_resist"] = u.creatable.min_conversion_time_mod
     return out
 
 
@@ -883,23 +1003,36 @@ def _apply_unit_edits(dat, slot: int, overrides: dict) -> int:
         for _, u, is_node in each_form(uid):
             if is_node:
                 write_unit_stats(u, stats)
+                if e.get("bonus"):
+                    write_bonus_attacks(u, e["bonus"])
+                if e.get("armour"):
+                    write_armours(u, e["armour"])
             else:
-                now = read_unit_stats(u)
-                own = {k: now[k] + d for k, d in delta.items() if k in now}
-                for k in _COMBAT_FIELDS:
-                    if k in own and not _fights(u):
-                        own.pop(k)
-                if "speed" in own and not u.speed:
-                    own.pop("speed")
-                if "hp" in own:
-                    own["hp"] = max(1, int(own["hp"]))
-                write_unit_stats(u, own)
-            if e.get("bonus") and (is_node or _fights(u)):
-                write_bonus_attacks(u, e["bonus"])
-            # Armour on every form: a packed Trebuchet takes the same bonuses.
-            if e.get("armour"):
-                write_armours(u, e["armour"])
+                carry_to_form(u, delta, e)
     return len(touched)
+
+
+def carry_to_form(u, delta: dict, e: dict) -> None:
+    """A node's edit on another of its forms: the same difference, so the form
+    keeps its own (the War Chariot's Barrage keeps its own attack when the
+    Focus Fire gains 2).  A stat the form lacks stays unset."""
+    now = read_unit_stats(u)
+    own = {k: now[k] + d for k, d in delta.items() if k in now}
+    for k in _COMBAT_FIELDS:
+        if k in own and not _fights(u):
+            own.pop(k)
+    if "speed" in own and not u.speed:
+        own.pop("speed")
+    if "hp" in own:
+        own["hp"] = max(1, int(own["hp"]))
+    if e.get("no_convert"):
+        own["no_convert"] = True                  # a Monk with Relic as its Monk
+    write_unit_stats(u, own)
+    if e.get("bonus") and _fights(u):
+        write_bonus_attacks(u, e["bonus"])
+    # Armour on every form: a packed Trebuchet takes the same bonuses.
+    if e.get("armour"):
+        write_armours(u, e["armour"])
 
 
 def edited_fields(dat, units, raw_edits) -> dict[int, set[str]]:
@@ -1211,6 +1344,12 @@ def _apply_unit_skins(dat, slot: int, overrides: dict, civ_result: dict) -> int:
             if src is not None and appearance_ok(src, units[uid]):
                 copy_unit_look(src, units[uid])
                 n += 1
+                p = switch_partner(units, uid)
+                if p is not None:
+                    other = dat.civs[0].units[form_look(dat.civs[0].units, look)]
+                    if appearance_ok(other, units[p]):
+                        copy_unit_look(other, units[p])
+                        n += 1
                 print(f"       {_shown(units[uid])}: {unit_label(dat, 0, look)}'s look")
             else:
                 civ_result.setdefault("warnings", []).append(
@@ -1232,6 +1371,21 @@ def _apply_unit_skins(dat, slot: int, overrides: dict, civ_result: dict) -> int:
     return n
 
 
+def _node_name(dat, slot: int, unit: int | None = None, tech: int | None = None) -> str:
+    """A moved node's name for the civ text (#149), as the game's own lines
+    write it: "Battering Ram", "Cavalier upgrade" (a tech that upgrades a unit)."""
+    from civ_appender import _display_name
+    if unit is not None:
+        u = dat.civs[slot].units[unit]
+        return _display_name(u.language_dll_name, u.name) or u.name
+    t = dat.techs[tech]
+    name = _display_name(t.language_dll_name, t.name) or t.name
+    eff = dat.effects[t.effect_id] if 0 <= t.effect_id < len(dat.effects) else None
+    if eff is not None and any(c.type == 3 for c in eff.effect_commands) and "upgrade" not in name.lower():
+        name += " upgrade"
+    return name
+
+
 def _apply_age_moves(dat, slot: int, overrides: dict, civ_result: dict) -> int:
     """The tree page's "Available from" (an "age" in a unit or tech edit):
     the unit's enabling tech, or the tech itself, an age or more earlier for
@@ -1248,6 +1402,7 @@ def _apply_age_moves(dat, slot: int, overrides: dict, civ_result: dict) -> int:
     from civ_appender import _append_effect, _append_tech, _make_tech
     warnings = civ_result.setdefault("warnings", [])
     wants: dict[int, tuple[int, str, int]] = {}             # tech -> (age, kind, node id)
+    shown: dict[int, str | None] = {}                        # tech -> its name for the civ text, None = hidden
     for k, e in norm_unit_edits(overrides.get("unit_edits")).items():
         if "age" in e:
             tid = enabling_tech(dat, slot, int(k))
@@ -1259,9 +1414,11 @@ def _apply_age_moves(dat, slot: int, overrides: dict, civ_result: dict) -> int:
             u = dat.civs[slot].units[int(k)] if int(k) < len(dat.civs[slot].units) else None
             # The F2 tree keeps buildings apart from units (build_civ).
             wants[tid] = (e["age"], "Building" if u is not None and u.type == 80 else "Unit", int(k))
+            shown[tid] = (e.get("name") or _node_name(dat, slot, unit=int(k))) if e.get("show_bonus", True) else None
     for k, e in norm_tech_edits(overrides.get("tech_edits")).items():
         if "age" in e and 0 <= int(k) < len(dat.techs):
             wants[int(k)] = (e["age"], "Tech", int(k))
+            shown[int(k)] = _node_name(dat, slot, tech=int(k)) if e.get("show_bonus", True) else None
     moved = civ_result.setdefault("age_moves", {})
     for tid, (age, kind, node) in sorted(wants.items()):
         t = dat.techs[tid]
@@ -1282,8 +1439,141 @@ def _apply_age_moves(dat, slot: int, overrides: dict, civ_result: dict) -> int:
         reqs[reqs.index(-1)] = new
         t.required_techs = tuple(reqs)
         moved[f"{kind}:{node}"] = age
+        if shown.get(tid):
+            civ_result.setdefault("age_move_bonuses", []).append((age, shown[tid]))
         print(f"       Available earlier: {t.name} ({tid}) in age {age}, via tech {new}")
     return len(moved)
+
+
+def needs_plan(dat, slot: int | None, unit: int) -> dict:
+    """Can a tree unit or building be made to need a tech (#144), and how:
+    {ok, tech (its make-available tech, or None when it is there from the
+    start), why}.  A unit an upgrade gives, or one a researched tech gives, is
+    left out: a private copy of a researched tech is one the computer player,
+    which researches by the game's ids, never would."""
+    tid = enabling_tech(dat, slot, unit)
+    if tid is None:
+        return {"ok": True, "tech": None, "why": ""}
+    t = dat.techs[tid]
+    if any(rl.location_id >= 0 for rl in t.research_locations):
+        return {"ok": False, "tech": tid,
+                "why": "an upgrade or a researched tech gives it — the computer player researches those by "
+                       "the game's own, so a copy needing more would leave it behind"}
+    return {"ok": True, "tech": tid, "why": ""}
+
+
+def _with_need(dat, slot: int, t, need: int) -> None:
+    """Add `need` to tech `t`'s requirements, all of them still needed.  A tech
+    that needs ALL its requirements takes one more; one that needs only some
+    (an OR, required_tech_count below the slots in use) gets a trigger of this
+    civ's standing for the old ones, then needs both."""
+    from civ_appender import _append_effect, _append_tech, _make_tech
+    reqs = [r for r in t.required_techs if r >= 0]
+    if t.required_tech_count >= len(reqs) and len(reqs) < 6:
+        new = reqs + [need]
+        t.required_techs = tuple(new + [-1] * (6 - len(new)))
+        t.required_tech_count = len(new)
+        return
+    trig = _make_tech(f"{t.name} requirement (as the game's)",
+                      _append_effect(dat, Effect(name=f"{t.name} requirement", effect_commands=[])), slot)
+    trig.required_techs = tuple(reqs + [-1] * (6 - len(reqs)))
+    trig.required_tech_count = t.required_tech_count
+    gate = _append_tech(dat, trig)
+    t.required_techs = (gate, need, -1, -1, -1, -1)
+    t.required_tech_count = 2
+
+
+def _apply_node_needs(dat, slot: int, overrides: dict, civ_result: dict) -> int:
+    """The tree page's "Also needs" (#144): a unit or building that waits for a
+    tech, as the game's Hand Cannoneer waits for Chemistry.  Techs are shared
+    by every civ, so this civ gets a private copy of the make-available tech
+    needing the tech too, and the original is switched off for it (the
+    private-copy step in _resolve_button_collisions: the type=8 dropped, a
+    type=102 added); whatever needed the original takes the copy.  A unit there
+    from the start (no make-available tech) is switched off and given one of
+    this civ's own.  Returns the number of nodes changed."""
+    from copy import deepcopy
+    from civ_schema import norm_unit_edits
+    from civ_appender import _add_alt_prereq, _add_auto_fire_tech, _append_tech, unit_label
+    warnings = civ_result.setdefault("warnings", [])
+    tt = dat.effects[dat.civs[slot].tech_tree_id]
+    n = 0
+    for k, e in sorted(norm_unit_edits(overrides.get("unit_edits")).items(), key=lambda kv: int(kv[0])):
+        need = e.get("needs")
+        if need is None:
+            continue
+        uid = int(k)
+        units = dat.civs[slot].units
+        if not 0 <= need < len(dat.techs) or not 0 <= uid < len(units) or units[uid] is None:
+            continue
+        plan = needs_plan(dat, slot, uid)
+        name = unit_label(dat, slot, uid)
+        if not plan["ok"]:
+            warnings.append(f"{name}: can't wait for {dat.techs[need].name} ({plan['why']}).")
+            continue
+        tid = plan["tech"]
+        if tid is None:
+            for f in unit_forms(dat, units, uid):
+                units[f].enabled = 0
+            _add_auto_fire_tech(dat, slot, [EffectCommand(type=2, a=uid, b=1, c=-1, d=0.0)],
+                                name=f"{units[uid].name} (needs {dat.techs[need].name})", reqs=(need,))
+        elif dat.techs[tid].civ == slot:
+            _with_need(dat, slot, dat.techs[tid], need)
+        else:
+            copy = deepcopy(dat.techs[tid])
+            copy.civ = slot
+            _with_need(dat, slot, copy, need)
+            new = _append_tech(dat, copy)
+            tt.effect_commands = [c for c in tt.effect_commands if not (c.type == 8 and int(c.a) == tid)]
+            tt.effect_commands.append(EffectCommand(type=102, a=-1, b=-1, c=-1, d=float(tid)))
+            _add_alt_prereq(dat, tid, new)
+        civ_result.setdefault("node_needs", {})[uid] = need
+        print(f"       {name}: waits for {dat.techs[need].name} ({need})")
+        n += 1
+    return n
+
+
+def _apply_building_upgrades(dat, slot: int, overrides: dict, civ_def: dict, civ_result: dict) -> int:
+    """The game's own building upgrades a tree "+" added (#141): Revetments,
+    Palisade Wall to Fortified Palisade Wall, as a tech of this civ's own at the
+    Town Center.  Its effect is a copy of the game's (580: the upgrade, and the
+    Palisade Gates' HP doubled), its name and tooltips the game's strings, as
+    Fortified Wall does for stone walls (tech 194 at the University).  The
+    upgrade redirects the build button because 119 trains from the Villager's
+    palisade slot, as 72 does.  Returns the number added."""
+    from civ_schema import norm_building_upgrades
+    from copy import deepcopy
+    from added_lines import BUILDING_UPGRADES, AGE_TECHS, _RES, _costs, _hotkey, _occupied, _ANY_BUTTONS
+    from civ_appender import _append_effect, _append_tech, _make_tech, _grid_hotkeys, _tree_building_ids
+    warnings = civ_result.setdefault("warnings", [])
+    done = civ_result.setdefault("building_upgrades", [])
+    tree = _tree_building_ids(civ_def)                   # empty: every building
+    for e in norm_building_upgrades(overrides.get("building_upgrades")):
+        spec = BUILDING_UPGRADES[e["id"]]
+        units = dat.civs[slot].units
+        if tree and spec["from"] not in tree:
+            warnings.append(f"{spec['name']}: this civ has no {units[spec['from']].name}, so it was left out.")
+            continue
+        used = _occupied(dat, slot, civ_def, spec["at"])
+        btn = next((b for b in _ANY_BUTTONS if b not in used and (b - 1) % 20 >= 5), None)
+        if btn is None:
+            warnings.append(f"{spec['tech']}: no free button at the Town Center, so it was left out.")
+            continue
+        src = dat.effects[spec["effect"]]
+        eff = _append_effect(dat, Effect(name=f"{spec['tech']} (civ {slot})",
+                                         effect_commands=[deepcopy(c) for c in src.effect_commands]))
+        tpl = dat.techs[spec["template"]]
+        name_sid = tpl.language_dll_name
+        tech = _make_tech(spec["tech"], eff, slot, age_req=AGE_TECHS[e["age"]], location=spec["at"],
+                          button=btn, research_time=e["time"], icon_id=dat.techs[194].icon_id,
+                          lang_name=name_sid, lang_desc=name_sid + 1000, lang_help=name_sid + 21000,
+                          hot_key_id=_hotkey(_grid_hotkeys(dat), spec["at"], btn, -1))
+        tech.resource_costs = _costs({_RES[r]: a for r, a in e["cost"].items()})
+        tid = _append_tech(dat, tech)
+        done.append({"id": e["id"], "tech": tid, "from": spec["from"], "to": spec["to"],
+                     "age": e["age"], "at": spec["at"]})
+        print(f"       {spec['tech']}: {spec['name']} at the Town Center (age {e['age']}), tech {tid}")
+    return len(done)
 
 
 # ── The whole DAT write for one civ ───────────────────────────────────────────
@@ -1325,6 +1615,10 @@ def apply_civ_with_overrides(dat, civ_def: dict, slot: int,
     _apply_unit_edits(dat, slot, overrides)
     _apply_tech_edits(dat, slot, overrides, civ_result.setdefault("warnings", []))
     _apply_age_moves(dat, slot, overrides, civ_result)
+    _apply_node_needs(dat, slot, overrides, civ_result)
+    _apply_building_upgrades(dat, slot, overrides, civ_def, civ_result)
     _apply_unit_skins(dat, slot, overrides, civ_result)
     _apply_unit_names(dat, slot, overrides, civ_result, uu_info)
+    from civ_appender import refresh_mercenary_unit
+    refresh_mercenary_unit(dat, slot)       # after the unique unit's look, stats and name (#142)
     return civ_result, uu_info

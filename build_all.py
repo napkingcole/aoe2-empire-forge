@@ -237,6 +237,24 @@ def drop_unavailable(entries: list, civ_result: dict, team: bool = False) -> lis
             if not (isinstance(e, (list, tuple)) and e and int(e[0]) in gone)]
 
 
+def age_move_texts(civ_result: dict) -> list[str]:
+    """The tree's "Available from" moves as one civ bonus line (#149), in the
+    game's own wording — the Cumans' "Siege Workshop and Battering Ram
+    available in Feudal Age; Capped Ram available in Castle Age".  Moves the
+    player unticked ("Show as a civ bonus in-game") aren't recorded.  One
+    reader for all three routes."""
+    by_age: dict[int, list[str]] = {}
+    for age, name in civ_result.get("age_move_bonuses") or ():
+        if name not in by_age.setdefault(age, []):
+            by_age[age].append(name)
+    ages = {1: "Dark", 2: "Feudal", 3: "Castle", 4: "Imperial"}
+
+    def joined(names):
+        return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    parts = [f"{joined(n)} available in {ages[a]} Age" for a, n in sorted(by_age.items())]
+    return ["; ".join(parts)] if parts else []
+
+
 def civ_description(head: str, bonus_texts: list[str], uu_name: str,
                     uts: list[tuple[str, str]], team_texts: list[str]) -> str:
     """The civ-selection description, in the game's own layout — one writer for
@@ -900,6 +918,7 @@ def build_mod(config_path: Path, dat_path: Path, out_path: Path) -> None:
             if txt := _BONUS_NAMES.get(str(entry[0]), ""):
                 bonus_texts.append(txt + (f" [x{mult}]" if mult > 1 else ""))
         bonus_texts += [custom_bonus.card_text(card) for card in card_homes(civ_def)["civ"]]
+        bonus_texts += age_move_texts(civ_result)
         tb_lines = [t for t in (_TEAM_BONUS_NAMES.get(str(e[0]), "")
                                 for e in team_bonus_entries if isinstance(e, list)) if t]
         # Library cards picked as team bonuses (#54).

@@ -454,8 +454,8 @@ const SCENE_SLOTS = {
     defaultLabel:    "Default",
     defaultCaption:  "Default Monk",
   },
-  // The rally flag (#87): a civ's resource 73, by DAT index.  No spot in the
-  // scene; the select shows it beside itself (_drawFlagPreview).
+  // The rally flag (#87): a civ's resource 73, by DAT index.  It waves left of
+  // the Monk (game_sprites.SCENE_MOVING), and beside its select (_drawFlagPreview).
   waypoint_flag: {
     title:   "Select Waypoint Flag",
     select:  "flag-select",
@@ -472,15 +472,55 @@ const SCENE_SLOTS = {
   starting_scout: {
     title:   "Select Starting Scout",
     select:  "scout-select",
-    options: () => window._metaScouts || [],
+    // The game's four, then any other unit the draft starts with (#134).
+    options: () => {
+      const base = window._metaScouts || [];
+      const v = draft.starting_scout;
+      return v != null && !base.some(o => o.value === v)
+        ? [...base, { value: v, label: SCENE_SLOTS.starting_scout.name(v), example: "your pick" }] : base;
+    },
     get:     () => draft.starting_scout ?? 448,
     set:     v => { draft.starting_scout = v; },
     art:      v => _sceneArt("starting_scout", v),
     fallback: v => `/static/img/scene/scouts/scout_${v}.webp`,
-    name:    v => (window._metaScouts || []).find(o => o.value === v)?.label || `#${v}`,
-    caption: v => SCENE_SLOTS.starting_scout.name(v),
+    name:    v => (window._metaScouts || []).find(o => o.value === v)?.label || _scoutNames[v] || `Unit ${v}`,
+    label:   v => SCENE_SLOTS.starting_scout.caption(v),
+    // A name of its own (_scoutCustomSet) beside the unit's.
+    caption: v => { const own = draft.unit_edits?.[String(v)]?.name, n = SCENE_SLOTS.starting_scout.name(v);
+                    return own ? `${own} (${n})` : n; },
   },
 };
+
+// Any unit as the starting scout (#134): names of picks outside the game's
+// four, from the tree's unit catalog (inspector.js unitName).
+const _scoutNames = {};
+
+async function _learnScoutName(v) {
+  if (v == null || (window._metaScouts || []).some(o => o.value === v) || _scoutNames[v]) return;
+  const name = await window.ttInspector?.unitName?.(v);
+  if (name) {
+    _scoutNames[v] = name;
+    populateScoutSelect(window._metaScouts || [], draft.starting_scout);
+    renderScene();
+  }
+}
+
+// The tree's unit picker, for the scout: any land unit, owned or not.
+function pickAnyScout() {
+  window.ttInspector?.pickUnit({
+    title: "Choose a starting scout",
+    sub: "Any land unit, even one your civilization can't train — the Incas start with a Champi Runner. It is the one unit you start with beside your Villagers.",
+    current: draft.starting_scout ?? 448,
+    onPick: (id, preset) => {
+      if (id == null) return;
+      if (preset && preset.skin) return;       // a Chronicles version is a line's look, not a unit of its own
+      const row = (window._metaScouts || []).find(o => o.value === id);
+      if (!row) window.ttInspector.unitName(id).then(n => { if (n) { _scoutNames[id] = n; populateScoutSelect(window._metaScouts || [], id); renderScene(); } });
+      setSceneValue("starting_scout", id);
+      populateScoutSelect(window._metaScouts || [], id);
+    },
+  });
+}
 
 const WOODEN_CASTLES_CARD = 460;
 const WOODEN_FORT_UNIT    = 2600;
@@ -534,7 +574,7 @@ function renderScene() {
     const label = over ? over.label
                 : blank ? ""
                 : (_isDefaulted(key) && slot.defaultCaption) ? slot.defaultCaption
-                : slot.name(value);
+                : (slot.label || slot.name)(value);
 
     btn.title = `${slot.title.replace(/^Select /, "")}: ${label || "not set"}`;
     btn.setAttribute("aria-label", btn.title);
@@ -640,7 +680,7 @@ function renderScene() {
 // _SCENE_BUILDING_SCALE of the sprite (game_sprites.SCENE_BUILDING_SCALE), so
 // their natural size is divided by it.  Bundled fallback pictures keep
 // scene.css's own sizes.
-const _SCENE_ROW_H = 230, _SCENE_WONDER_H = 300, _SCENE_MAX_SCALE = 0.5;
+const _SCENE_ROW_H = 245, _SCENE_WONDER_H = 300, _SCENE_MAX_SCALE = 0.5;
 const _SCENE_BUILDING_SCALE = 0.5;
 const _SCENE_BUILDINGS = ["wonder", "architecture", "monastery_skin_building", "castle"];
 function _sizeScene() {
@@ -689,7 +729,7 @@ function _sizeScene() {
     }
   };
   _SCENE_BUILDINGS.forEach(key => size(imgOf(key), k * factor(imgOf(key))));
-  ["monk_skin", "starting_scout"].forEach(key => size(imgOf(key), k * boost));
+  ["monk_skin", "starting_scout"].forEach(key => size(imgOf(key), k * boost));   // the flag: 60px (scene.css)
   // The wonder's slot stops at _SCENE_WONDER_H and hides the rest (scene.css
   // .is-clipped keeps the base, so only the top of a spire goes).
   const wonder = imgOf("wonder");
@@ -764,7 +804,95 @@ function setSceneValue(key, value) {
   saveDraft();
   renderScene();
   _drawFlagPreview();          // its default follows the architecture
+  if (key === "starting_scout") _scoutCustomDraw();
 }
+
+// ── The starting unit's name and stats ────────────────────────────────────────
+// Whatever unit it is (#134), as unit_edits on that unit — the tree side
+// panel's own fields (civ_overrides._apply_unit_edits / _apply_unit_names), so
+// the tree shows the same values.  Every one of that unit the civ has takes
+// them: the one it starts with and any it trains.
+const _SCOUT_FIELDS = [
+  { key: "name",   label: "Name", text: true },
+  { key: "hp",     label: "HP",            min: 1 },
+  { key: "attack", label: "Attack",        min: 0, fights: true },
+  { key: "melee",  label: "Melee armour",  fights: true },
+  { key: "pierce", label: "Pierce armour", fights: true },
+  { key: "speed",  label: "Speed",         min: 0.1, step: 0.05 },
+  { key: "los",    label: "Line of sight", min: 1 },
+];
+const _scoutInfo = {};                    // unit id -> node-info (the game's values)
+
+async function _scoutCustomDraw() {
+  const box = document.getElementById("scout-custom");
+  const btn = document.getElementById("scout-custom-btn");
+  if (!box || !btn) return;
+  const id = draft.starting_scout ?? 448;
+  const ed = draft.unit_edits?.[String(id)] || {};
+  btn.classList.toggle("active", _SCOUT_FIELDS.some(f => ed[f.key] != null));
+  if (box.hidden) return;
+  if (!_scoutInfo[id]) {
+    document.getElementById("scout-custom-fields").innerHTML =
+      '<div class="col-12 small text-muted fst-italic">Loading its stats from your game…</div>';
+    const q = _datQuery() ? `${_datQuery()}&` : "?";
+    _scoutInfo[id] = await fetch(`/api/builder/node-info${q}kind=unit&id=${id}`).then(r => r.json()).catch(() => ({}));
+    if ((draft.starting_scout ?? 448) !== id) return;       // picked another meanwhile
+  }
+  const info = _scoutInfo[id];
+  const name = info.name || SCENE_SLOTS.starting_scout.name(id);
+  document.getElementById("scout-custom-title").textContent = `Starting unit: ${name}`;
+  const icon = document.getElementById("scout-custom-icon");
+  icon.src = info.icon || `/api/unit-icon/${id}${_datQuery()}`;
+  document.getElementById("scout-custom-note").textContent =
+    `Blank keeps the game's value. Changes every ${name} this civilization has — the one it starts with and any it trains — and show in the tech tree's panel too.`;
+  const fields = _SCOUT_FIELDS.filter(f => !f.fights || info.fights !== false);
+  document.getElementById("scout-custom-fields").innerHTML = fields.map(f => {
+    const def = f.key === "name" ? name : info[f.key];
+    const val = ed[f.key] ?? "";
+    return `<div class="${f.text ? "col-12 col-md-4" : "col-6 col-md-2"}">
+      <label class="form-label small mb-0" for="scout-f-${f.key}">${f.label}</label>
+      <input id="scout-f-${f.key}" data-key="${f.key}" class="form-control form-control-sm"
+        ${f.text ? 'type="text" maxlength="40"' : `type="number" step="${f.step || 1}"${f.min != null ? ` min="${f.min}"` : ""}`}
+        placeholder="${_esc(def == null ? "" : String(def))}" value="${_esc(String(val))}" autocomplete="off">
+    </div>`;
+  }).join("");
+  document.querySelectorAll("#scout-custom-fields input").forEach(inp => {
+    inp.addEventListener("input", () => _scoutCustomSet(id, inp.dataset.key, inp.value));
+  });
+}
+
+function _scoutCustomSet(id, key, raw) {
+  const f = _SCOUT_FIELDS.find(x => x.key === key);
+  let v = f.text ? raw.trim() : (raw === "" ? null : Number(raw));
+  if (v === "" || (typeof v === "number" && isNaN(v))) v = null;
+  if (typeof v === "number" && f.min != null && v < f.min) v = f.min;
+  draft.unit_edits = draft.unit_edits || {};
+  const ed = draft.unit_edits[String(id)] || (draft.unit_edits[String(id)] = {});
+  if (v == null) delete ed[key];
+  else ed[key] = v;
+  if (!Object.keys(ed).length) delete draft.unit_edits[String(id)];
+  saveDraft();
+  renderScene();                           // the caption carries its name
+  document.getElementById("scout-custom-btn")?.classList.toggle("active", _SCOUT_FIELDS.some(x => ed[x.key] != null));
+}
+
+document.getElementById("scout-custom-btn")?.addEventListener("click", () => {
+  const box = document.getElementById("scout-custom");
+  box.hidden = !box.hidden;
+  document.getElementById("scout-custom-btn").setAttribute("aria-expanded", String(!box.hidden));
+  _scoutCustomDraw();
+});
+document.getElementById("scout-custom-reset")?.addEventListener("click", () => {
+  const id = String(draft.starting_scout ?? 448);
+  const ed = draft.unit_edits?.[id];
+  if (ed) {
+    for (const f of _SCOUT_FIELDS) delete ed[f.key];
+    if (!Object.keys(ed).length) delete draft.unit_edits[id];
+    saveDraft();
+    renderScene();
+  }
+  _scoutCustomDraw();
+});
 
 // ── Picker overlay ────────────────────────────────────────────────────────────
 
@@ -782,8 +910,20 @@ function openScenePicker(key) {
     items.push({ value: -1, label: slot.defaultLabel || DEFAULT_OPTION_LABEL });
   }
   items.push(...slot.options());
+  // Any other unit (#134): the last tile opens the full unit picker.
+  if (key === "starting_scout") items.push({ value: "pick", label: "Any unit…" });
 
   items.forEach(opt => {
+    if (opt.value === "pick") {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "scene-picker-item scene-picker-item--any";
+      card.innerHTML = `<i class="fa-solid fa-magnifying-glass fa-2x my-3" aria-hidden="true"></i>
+        <div class="scene-picker-label">${opt.label}</div>`;
+      card.addEventListener("click", () => { _scenePickerModal?.hide(); pickAnyScout(); });
+      grid.appendChild(card);
+      return;
+    }
     const drawVal = (opt.value < 0)
       ? (slot.resolveDefault ? slot.resolveDefault()
                              : _effectiveCivValue(-1, draft.architecture ?? DEFAULT_ARCHITECTURE))
@@ -860,7 +1000,13 @@ function bindScene() {
   for (const [key, slot] of Object.entries(SCENE_SLOTS)) {
     const sel = document.getElementById(slot.select);
     if (!sel) continue;
-    sel.addEventListener("change", e => setSceneValue(key, parseInt(e.target.value, 10)));
+    sel.addEventListener("change", e => {
+      if (e.target.value === "pick") {               // the scout's "Any unit…" (#134)
+        populateScoutSelect(window._metaScouts || [], draft.starting_scout);
+        return pickAnyScout();
+      }
+      setSceneValue(key, parseInt(e.target.value, 10));
+    });
     const on  = () => spotlightSlot(key);
     const off = () => spotlightSlot(null);
     sel.addEventListener("mouseenter", on);
@@ -916,6 +1062,13 @@ function populateVoiceSelect(options, currentValue) {
 function populateScoutSelect(options, currentValue) {
   const sel = document.getElementById("scout-select");
   sel.innerHTML = "";
+  // The game's four, the draft's own pick when it is another unit, then
+  // "Any unit…", which opens the picker (#134).
+  if (currentValue != null && !options.some(o => o.value === currentValue)) {
+    options = [...options, { value: currentValue, label: SCENE_SLOTS.starting_scout.name(currentValue), example: "your pick" }];
+    _learnScoutName(currentValue);
+  }
+  options = [...options, { value: "pick", label: "Any unit…" }];
   options.forEach(opt => {
     const o = document.createElement("option");
     o.value = opt.value;
@@ -971,8 +1124,7 @@ function populateReview() {
   const voiceName = draft.language != null
     ? (_voiceOptions.find(v => v.value === draft.language)?.label || `Voice #${draft.language}`)
     : "Default (Britons)";
-  const scoutName = (window._metaScouts || [])
-    .find(s => s.value === (draft.starting_scout ?? 448))?.label || "Scout Cavalry";
+  const scoutName = SCENE_SLOTS.starting_scout.name(draft.starting_scout ?? 448);
   const monasteryName = draft.monastery_skin_building != null && draft.monastery_skin_building >= 0
     ? ((window._metaMonasteries || []).find(m => m.value === draft.monastery_skin_building)?.label
        || `#${draft.monastery_skin_building}`)
@@ -987,7 +1139,7 @@ function populateReview() {
 
   const identityRows = [
     _reviewRow("Name",         draft.alias || "<em class='text-danger'>Not set</em>"),
-    _reviewRow("Tagline",      draft.tagline ? `A ${draft.tagline} Civilization` : "<em class='text-muted'>None</em>"),
+    _reviewRow("Tagline",      draft.tagline ? `${_esc(draft.tagline)} civilization` : "<em class='text-muted'>None</em>"),
     _reviewRow("Architecture", draft.architecture ? archName : "<em class='text-danger'>Not set</em>"),
     _reviewRow("Castle Skin",  castleName),
     _reviewRow("Wonder Skin",  wonderName),
@@ -4133,6 +4285,7 @@ function renderUUGrid() {
       </div>`;
   }).join("");
 
+  renderUUSaved();
   _wirePreviewButtons(grid);
   // Wire onerror via JS to avoid quote-escaping issues in inline HTML attributes
   grid.querySelectorAll(".uu-card-icon").forEach(img => {
@@ -4158,6 +4311,76 @@ function renderUUGrid() {
     }
   });
 }
+
+// ── Your units: saved unique units (#150, unit_library.py) ─────────────────────
+// A unique unit kept with its changes, for any civ's either slot.  Only the UU
+// picker offers them: a UU is built by the unique-unit path, never as a tree line.
+let _uuSaved = null;                      // promise of the library's "uu" entries
+function _uuLoadSaved(force) {
+  if (!_uuSaved || force) {
+    _uuSaved = fetch("/api/unit-library").then(r => r.json())
+      .then(r => (r.units || []).filter(e => e.kind === "uu")).catch(() => []);
+    _uuSaved.then(() => renderUUSaved());
+  }
+  return _uuSaved;
+}
+
+async function renderUUSaved() {
+  const box = document.getElementById("uu-saved");
+  const grid = document.getElementById("uu-saved-grid");
+  if (!box || !grid || !_uuCatalog.length) return;
+  const all = await _uuLoadSaved();
+  const query = (document.getElementById("uu-search")?.value || "").toLowerCase();
+  const otherIdx = draft[_uuSlot === "second_uu" ? "unique_unit" : "second_uu"]?.km_idx;
+  // Its pool unit must still be offered (not retired), and not be the other slot's.
+  const fit = all.map(e => ({ e, u: _uuCatalog.find(u => u.km_idx === e.uu.km_idx) }))
+    .filter(({ e, u }) => u && !u.retired && u.km_idx !== otherIdx
+            && (!query || `${e.name} ${u.name}`.toLowerCase().includes(query)));
+  box.hidden = !fit.length;
+  grid.innerHTML = fit.map(({ e, u }) => {
+    const icon = e.uu.appearance != null ? `/api/unit-icon/${e.uu.appearance}${_datQuery()}` : (u.icon || UU_PLACEHOLDER);
+    const name = e.name || e.uu.name || u.name;
+    return `<div class="uu-card" data-saved="${_esc(e.id)}" title="${_esc(e.uu.description || "")}">
+        <img class="uu-card-icon" src="${icon}" alt="">
+        <div class="uu-card-name">${_esc(name)}</div>
+        ${name !== u.name ? `<div class="small text-muted" style="font-size:.68rem;line-height:1.2">${_esc(u.name)}</div>` : ""}
+      </div>`;
+  }).join("");
+  grid.querySelectorAll(".uu-card-icon").forEach(img => {
+    img.onerror = () => { img.onerror = null; img.src = UU_PLACEHOLDER; };
+  });
+  grid.querySelectorAll("[data-saved]").forEach(card => {
+    const entry = fit.find(f => f.e.id === card.dataset.saved).e;
+    card.addEventListener("click", () => applySavedUU(entry));
+  });
+}
+
+// The saved unit in this slot, exactly as it was saved: the pool unit, its name,
+// description, stat overrides, traits, Elite upgrade price and look.
+function applySavedUU(entry) {
+  draft[_uuSlot] = JSON.parse(JSON.stringify(entry.uu));
+  saveDraft();
+  showUUError(false);
+  _uuFillPanel();
+  _uuModal?.hide();
+  if (_uuSlot === "second_uu") window.ttInspector?.focus?.("Unit_uu2_0_82");
+  window._ttRelayout?.();
+}
+
+async function saveUUToLibrary() {
+  const btn = document.getElementById("uu-save-lib");
+  const uu = draft[_uuSlot];
+  const unit = _uuCatalog.find(u => u.km_idx === uu?.km_idx);
+  if (!btn || !unit) return;
+  const was = btn.innerHTML;
+  btn.disabled = true;
+  const r = await fetch("/api/unit-library", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind: "uu", name: (uu.name || "").trim() || unit.name, uu }) }).catch(() => null);
+  _uuLoadSaved(true);
+  btn.innerHTML = r && r.ok ? '<i class="fa-solid fa-check me-1"></i>Saved to your units' : "Couldn't save it";
+  setTimeout(() => { if (btn.isConnected) { btn.innerHTML = was; btn.disabled = false; } }, 2500);
+}
+document.getElementById("uu-save-lib")?.addEventListener("click", saveUUToLibrary);
 
 function selectUU(kmIdx) {
   const prevIdx = draft[_uuSlot]?.km_idx;
@@ -4319,10 +4542,12 @@ const _UO_ROWS = [
   { id: "melee",  statKey: "melee_armor",  draftPfx: "melee"  },
   { id: "pierce", statKey: "pierce_armor", draftPfx: "pierce" },
   { id: "range",  statKey: "range",        draftPfx: "range"  },
+  { id: "min_range", statKey: "min_range", draftPfx: "min_range" },   // #135
   { id: "reload", statKey: "reload_time",  draftPfx: "reload" },
   { id: "speed",  statKey: "speed",        draftPfx: "speed"  },
   { id: "train",  statKey: "train_time",   draftPfx: "train"  },
   { id: "pop",    statKey: "pop",          draftPfx: "pop"    },   // #121: 0.5 as the Karambit
+  { id: "reflect", statKey: "reflect",     draftPfx: "reflect" },   // #138: % melee damage reflected
 ];
 const _UO_COSTS = ["food", "wood", "stone", "gold"];
 
@@ -4337,6 +4562,7 @@ function populateUUOverrides(unit) {
 
   // Range row visibility
   document.getElementById("uo-row-range").style.display = s?.ranged ? "" : "none";
+  document.getElementById("uo-row-min_range").style.display = s?.ranged ? "" : "none";
 
   // Advanced card
   const advCard = document.getElementById("uu-advanced-card");
@@ -4677,6 +4903,22 @@ function _uaLoad() {
   if (ra) ra.value = flags.regen_amount  ?? "";
   if (ri) ri.value = flags.regen_interval ?? "";
 
+  // On hit (#133): damage over time and a slow.
+  _uaSetCheck("ua-dot", flags.dot_damage);
+  document.querySelector(".ua-dot-inputs")?.classList.toggle("d-none", !flags.dot_damage);
+  const dd = document.getElementById("ua-dot-damage");
+  const dsec = document.getElementById("ua-dot-secs");
+  const dkind = document.getElementById("ua-dot-kind");
+  if (dd) dd.value = flags.dot_damage ?? "";
+  if (dsec) dsec.value = flags.dot_secs ?? "";
+  if (dkind) dkind.value = flags.dot_kind || "poison";
+  _uaSetCheck("ua-slow", flags.slow_pct);
+  document.querySelector(".ua-slow-inputs")?.classList.toggle("d-none", !flags.slow_pct);
+  const sp = document.getElementById("ua-slow-pct");
+  const ssec = document.getElementById("ua-slow-secs");
+  if (sp) sp.value = flags.slow_pct ?? "";
+  if (ssec) ssec.value = flags.slow_secs ?? "";
+
   _uaSetCheck("ua-bonus-resist", flags.bonus_dmg_resist);
   document.querySelector(".ua-bonus-resist-inputs")?.classList.toggle("d-none", !flags.bonus_dmg_resist);
   const br = document.getElementById("ua-bonus-resist-pct");
@@ -4717,7 +4959,8 @@ function _uaSave(key, val) {
 }
 
 // Only count top-level traits (checkbox-gated), not sub-inputs like regen_amount.
-const _UA_TOP_FLAGS = new Set(["no_convert","trample","ignores_armor","regen_hp","bonus_dmg_resist","charge_pool","defense_charge"]);
+const _UA_TOP_FLAGS = new Set(["no_convert","trample","ignores_armor","regen_hp","bonus_dmg_resist","charge_pool","defense_charge",
+                               "dot_damage","slow_pct"]);
 // The vanilla recharge for each defensive charge: Iron Pagoda, Shrivamsha Rider.
 const _UA_DEFENSE_SECS = { melee: 40, ranged: 4 };
 
@@ -4745,6 +4988,34 @@ function _wireUUAdvanced() {
     ?.addEventListener("input", e => _uaSave("regen_amount", e.target.value ? Number(e.target.value) : null));
   document.getElementById("ua-regen-interval")
     ?.addEventListener("input", e => _uaSave("regen_interval", e.target.value ? Number(e.target.value) : null));
+
+  // On hit: ticking writes the amounts shown (or the defaults: Curare's 5 over
+  // 15 s, the White Feather Guard's 15% for 10 s); unticking clears them.
+  document.getElementById("ua-dot")?.addEventListener("change", e => {
+    const on = e.target.checked;
+    _uaSave("dot_damage", on ? (Number(document.getElementById("ua-dot-damage")?.value) || 5) : null);
+    _uaSave("dot_secs", on ? (Number(document.getElementById("ua-dot-secs")?.value) || 15) : null);
+    _uaSave("dot_kind", on ? (document.getElementById("ua-dot-kind")?.value || "poison") : null);
+    document.querySelector(".ua-dot-inputs")?.classList.toggle("d-none", !on);
+    if (on) document.getElementById("ua-dot-damage")?.focus();
+  });
+  document.getElementById("ua-dot-damage")
+    ?.addEventListener("input", e => { if (Number(e.target.value) > 0) _uaSave("dot_damage", Number(e.target.value)); });
+  document.getElementById("ua-dot-secs")
+    ?.addEventListener("input", e => _uaSave("dot_secs", Number(e.target.value) > 0 ? Number(e.target.value) : 15));
+  document.getElementById("ua-dot-kind")
+    ?.addEventListener("change", e => { if (document.getElementById("ua-dot")?.checked) _uaSave("dot_kind", e.target.value); });
+  document.getElementById("ua-slow")?.addEventListener("change", e => {
+    const on = e.target.checked;
+    _uaSave("slow_pct", on ? (Number(document.getElementById("ua-slow-pct")?.value) || 15) : null);
+    _uaSave("slow_secs", on ? (Number(document.getElementById("ua-slow-secs")?.value) || 10) : null);
+    document.querySelector(".ua-slow-inputs")?.classList.toggle("d-none", !on);
+    if (on) document.getElementById("ua-slow-pct")?.focus();
+  });
+  document.getElementById("ua-slow-pct")
+    ?.addEventListener("input", e => { if (Number(e.target.value) > 0) _uaSave("slow_pct", Number(e.target.value)); });
+  document.getElementById("ua-slow-secs")
+    ?.addEventListener("input", e => _uaSave("slow_secs", Number(e.target.value) > 0 ? Number(e.target.value) : 10));
 
   document.getElementById("ua-bonus-resist")?.addEventListener("change", e => {
     const pct = Number(document.getElementById("ua-bonus-resist-pct")?.value) || 50;
@@ -4855,7 +5126,8 @@ function _uuPickerModal() {
   const body = el.querySelector("#uu-pick-body");
   const grid = document.getElementById("uu-grid");
   const search = document.getElementById("uu-search")?.closest(".row");
-  for (const part of [search, document.getElementById("uu-stats-loading"), grid, grid?.nextElementSibling]) {
+  for (const part of [search, document.getElementById("uu-stats-loading"), document.getElementById("uu-saved"),
+                      grid, grid?.nextElementSibling]) {
     if (part) body.appendChild(part);
   }
   _uuRaise(el);
@@ -4885,6 +5157,7 @@ window.efUU = {
     const m = _uuPickerModal();
     document.getElementById("uu-pick-title").textContent =
       slot === "second_uu" ? "Choose a second unique unit" : "Choose your unique unit";
+    _uuLoadSaved(true);
     renderUUGrid();
     m.show();
   },
@@ -5102,7 +5375,8 @@ function warmTreeSteps() {
 
 // The tree's side panel (aoe2techtree/js/inspector.js) reads these.
 window.getTreeEdits = () => ({ unit_edits: draft.unit_edits || {}, tech_edits: draft.tech_edits || {},
-                               added_lines: draft.added_lines || [] });
+                               added_lines: draft.added_lines || [],
+                               building_upgrades: draft.building_upgrades || [] });
 window.getDatPath = () => draft.dat_path || "";
 window.getDraft = () => draft;
 
@@ -5113,6 +5387,7 @@ window.setTechTree = function (localtree, edits) {
     draft.unit_edits = edits.unit_edits || {};
     draft.tech_edits = edits.tech_edits || {};
     draft.added_lines = edits.added_lines || [];
+    draft.building_upgrades = edits.building_upgrades || [];
   }
   draft.tree = {
     units:     localtree[0],
@@ -5377,6 +5652,7 @@ async function init() {
 
     bindScene();
     renderScene();
+    _scoutCustomDraw();          // its button shows when the unit is customised
 
     // Restore text fields
     if (draft.alias)   document.getElementById("civ-name").value    = draft.alias;

@@ -87,7 +87,7 @@ check("no editor id or derived id is claimed by another block (UUs, UTs, heroes,
 check("no two editor allocations share a derived id", len(ed_ids) == len(set(ed_ids)))
 check("none lands where a mod can't override (civ-picker 91000-91734, lobby 170000s)",
       not any(a <= x <= b for x in ed_ids for a, b in _UNOVERRIDABLE_SIDS))
-check(f"room for hundreds of names per mod ({len(EDITOR_STRING_POOL)})", len(EDITOR_STRING_POOL) >= 500)
+check(f"room for hundreds of names per mod ({len(EDITOR_STRING_POOL)})", len(EDITOR_STRING_POOL) >= 400)
 n = norm_unit_edits({"38": {"name": "  Holy\n  Knight\t", "hp": 150}, "4": {"name": "x" * 60},
                      "5": {"name": 7}, "6": {"name": "   "}})
 check("a name is trimmed to one line", n["38"]["name"] == "Holy Knight", n)

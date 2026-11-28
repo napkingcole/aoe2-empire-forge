@@ -39,6 +39,18 @@ from genieutils.unit import TrainLocation
 
 EC_ENABLE, EC_UPGRADE = 2, 3
 AGE_TECHS = {1: 104, 2: 101, 3: 102, 4: 103}   # Dark (fires at the start) .. Imperial Age
+
+# The game's own building upgrades a tree "+" offers under a building (#141).
+# Revetments is in the DAT, unused: effect 580 upgrades Palisade Wall (72) to
+# Fortified Palisade Wall (119, double the HP) and doubles the Palisade Gates'
+# HP, and its name, button label and tooltip are game strings (7164, 8164,
+# 28164) on tech 525, a slot DE left behind.  Researched at the Town Center;
+# the price is the user's (2026-11-25), Fortified Wall's research time.
+BUILDING_UPGRADES: dict[str, dict] = {
+    "revetments": {"from": 72, "to": 119, "template": 525, "effect": 580, "at": 109,
+                   "name": "Fortified Palisade Wall", "tech": "Revetments",
+                   "age": 2, "cost": {"food": 150, "wood": 100}, "time": 40},
+}
 _AGE_OF_TECH = {v: k for k, v in AGE_TECHS.items()}
 ELITE_UPGRADE_ICON = 105                         # the gold medal every elite UU tech uses
 # An upgrade's default cost and time when the role has no vanilla upgrade at
@@ -208,22 +220,46 @@ def unit_catalog(dat, dat_path, name_of) -> list[dict]:
             continue
         seen.add(r["name"].casefold())
         out.append(r)
+    return out + chronicles_versions(dat, out, seen)
+
+
+def chronicles_versions(dat, rows: list[dict], seen: set) -> list[dict]:
+    """The Chronicles civs' own versions of the game's units, as units of their
+    own for a line (#145): the Achaemenids' Bowman is the Archer's slot with
+    their art and name (the same stats), offered until now only as a Look on
+    the Archer.  A line with `skin` copies the unit and wears that civ's
+    version of it, tier by tier (Bowman, Laminated Bowman, Recurve Bowman).
+    A version under the unit's own name (their Mangonel) is named for its civ."""
+    from civ_appender import _CHRONICLES_CIVS, unit_skins
+    out = []
+    for r in rows:
+        if r["group"] not in ("standard", "regional", "unique"):
+            continue
+        for s in unit_skins(dat, r["id"]):
+            if s["civ"] not in _CHRONICLES_CIVS:
+                continue
+            name = s["name"] if s["name"].casefold() not in seen else f"{s['name']} ({s['civ']})"
+            seen.add(name.casefold())
+            out.append({**r, "name": name, "group": "chronicles", "in_tree": False, "icon": s["icon_id"],
+                        "skin": s["civ"], "civ_index": s["civ_index"]})
     return out
 
 
-def suggested_upgrades(dat, frm: int, catalog: list[dict]) -> list[dict]:
+def suggested_upgrades(dat, frm: int, catalog: list[dict], tier: bool = False) -> list[dict]:
     """What the "+" under a vanilla unit offers first: the bonus cards' units
     past it (Royal Battle Elephant after the Elite Battle Elephant), with their
     stats, upgrade price and look, then the game's own upgrades out of it that
     only a few civs get (Houfnice, Imperial Camel Rider, Imperial Skirmisher),
     at their own price.  An upgrade the tree has a node for (Paladin) is left
-    to that node.  [{base, name, edits?, appearance?, upgrade: {cost, time}, source}]"""
+    to that node — except for a `tier` of an added line, which has no node to
+    leave it to (a copied Man-at-Arms is offered the Long Swordsman).
+    [{base, name, edits?, appearance?, upgrade: {cost, time}, source}]"""
     from civ_appender import CARD_UPGRADE_UNITS, _display_name, _editor_nodes
     nodes = set(_editor_nodes()["units"])
     out = [{"base": frm, "name": c["name"], "edits": dict(c["edits"]),
             "appearance": c.get("appearance"), "upgrade": c["upgrade"], "source": "card"}
            for c in CARD_UPGRADE_UNITS.values() if c["from"] == frm]
-    rows = {r["id"]: r for r in catalog}
+    rows = {r["id"]: r for r in catalog if not r.get("skin")}   # a Chronicles version shares its id (#145)
     res = {0: "food", 1: "wood", 2: "stone", 3: "gold"}
     replacements = real_replacements(dat, catalog)
     seen = {frm}
@@ -241,7 +277,7 @@ def suggested_upgrades(dat, frm: int, catalog: list[dict]) -> list[dict]:
                 out.append(dict(rep))       # the game's own unit in the line's place
                 continue
             row = rows.get(to)
-            if row is None or to in nodes:
+            if row is None or (to in nodes and not tier):
                 continue
             seen.add(to)
             out.append({"base": to, "name": row["name"], "source": "game",
@@ -290,7 +326,7 @@ def real_units(dat, building: int | None, catalog: list[dict]) -> list[dict]:
     entry per building a unit trains at (the Temple Guard has two).
     [{base, elite, units, name, age, building, ...row}]"""
     from civ_appender import unit_label
-    rows = {r["id"]: r for r in catalog}
+    rows = {r["id"]: r for r in catalog if not r.get("skin")}   # a Chronicles version shares its id (#145)
     out = []
     for ids in real_unit_lines():
         u = dat.civs[0].units[ids[0]]
@@ -318,7 +354,7 @@ def real_replacements(dat, catalog: list[dict]) -> list[dict]:
     "Replace" and from the "+" under the unit before it.  [{card, base, units,
     replaces, line, building, name, names, icons, source: "real"}]"""
     from civ_appender import LINE_REPLACEMENTS, SIEGE_SHIP_REPLACEMENTS, unit_label
-    rows = {r["id"]: r for r in catalog}
+    rows = {r["id"]: r for r in catalog if not r.get("skin")}   # a Chronicles version shares its id (#145)
     name = lambda u: (rows.get(u) or {}).get("name") or unit_label(dat, 0, u).split(" (", 1)[-1][:-1]  # noqa: E731
     out = []
     for bid, spec in {**LINE_REPLACEMENTS, **SIEGE_SHIP_REPLACEMENTS}.items():
@@ -376,9 +412,18 @@ def role_upgrades_by_age(dat, chain: list[int], after: int | None = None) -> dic
 
 # ── Names ────────────────────────────────────────────────────────────────────
 
+# The Monk line's titles (the user, 2026-11-25): a holy man rises, he isn't
+# made "Elite".  A new line from the Monk starts at the Acolyte; an upgrade
+# after the Monk is the Enlightened Monk, then the Ascended Monk.
+HOLY_LADDER = ("Acolyte", "Monk", "Enlightened Monk", "Ascended Monk")
+
+
 def default_names(base_name: str, n: int) -> list[str]:
     """Tier 1 is the base's name; the last tier of two or more is "Elite …";
-    tiers between are "Veteran …" (and "Heavy …" for a fourth)."""
+    tiers between are "Veteran …" (and "Heavy …" for a fourth).  A line of
+    Monks climbs HOLY_LADDER from the Acolyte instead."""
+    if base_name in HOLY_LADDER and n <= len(HOLY_LADDER):
+        return list(HOLY_LADDER[:n])
     if n == 1:
         return [base_name]
     middle = ["Veteran", "Heavy"][: n - 2]
@@ -391,24 +436,41 @@ _EXTEND_PREFIXES = ("Elite", "Imperial", "Royal", "Legendary")
 def extension_names(from_name: str, n: int) -> list[str]:
     """Default names for tiers added after a vanilla unit: the next title it
     hasn't got — Halberdier -> Elite Halberdier, Elite Skirmisher -> Imperial
-    Skirmisher (the game's own), then Royal, Legendary."""
+    Skirmisher (the game's own), then Royal, Legendary.  After a Monk, the
+    next rungs of HOLY_LADDER."""
+    if from_name in HOLY_LADDER:
+        rest = list(HOLY_LADDER[HOLY_LADDER.index(from_name) + 1:])
+        if len(rest) >= n:
+            return rest[:n]
     words = from_name.split()
     stem = " ".join(w for w in words if w not in _EXTEND_PREFIXES) or from_name
     free = [p for p in _EXTEND_PREFIXES if p not in words]
     return [f"{p} {stem}" for p in free[:n]] + [f"{stem} {i}" for i in range(len(free) + 1, n + 1)]
 
 
-def _producer(dat, civ_index: int, unit: int, building: int) -> int | None:
+def _will_own(dat, civ_index: int, civ_def: dict):
+    """tid -> can this civ research it?  Global and its own techs, and the
+    techs its unlock cards will copy for it: those are copied with the
+    bonuses, after the lines are built, so a regional unit (the War Chariot)
+    read as absent and its extension was skipped.  relink_card_techs points
+    the lines at the copies afterwards."""
+    from civ_appender import card_unlock_techs
+    pending = card_unlock_techs(civ_def)
+    return lambda tid: dat.techs[tid].civ in (-1, civ_index) or tid in pending   # noqa: E731
+
+
+def _producer(dat, civ_index: int, unit: int, building: int, own=None) -> int | None:
     """The researchable tech upgrading INTO `unit` (Halberdier's tech for the
     Halberdier), preferring one at `building`."""
+    own = own or (lambda tid: dat.techs[tid].civ in (-1, civ_index))   # noqa: E731
     found = []
     for tid, t in enumerate(dat.techs):
-        if t.civ not in (-1, civ_index) or not 0 <= t.effect_id < len(dat.effects):
+        if not own(tid) or not 0 <= t.effect_id < len(dat.effects):
             continue
         locs = [rl.location_id for rl in t.research_locations if rl.location_id >= 0]
         if locs and any(c.type == EC_UPGRADE and int(c.b) == unit
                         for c in dat.effects[t.effect_id].effect_commands):
-            found.append((building not in locs, t.civ == -1, tid))
+            found.append((building not in locs, t.civ != civ_index, tid))
     return min(found)[2] if found else None
 
 
@@ -451,12 +513,13 @@ def _upgrades(sources: list[int], to: int) -> list:
             for a in dict.fromkeys(sources) if a != to]
 
 
-def _unlocker(dat, civ_index: int, unit: int) -> int | None:
+def _unlocker(dat, civ_index: int, unit: int, own=None) -> int | None:
     """The tech that makes `unit` available (Bombard Cannon 188), for a unit
     no tech upgrades into.  The game's own Houfnice (787) requires it, so an
     extension can't be researched before the unit exists."""
+    own = own or (lambda tid: dat.techs[tid].civ in (-1, civ_index))   # noqa: E731
     found = [(t.civ != civ_index, tid) for tid, t in enumerate(dat.techs)
-             if t.civ in (-1, civ_index) and 0 <= t.effect_id < len(dat.effects)
+             if own(tid) and 0 <= t.effect_id < len(dat.effects)
              and any(c.type == EC_ENABLE and int(c.a) == unit and int(c.b) == 1
                      for c in dat.effects[t.effect_id].effect_commands)]
     return min(found)[1] if found else None
@@ -469,8 +532,9 @@ def _later_upgrade(dat, civ_index: int, civ_def: dict, unit: int) -> int | None:
     tt = dat.effects[dat.civs[civ_index].tech_tree_id]
     off = {int(c.d) for c in tt.effect_commands if c.type == 102}
     present = _civ_present_units(civ_def, dat, civ_index)
+    own = _will_own(dat, civ_index, civ_def)
     for tid, t in enumerate(dat.techs):
-        if t.civ not in (-1, civ_index) or tid in off or not 0 <= t.effect_id < len(dat.effects):
+        if not own(tid) or tid in off or not 0 <= t.effect_id < len(dat.effects):
             continue
         if not any(rl.location_id >= 0 for rl in t.research_locations):
             continue
@@ -536,8 +600,9 @@ def _occupied(dat, civ_index: int, civ_def: dict, building: int) -> set[int]:
     disabled = {int(c.d) for c in tt.effect_commands if c.type == 102}
     drawn, tree = _editor_nodes()["techs"], _tree_tech_ids(civ_def)
     present = _civ_present_units(civ_def, dat, civ_index)
+    own = _will_own(dat, civ_index, civ_def)
     for tid, t in enumerate(dat.techs):
-        if t.civ not in (-1, civ_index) or tid in disabled:
+        if not own(tid) or tid in disabled:
             continue
         if tid in drawn and tree and tid not in tree and t.civ == -1:
             continue
@@ -568,12 +633,37 @@ def _hotkey(grid: tuple, building: int, button: int, fallback: int) -> int:
     return by_bldg.get((building, pos), by_pos.get(pos, fallback))
 
 
-def _flowed_edits(tiers: list[dict]) -> list[dict]:
-    """Each tier's edits with every earlier tier's carried forward."""
+def tier_bases(line: dict) -> list[int]:
+    """The unit each tier copies: its own `base`, else the tier before's (the
+    line's base for tier 1).  Norse Warrior, Berserk, Elite Berserk."""
+    out, cur = [], line["base"]
+    for t in line["tiers"]:
+        cur = t.get("base", cur)
+        out.append(cur)
+    return out
+
+
+def _flowed_edits(tiers: list[dict], bases: list[int] | None = None) -> list[dict]:
+    """Each tier's edits with every earlier tier's carried forward — within one
+    unit: a tier that switches unit starts from that unit's own stats, so a
+    Norse Warrior's +2 attack doesn't shape the Berserk after it."""
     out, carried = [], {}
-    for t in tiers:
+    for i, t in enumerate(tiers):
+        if bases and i and bases[i] != bases[i - 1]:
+            carried = {}
         carried = {**carried, **(t.get("edits") or {})}
         out.append(dict(carried))
+    return out
+
+
+def _segments(bases: list[int]) -> list[tuple[int, int]]:
+    """(start, length) of each run of tiers copying one unit."""
+    out: list[tuple[int, int]] = []
+    for i, b in enumerate(bases):
+        if i and b == bases[i - 1]:
+            out[-1] = (out[-1][0], out[-1][1] + 1)
+        else:
+            out.append((i, 1))
     return out
 
 
@@ -634,7 +724,10 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
     button, strings: (extra_unit_strings, extra_tech_strings)}."""
     from civ_appender import (_OWN_STRING_NAMES, _append_effect, _append_tech, _display_name,
                               _editor_sid, _every_civ, _make_tech, appearance_ok, copy_unit_look,
-                              look_elite, unit_label)
+                              copy_monk_look, copy_unit_skin, look_elite, monk_skin_units,
+                              skin_source_civ, unit_label)
+    from civ_overrides import (carry_to_form, form_look, form_partner, link_relic_pair, read_unit_stats,
+                               relic_partner, write_unit_cost)
     from civ_schema import norm_added_lines
     lines = norm_added_lines(civ_def.get("added_lines"))
     if not lines:
@@ -656,6 +749,7 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
     # 2026-11-13): a second unique unit, or one line added here.
     from civ_appender import get_second_uu_index
     castle_taken = get_second_uu_index(civ_def) is not None
+    owns = _will_own(dat, civ_index, civ_def)
     for line in lines:
         base, building, tiers = line["base"], line["building"], line["tiers"]
         if building == 82 and line.get("from") is None and line.get("replaces") is None:
@@ -672,9 +766,11 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
         if have and building != 109 and building not in have:
             print(f"       Added line {line['id']}: {unit_label(dat, 0, building)} isn't in the tree — skipped")
             continue
-        src = target[base] if 0 <= base < len(target) else None
-        if src is None or src.creatable is None:
-            msg = f"Added line {line['id']}: unit {base} can't be trained, so it can't be copied — skipped"
+        bases = tier_bases(line)
+        bad = next((b for b in dict.fromkeys(bases) if not (0 <= b < len(target)) or target[b] is None
+                    or target[b].creatable is None), None)
+        if bad is not None:
+            msg = f"Added line {line['id']}: unit {bad} can't be trained, so it can't be copied — skipped"
             print(f"       WARNING: {msg}")
             warnings.append(msg)
             continue
@@ -687,7 +783,7 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
             ru = target[rep] if 0 <= rep < len(target) else None
             tl = next((t for t in (ru.creatable.train_locations if ru is not None and ru.creatable else ())
                        if t.unit_id == building), None)
-            producer = _producer(dat, civ_index, rep, building)
+            producer = _producer(dat, civ_index, rep, building, owns)
             why = ("isn't in the tree" if rep not in _civ_present_units(civ_def, dat, civ_index)
                    else "isn't trained at this building" if tl is None
                    else "isn't an upgrade (only an upgrade can be replaced)" if producer is None else None)
@@ -737,7 +833,7 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
             # moves the train button only when the target trains there too);
             # their upgrades take the button of the upgrade into it, one after
             # the other (Elite Skirmisher -> Imperial Skirmisher share button 7).
-            producer = _producer(dat, civ_index, frm, building)
+            producer = _producer(dat, civ_index, frm, building, owns)
             prod_btn = next((rl.button_id for rl in (dat.techs[producer].research_locations if producer is not None else ())
                              if rl.location_id == building), None)
             if prod_btn == 0:
@@ -772,39 +868,109 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
             continue
         used |= {train_btn} | ({up_btn} if up_btn else set())
 
-        # One copy of the base per tier, in every civ (ids must line up).
+        # One copy per tier of the tier's unit, in every civ (ids must line up).
         first = len(template)
         ids = [first + i for i in range(len(tiers))]
         for civ in _every_civ(dat):
-            own = civ.units[base] if base < len(civ.units) else None
-            for uid in ids:
-                u = deepcopy(own if own is not None else src)
+            for uid, b in zip(ids, bases):
+                own = civ.units[b] if b < len(civ.units) else None
+                u = deepcopy(own if own is not None else target[b])
                 u.id, u.base_id, u.copy_id, u.enabled = uid, uid, uid, 0
                 civ.units.append(u)
-        if base < len(dat.unit_headers):
-            for _ in ids:
-                dat.unit_headers.append(deepcopy(dat.unit_headers[base]))
+        for b in bases:
+            if b < len(dat.unit_headers):
+                dat.unit_headers.append(deepcopy(dat.unit_headers[b]))
         added_units.update(ids)
+        # A unit that switches modes (the War Chariot's Focus Fire and Barrage)
+        # names its other mode in unit.nothing, and that one names it back.  A
+        # copy kept the game's own pair, so switching an added tier gave the
+        # vanilla other mode, and switching back the vanilla base (#143).  Each
+        # such tier gets its own other mode, after the tiers.
+        # A Monk's relic carrier is its other form too (#139): each tier
+        # carries a relic as its own Monk with Relic, linked through the
+        # pick-up and drop-off tasks rather than unit.nothing.
+        partners = [form_partner(target, b) for b in bases]
+        carriers = {uid for uid, b in zip(ids, bases) if relic_partner(target, b) is not None}
+        pairs = [(uid, p) for uid, p in zip(ids, partners) if p is not None]
+        form_of = {uid: len(template) + k for k, (uid, _) in enumerate(pairs)}
+        for civ in _every_civ(dat):
+            for uid, p in pairs:
+                own = civ.units[p] if p < len(civ.units) else None
+                u = deepcopy(own if own is not None else target[p])
+                fid = form_of[uid]
+                u.id, u.base_id, u.copy_id, u.enabled = fid, fid, fid, 0
+                if uid in carriers:
+                    link_relic_pair(civ.units[uid], u, uid, fid)
+                else:
+                    u.nothing, civ.units[uid].nothing = uid, fid
+                civ.units.append(u)
+        for _, p in pairs:
+            if p < len(dat.unit_headers):
+                dat.unit_headers.append(deepcopy(dat.unit_headers[p]))
+        # A Monk tier with a skin of its own leaves its own corpse: the skin's,
+        # a unit of its own in every civ (a civ's 134 is that civ's art).
+        corpse_of: dict[int, int] = {}
+        for uid, tier in zip(ids, tiers):
+            src = (monk_skin_units(dat, tier["monk_skin"])
+                   if tier.get("monk_skin") is not None and uid in carriers else None)
+            if src is None or src[1] is None:
+                continue
+            cid = len(template)
+            for civ in _every_civ(dat):
+                c = deepcopy(src[1])
+                c.id = c.base_id = c.copy_id = cid
+                civ.units.append(c)
+            if src[1].id < len(dat.unit_headers):
+                dat.unit_headers.append(deepcopy(dat.unit_headers[src[1].id]))
+            corpse_of[uid] = cid
+
+        def partner(x: int) -> int | None:
+            return form_of.get(x, form_partner(target, x))
+
+        def mode_ups(sources: list[int], to: int) -> list:
+            """_upgrades, and each source's other mode into the other mode of
+            `to` (or `to` itself), as the game's Elite Ratha does both."""
+            to_p = partner(to)
+            return _upgrades(sources, to) + _upgrades(
+                [p for p in (partner(s) for s in sources) if p is not None],
+                to_p if to_p is not None else to)
         if not hasattr(dat, "_ef_added_lines"):
             dat._ef_added_lines = {}
-        dat._ef_added_lines[(civ_index, line["id"])] = list(ids)   # custom cards' "line" target
+        # custom cards' "line" target, each tier's other mode too
+        dat._ef_added_lines[(civ_index, line["id"])] = list(ids) + list(form_of.values())
 
-        # Unnamed tiers follow tier 1's name: "Guard" -> "Elite Guard".
+        # Unnamed tiers follow tier 1's name: "Guard" -> "Elite Guard".  A tier
+        # that switches unit starts its own run, named for that unit (Elite
+        # Berserk after a Norse Warrior is the game's own name).
         from civ_appender import _string_table
-        sid = src.language_dll_name
-        stem = (tiers[0]["name"] or _string_table().get(sid) or chronicles_strings().get(sid)
-                or _display_name(sid, src.name) or unit_label(dat, 0, base))
+
+        # A Chronicles civ's version (#145): its names and art, tier by tier.
+        skin_civ = skin_source_civ(dat, line["skin"]) if line.get("skin") else None
+        if line.get("skin") and skin_civ is None:
+            warnings.append(f"Added line {line['id']}: no {line['skin']} civ in this game to take its look from — kept the game's")
+
+        def game_name(uid: int) -> str:
+            if skin_civ is not None and uid < len(skin_civ.units) and skin_civ.units[uid] is not None:
+                s = skin_civ.units[uid].language_dll_name
+                if got := _string_table().get(s) or chronicles_strings().get(s):
+                    return got
+            s = target[uid].language_dll_name
+            return (_string_table().get(s) or chronicles_strings().get(s)
+                    or _display_name(s, target[uid].name) or unit_label(dat, 0, uid))
+        segs = _segments(bases)
+        k0 = segs[0][1]                                   # tiers copying the line's own base
+        stem = tiers[0]["name"] or game_name(base)
         if frm is not None:
-            fsid = target[frm].language_dll_name
-            fname = (_string_table().get(fsid) or chronicles_strings().get(fsid)
-                     or _display_name(fsid, target[frm].name))
+            fname = game_name(frm)
             # Tier 1 is named for its unit when that isn't the one extended
             # (Bombard Cannon -> Houfnice, not "Elite Bombard Cannon").
             first = tiers[0]["name"] or (stem if base != frm else None)
-            defaults = ([first] + extension_names(first, len(tiers) - 1) if first   # "Sergeant" -> "Elite Sergeant"
-                        else extension_names(fname, len(tiers)))
+            defaults = ([first] + extension_names(first, k0 - 1) if first   # "Sergeant" -> "Elite Sergeant"
+                        else extension_names(fname, k0))
         else:
-            defaults = default_names(stem, len(tiers))
+            defaults = default_names(stem, k0)
+        for start, length in segs[1:]:
+            defaults += default_names(tiers[start]["name"] or game_name(bases[start]), length)
         names = [t["name"] or d for t, d in zip(tiers, defaults)]
         look = line.get("appearance")
         look_last = look_elite(dat, look) if look is not None else None
@@ -812,9 +978,10 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
         if hk_train is None:
             hk_train = _hotkey(grid, building, train_btn, -1)
         unit_strings, sids = [], []
-        for n, (uid, tier, edits) in enumerate(zip(ids, tiers, _flowed_edits(tiers))):
+        for n, (uid, tier, edits) in enumerate(zip(ids, tiers, _flowed_edits(tiers, bases))):
             u = target[uid]
-            tl0 = src.creatable.train_locations[0] if src.creatable.train_locations else None
+            tsrc = target[bases[n]]
+            tl0 = tsrc.creatable.train_locations[0] if tsrc.creatable.train_locations else None
             u.creatable.train_locations = [TrainLocation(
                 train_time=tl0.train_time if tl0 else 30, unit_id=building,
                 button_id=train_btn, hot_key_id=hk_train)]
@@ -824,26 +991,68 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
             # A hero's copy is a unit like any other: no gold border, no
             # regeneration, convertible (hero status is creatable.hero_mode).
             u.creatable.hero_mode = 0
+            before = read_unit_stats(u)
             _write_edits(u, edits)
+            fid = form_of.get(uid)
+            fu = target[fid] if fid is not None else None
+            if fu is not None:
+                # The other mode takes the tier's edits as differences, so it
+                # keeps its own attack and range.  Never enabled, so never
+                # trained, it shares the tier's train location as the game's
+                # own pairs do (Ratha, Immortal, Jian Swordsman).
+                fu.creatable.hero_mode = 0
+                fu.creatable.train_locations = deepcopy(u.creatable.train_locations)
+                if uid in carriers:
+                    # Never trained anywhere, on the Monk's button, as the
+                    # game's own carrier (286: building -1).
+                    for tl in fu.creatable.train_locations:
+                        tl.unit_id = -1
+                stats = {k: v for k, v in edits.items() if k not in ("cost", "bonus", "armour", "name")}
+                carry_to_form(fu, {k: v - before[k] for k, v in stats.items() if k in before}, edits)
+                if "cost" in edits:
+                    write_unit_cost(fu, edits["cost"], f"added unit {fid}")
+            # A Monk tier's look is a whole Monk skin (#139): the Monk, its
+            # relic carrier and its corpse, as the identity step's choice.
+            skin = monk_skin_units(dat, tier["monk_skin"]) if tier.get("monk_skin") is not None else None
+            if skin is not None and uid in corpse_of:
+                copy_monk_look(skin[0], u)
+                copy_monk_look(skin[2], fu)
+                u.dead_unit_id = fu.dead_unit_id = corpse_of[uid]
+            if skin_civ is not None:
+                for unit, src_id in ((u, bases[n]), (fu, partners[n])):
+                    ref = skin_civ.units[src_id] if unit is not None and src_id is not None \
+                        and src_id < len(skin_civ.units) else None
+                    if ref is not None:
+                        copy_unit_skin(ref, unit)
             wear = tier.get("appearance")                 # this tier's own look, else the line's
-            if wear is None:
-                wear = look_last if (n == len(ids) - 1 and look_last is not None) else look
+            if wear is None and n < k0:                   # a tier of another unit wears its own
+                wear = look_last if (n == k0 - 1 and look_last is not None) else look
             if wear is not None:
                 if appearance_ok(template[wear], u):
                     copy_unit_look(template[wear], u)
+                    if fu is not None and appearance_ok(template[form_look(template, wear)], fu):
+                        copy_unit_look(template[form_look(template, wear)], fu)
                 else:
                     warnings.append(f"{names[n]}: {unit_label(dat, 0, wear)}'s look doesn't fit "
                                     "(not the same kind and size) — kept its own")
-            sid = _editor_sid(dat)
-            _OWN_STRING_NAMES[sid] = names[n]
-            sids.append(sid)
-            for unit in (u, template[uid]):              # Gaia's copy names it in the UI too
-                unit.language_dll_name, unit.language_dll_creation = sid, sid + 1000
-                unit.language_dll_help = sid + 100000
-            kv = names[n].replace('"', '\\"')
-            hover = _tooltip(dat, base, kv, desc) or _plain_tooltip(kv, desc)
-            unit_strings.append({"sid": sid, "name": kv, "desc_sid": sid + 100000,
-                                 "help_text": hover, "ext_sid": sid + 21000, "ext_text": hover})
+            # The other mode's name: the tier's, with its own mode where the
+            # name is the game's ("Elite War Chariot (Barrage)").
+            own_name = [(uid, names[n], bases[n])]
+            if fu is not None:
+                g, gp = game_name(bases[n]), game_name(partners[n])
+                own_name.append((fid, names[n].replace(g, gp) if g in names[n] else names[n], partners[n]))
+            for k, (unit_id, nm, src) in enumerate(own_name):
+                sid = _editor_sid(dat)
+                _OWN_STRING_NAMES[sid] = nm
+                if k == 0:
+                    sids.append(sid)
+                for unit in (target[unit_id], template[unit_id]):   # Gaia's copy names it in the UI too
+                    unit.language_dll_name, unit.language_dll_creation = sid, sid + 1000
+                    unit.language_dll_help = sid + 100000
+                kv = nm.replace('"', '\\"')
+                hover = _tooltip(dat, src, kv, desc) or _plain_tooltip(kv, desc)
+                unit_strings.append({"sid": sid, "name": kv, "desc_sid": sid + 100000,
+                                     "help_text": hover, "ext_sid": sid + 21000, "ext_text": hover})
 
         # Tier 1: available at its age; later tiers researched.  The role's
         # vanilla upgrade at an age only supplies the defaults: cost, time and,
@@ -860,7 +1069,7 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
             # game's own Fast Fire Ship (246) follows Galleon.  The upgrade
             # button keeps its picture, but takes our name.
             eff = _append_effect(dat, Effect(name=f"{names[0]} replaces {unit_label(dat, 0, rep)}",
-                                             effect_commands=_upgrades([rep] + _earlier(dat, rep), ids[0])))
+                                             effect_commands=mode_ups([rep] + _earlier(dat, rep), ids[0])))
             h1 = _make_tech(f"{names[0]} replaces {unit_label(dat, 0, rep)}", eff, civ_index)
             h1.required_techs, h1.required_tech_count = (producer, -1, -1, -1, -1, -1), 1
             techs = [_append_tech(dat, h1)]
@@ -916,7 +1125,7 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
             time = up.get("time", d_time)
             # From every earlier unit of the line, as the game's own upgrades do.
             eff = _append_effect(dat, Effect(name=f"Upgrade to {names[k]}",
-                                             effect_commands=_upgrades(chain[n - 1::-1] + below, chain[n])))
+                                             effect_commands=mode_ups(chain[n - 1::-1] + below, chain[n])))
             sid = _editor_sid(dat)
             _OWN_STRING_NAMES[sid] = names[k]
             tech = _make_tech(f"Upgrade to {names[k]}", eff, civ_index, age_req=AGE_TECHS[age],
@@ -928,7 +1137,7 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
             # extension's first, the vanilla upgrade into the unit (if it has one).
             # A unit nothing upgrades into waits for the tech that unlocks it.
             before = (techs[0] if rep is not None and n == 1 else techs[-1]) if techs else producer if producer is not None else (
-                _unlocker(dat, civ_index, frm) if frm is not None else None)
+                _unlocker(dat, civ_index, frm, owns) if frm is not None else None)
             tech.required_techs = (AGE_TECHS[age], before if before is not None else -1, -1, -1, -1, -1)
             tech.required_tech_count = 2 if before is not None else 1
             tech.resource_costs = _costs(cost)
@@ -941,14 +1150,35 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
         print(f"       Added line: {' -> '.join(names)} at {unit_label(dat, 0, building)} "
               f"button {train_btn} (units {ids}"
               + (f", AI line {role}" if role else "") + ")")
-        built.append({"id": line["id"], "building": building, "base": base, "role": role,
+        built.append({"id": line["id"], "building": building, "base": base, "bases": bases, "role": role,
                       "from": frm, "from_is_upgrade": producer is not None, "replaces": rep,
                       "units": ids, "techs": techs, "names": names, "sids": sids,
                       "tech_sids": tech_sids, "ages": [t["age"] for t in tiers],
                       "button": train_btn, "upgrade_button": up_btn,
                       "strings": (unit_strings, tech_strings)})
     _replacements_onward(dat, civ_index, civ_def, replaced)
+    if not hasattr(dat, "_ef_added_line_techs"):
+        dat._ef_added_line_techs = {}
+    dat._ef_added_line_techs.setdefault(civ_index, []).extend(t for ln in built for t in ln["techs"])
     return built
+
+
+def relink_card_techs(dat, civ_index: int) -> int:
+    """After the bonuses: the lines' techs that wait on an unlock card's tech
+    (an extension of the War Chariot waits on its make-available tech 1065)
+    named the game's, which is gated to another civ or never fires; point them
+    at this civ's copy.  Returns the number of requirements changed."""
+    from civ_appender import _card_tech_copies
+    copies = _card_tech_copies(dat, civ_index)
+    n = 0
+    for tid in getattr(dat, "_ef_added_line_techs", {}).get(civ_index, ()):
+        t = dat.techs[tid]
+        req = list(t.required_techs)
+        new = [copies.get(r, r) for r in req]
+        if new != req:
+            t.required_techs = tuple(new)
+            n += sum(a != b for a, b in zip(req, new))
+    return n
 
 
 def _replacements_onward(dat, civ_index: int, civ_def: dict, replaced: dict) -> None:
@@ -1021,16 +1251,7 @@ def extend_line_membership(dat, civ_index: int, lines: list[dict], unit_lines: l
     effects |= {t.effect_id for tid, t in enumerate(dat.techs)
                 if t.civ in (-1, civ_index) and tid not in ours}
     added = 0
-    for line in lines:
-        members = set(role_chain(unit_lines, line.get("role")))
-        # An extension continues its unit's line, and a replacement takes its
-        # unit's place: either way what names that unit, or the ones before
-        # it, names ours too — with or without an AI line (the Hand Cannoneer
-        # has none, so "Gunpowder units cost -20%" skipped its Elite, #130).
-        for own in (line.get("from"), line.get("replaces")):
-            if own is not None:
-                members |= {own, *_earlier(dat, own)}
-        members -= set(line["units"])
+    for group, members in _member_groups(dat, unit_lines, lines):
         if not members:
             continue
         for eid in sorted(e for e in effects if 0 <= e < len(dat.effects)):
@@ -1039,7 +1260,7 @@ def extend_line_membership(dat, civ_index: int, lines: list[dict], unit_lines: l
             wanted = {(c.type, c.b, c.c, c.d) for c in cmds
                       if c.type in (0, 4, 5) and int(c.a) in members and c.c in MEMBER_ATTRIBUTES}
             for typ, b, attr, d in sorted(wanted):
-                for uid in line["units"]:
+                for uid in group:
                     if (typ, uid, b, attr, d) not in have:
                         cmds.append(EffectCommand(type=typ, a=uid, b=b, c=attr, d=d))
                         added += 1
@@ -1053,12 +1274,39 @@ def extend_line_membership(dat, civ_index: int, lines: list[dict], unit_lines: l
             for u, bldg, block in blocks:
                 if u not in members:
                     continue
-                for uid in line["units"]:
+                for uid in group:
                     if (uid, bldg) not in held:
                         held.add((uid, bldg))
                         cmds.extend(EffectCommand(type=c.type, a=uid, b=c.b, c=c.c, d=c.d) for c in block)
                         added += len(block)
     return added
+
+
+def _member_groups(dat, unit_lines: list[dict], lines: list[dict]) -> list[tuple[list[int], set[int]]]:
+    """(our units, the game units whose effects they take) per run of tiers
+    copying one unit.  The line's own run joins its AI role's line; an
+    extension continues its unit's line, and a replacement takes its unit's
+    place: either way what names that unit, or the ones before it, names ours
+    too — with or without an AI line (the Hand Cannoneer has none, so
+    "Gunpowder units cost -20%" skipped its Elite, #130).  A run of another
+    unit (the Berserk after a Norse Warrior) joins that unit's own line, and
+    takes what names it and the units before it (Elite Berserk: the Berserk's)."""
+    out = []
+    for line in lines:
+        units = line["units"]
+        bases = line.get("bases") or [line["base"]] * len(units)
+        for start, length in _segments(bases):
+            run = units[start:start + length]
+            if start == 0:
+                members = set(role_chain(unit_lines, line.get("role")))
+                for own in (line.get("from"), line.get("replaces")):
+                    if own is not None:
+                        members |= {own, *_earlier(dat, own)}
+            else:
+                b = bases[start]
+                members = set(role_chain(unit_lines, default_role(unit_lines, b))) | {b, *_earlier(dat, b)}
+            out.append((run, members - set(units)))
+    return out
 
 
 def _slot_blocks(cmds) -> list[tuple[int, int, list]]:

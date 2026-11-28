@@ -3,7 +3,7 @@
 
 A player asked for them (2026-10-24).  A Monk look is three units: the Monk
 (125), its corpse (134) and the Monk carrying a relic (286).  Both priests have
-all three — Priest 1023 / corpse 1024 / relic 1025, Pagan Priest 1940 / 1024 /
+all three — Priest 1023 / corpse 1024 / relic 1400, Pagan Priest 1940 / 1024 /
 1941 — and the Monk's 30-task layout, so the heal and convert graphics line up.
 The value is the priest's unit id (civ_appender.SCENARIO_MONK_SKINS).  Saved
 and read back: a field the lazy DAT writer missed would pass in memory only.
@@ -51,6 +51,10 @@ for v, name in ((1023, "PRIEST"), (1940, "PGPRIEST")):
     got = monk_skin_units(dat, v)
     check(f"{name}: Monk, corpse and relic carrier are in this game",
           got is not None and got[0].name == name and [u.class_ for u in got] == [18, 11, 43])
+    from civ_overrides import relic_partner
+    check(f"{name}: its relic carrier is the one it picks a relic up into (the Priest's is 1400, not 1025)",
+          got is not None and relic_partner(dat.civs[0].units, v) == got[2].id,
+          (relic_partner(dat.civs[0].units, v), got and got[2].id))
     check(f"{name}: the Monk's task layout, action for action",
           [t.action_type for t in got[0].bird.tasks] == [t.action_type for t in dat.civs[1].units[125].bird.tasks])
 check("an unknown value is no skin", monk_skin_units(dat, 999) is None and monk_skin_units(dat, "x") is None)

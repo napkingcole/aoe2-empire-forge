@@ -12,6 +12,7 @@
  * `when` (custom_bonus.STEP_AGES) makes a card wait: {age} from an age, {steps}
  * grows each age (effects carry steps {"0"|"101"|"102"|"103": total}),
  * {building, building_name} once the first one is built.
+ * {tech, tech_name} once that tech is researched (#144).
  *
  * Groups and attributes come from /api/builder/custom-bonus/catalog so the two
  * sides can't drift; cbCardText mirrors custom_bonus.card_text.
@@ -72,6 +73,15 @@ const _CB_ONE_RESOURCE  = new Set(["cost_set", "trickle"]);
 function _cbAuraStat(id) { return (_cbCatalog?.aura_stats || []).find(s => s.id === id); }
 function _cbAuraAffectsLabel(id) { return (_cbCatalog?.aura_affects || []).find(a => a.id === id)?.label || id; }
 function _cbAuraRange() { return _cbCatalog?.aura_range || { min: 1, max: 20, default: 8 }; }
+// On hit (#133): damage over time — poison, bleed or burn, the player's word —
+// and a slow (custom_bonus.STINGERS).  Switched on, not stacked, as an aura.
+function _cbStinger(id) { return _cbCatalog?.stingers?.[id]; }
+function _cbIsStinger(id) { return !!_cbStinger(id); }
+function _cbStingerText(e, v) {
+  return e.attr === "dot"
+    ? `each hit deals ${_cbNum(v)} ${e.kind || "poison"} damage over ${_cbNum(e.secs ?? _cbStinger("dot")?.secs_default)} seconds`
+    : `each hit slows the target ${_cbNum(v)}% for ${_cbNum(e.secs ?? _cbStinger("slow")?.secs_default)} seconds`;
+}
 function _cbClassName(id) { return (_cbCatalog?.damage_classes || []).find(c => c.id === id)?.name || `class ${id}`; }
 
 function _cbAttr(id)  { return (_cbCatalog?.attrs || []).find(a => a.id === id); }
@@ -103,7 +113,7 @@ function cbWhen(card) {
   if (t?.type === "civ" && t.age && !w.age && !w.steps) w.age = t.age;
   return w;
 }
-function _cbGated(card) { const w = cbWhen(card); return !!(w.age || w.steps || w.building || w.relics); }
+function _cbGated(card) { const w = cbWhen(card); return !!(w.age || w.steps || w.building || w.relics || w.tech != null); }
 
 // Ages a growing card steps on, in order; "0" is the start (Dark Age).
 const _CB_STEP_ORDER = ["0", "101", "102", "103"];
@@ -130,6 +140,7 @@ function _cbGateText(card) {
   const parts = [];
   if (w.age && cbTargets(card)[0]?.type !== "civ") parts.push(`from the ${_cbAgeName(w.age)} Age`);
   if (w.building_name) parts.push(`once ${/^[aeiou]/i.test(w.building_name) ? "an" : "a"} ${w.building_name} is built`);
+  if (w.tech_name) parts.push(`once ${w.tech_name} is researched`);
   return parts.length ? ` ${parts.join(", ")}` : "";
 }
 
@@ -213,6 +224,8 @@ function _cbEffectText(e, target) {
   if (e.attr === "aura") {
     const st = _cbAuraStat(e.stat);
     return `gives nearby ${_cbAuraAffectsLabel(e.affects)} +${_cbNum(v)}${st?.pct ? "%" : ""} ${st?.label || ""} (range ${e.range ?? _cbAuraRange().default})`;
+  } else if (_cbIsStinger(e.attr)) {
+    return _cbStingerText(e, v);
   } else if (e.attr === "cost_set") {
     text = `costs ${_cbNum(v)} ${e.resource || "food"}`;
   } else if (e.attr === "trickle") {
@@ -265,7 +278,7 @@ function cbCardText(card) {
       if (e.attr === "resources") {
         const what = e.resource === "each" ? "of each resource" : (e.resource || "gold");
         // With a building gate a grant isn't "at the start"; the gate text says when.
-        return `${num} ${what}${age ? ` on reaching the ${age.label}` : w.building ? "" : " at the start"}`;
+        return `${num} ${what}${age ? ` on reaching the ${age.label}` : w.building || w.tech != null ? "" : " at the start"}`;
       }
       if (e.attr === "convert_time") {
         const n = Math.abs(e.value);
@@ -326,7 +339,7 @@ const _CB_SPEED_ATTRS  = new Set(["speed", "attack_speed", "train_speed", "build
                                   "research_speed", "work_rate", "instant"]);
 const _CB_COMBAT_ATTRS = new Set(["hp", "melee_armor", "pierce_armor", "melee_attack", "pierce_attack", "bonus_damage",
                                   "range", "los", "min_range", "no_min_range", "blast_radius", "accuracy", "regen",
-                                  "projectiles", "reach", "aura"]);
+                                  "projectiles", "reach", "aura", "dot", "slow", "reflect"]);
 const _CB_DOCK = 45;
 
 function _cbUnitEntry(id) { return (_cbCatalog?.units || []).find(u => u.id === id); }
@@ -410,6 +423,8 @@ function _cbHeadline(e, target) {
     const st = _cbAuraStat(e.stat);
     return { heading: `+${_cbNum(v)}${st?.pct ? "%" : ""}`, stat: `${st?.label || ""} aura` };
   }
+  if (e.attr === "dot") return { heading: `+${_cbNum(v)}`, stat: `${e.kind || "poison"} damage over ${_cbNum(e.secs)}s` };
+  if (e.attr === "slow") return { heading: `${_cbNum(v)}%`, stat: `slow on hit, ${_cbNum(e.secs)}s` };
   if (_CB_COST.has(e.attr)) {
     const res = e.resource || "all";
     const pct = e.attr === "cost" || e.op === "mul" ? "%" : "";
@@ -432,6 +447,7 @@ function _cbWhenLine(card) {
   const parts = [];
   if (w.age) parts.push(`From ${_cbAgeName(w.age)} Age`);
   if (w.building_name) parts.push(`Once ${/^[aeiou]/i.test(w.building_name) ? "an" : "a"} ${w.building_name} is built`);
+  if (w.tech_name) parts.push(`Once ${w.tech_name} is researched`);
   return parts.join(" · ");
 }
 
@@ -448,6 +464,15 @@ function _cbTipText(card, why) {
   }
   if (why) lines.push(why);
   return lines.join("\n");
+}
+
+// What the condensed views show: the card as the game will say it, plus the
+// "when" line under player text (generated text already ends with its gate).
+// Not the tooltip's target notes — written for the composer, they turned a
+// card of a few effects into a paragraph per target.
+function _cbFaceText(card) {
+  const when = card.text ? _cbWhenLine(card) : "";
+  return [cbCardText(card), when].filter(Boolean).join("\n");
 }
 
 // The card's markup: the same structure and classes as a vanilla bonus card
@@ -514,7 +539,7 @@ function cbCardHtml(card, opts = {}) {
       ${icons}
       ${middle}
       <div class="card-who"><span class="card-who-label">${cbEsc(footer)}</span></div>
-      <div class="card-fulltext">${_cbTokensHtml(cbEsc(_cbTipText(card)))}</div>
+      <div class="card-fulltext">${_cbTokensHtml(cbEsc(_cbFaceText(card)))}</div>
       ${opts.why ? `<div class="cb-card-why">${cbEsc(opts.why)}</div>` : ""}
       ${opts.actions || ""}
     </div>
@@ -904,7 +929,7 @@ function _cbRenderEffects() {
   // A replaced cost doesn't grow each age (the server drops it from such a card).
   // Nor does an aura come per relic: it is switched on, not stacked.
   const offered = _cbAttrsForAll(_cbWork.targets).filter(a => !(stepped && _CB_ONE_RESOURCE.has(a.id))
-                                                            && !(_cbWork.when?.relics && a.id === "aura"));
+                                                            && !(_cbWork.when?.relics && (a.id === "aura" || _cbIsStinger(a.id))));
   const kept = _cbWork.effects.map(e => e.attr)
     .filter(id => !offered.some(a => a.id === id)).map(_cbAttr).filter(Boolean);
   const attrs = [...offered, ...kept];
@@ -937,6 +962,24 @@ function _cbRenderEffects() {
         <label class="cb-aura-range small text-muted mb-0">range
           <input type="number" min="${rg.min}" max="${rg.max}" step="1" class="form-control form-control-sm cb-aura-range-val"
                  value="${e.range ?? rg.default}" aria-label="Range in tiles"></label>
+        <button type="button" class="btn btn-sm btn-link text-danger cb-effect-remove" title="Remove effect"><i class="fa-solid fa-xmark"></i></button>
+      </div>`;
+    }
+    if (_cbIsStinger(e.attr)) {
+      // On hit: amount, (damage) its name, how long.  Like an aura it doesn't
+      // grow each age — on a growing card it comes with the first step.
+      const sp = _cbStinger(e.attr);
+      const dot = e.attr === "dot";
+      return `<div class="cb-effect cb-effect--aura" data-idx="${i}">
+        <select class="form-select form-select-sm cb-attr">${attrOpts}</select>
+        <input type="number" min="1" max="${sp.max}" step="1" class="form-control form-control-sm cb-value" value="${e.value ?? ""}"
+               placeholder="e.g. ${sp.default}" aria-label="${dot ? "Damage per hit" : "Percent slower"}">
+        ${dot ? `<select class="form-select form-select-sm cb-dot-kind" aria-label="Kind of damage">${(_cbCatalog.dot_kinds || []).map(k =>
+          `<option value="${k}"${k === (e.kind || "poison") ? " selected" : ""}>${k} damage</option>`).join("")}</select>`
+              : `<span class="cb-op-fixed small text-muted">% slower</span>`}
+        <label class="cb-aura-range small text-muted mb-0">${dot ? "over" : "for"}
+          <input type="number" min="${sp.secs_min}" max="${sp.secs_max}" step="1" class="form-control form-control-sm cb-stinger-secs"
+                 value="${e.secs ?? sp.secs_default}" aria-label="Seconds"> s</label>
         <button type="button" class="btn btn-sm btn-link text-danger cb-effect-remove" title="Remove effect"><i class="fa-solid fa-xmark"></i></button>
       </div>`;
     }
@@ -991,6 +1034,11 @@ function _cbRenderEffects() {
     ? `<div class="form-text mt-1">An aura works while your units stand within range of what carries it, as the
         Caravanserai speeds up nearby Trade Carts and the Georgian Fortified Church nearby Villagers. Your own units only.
         It can wait for an age or a building, or go in a unique tech, but can't be a team bonus or grow per relic.</div>`
+    : "") + (_cbWork.effects.some(e => _cbIsStinger(e.attr))
+    ? `<div class="form-text mt-1">Each hit the unit lands does this to its target for a few seconds, as the Liao Dao's
+        bleed, Tupi Curare's poison and the White Feather Guard's slow. Units only, and only against units: never buildings,
+        siege or ships. In game every kind of damage over time shows the same blood-drop icon — the word is your card's.
+        It can wait for an age or a building, or go in a unique tech, but can't be a team bonus or grow per relic.</div>`
     : "") + (_cbWork.effects.some(e => e.attr === "reach")
     ? `<div class="form-text mt-1">Reach is how far a melee unit strikes from, as a Kamayuk's spear (1) or a Hoplite's
         (0.5). It is not a ranged attack: the unit still fights hand to hand. Only melee units take it.</div>`
@@ -1019,6 +1067,8 @@ function _cbRenderEffects() {
       else delete e.class;
       if (e.attr === "aura") Object.assign(e, _cbAuraDefaults(e));
       else { delete e.stat; delete e.affects; delete e.range; }
+      if (_cbIsStinger(e.attr)) Object.assign(e, _cbStingerDefaults(e));
+      else { delete e.secs; delete e.kind; }
       if (a.novalue) delete e.value;
       _cbRenderEffects();
     });
@@ -1063,6 +1113,12 @@ function _cbRenderEffects() {
     row.querySelector(".cb-class")?.addEventListener("change", ev => { e.class = parseInt(ev.target.value, 10); _cbUpdatePreview(); });
     row.querySelector(".cb-aura-stat")?.addEventListener("change", ev => { e.stat = ev.target.value; _cbRenderEffects(); });
     row.querySelector(".cb-aura-affects")?.addEventListener("change", ev => { e.affects = ev.target.value; _cbUpdatePreview(); });
+    row.querySelector(".cb-dot-kind")?.addEventListener("change", ev => { e.kind = ev.target.value; _cbUpdatePreview(); });
+    row.querySelector(".cb-stinger-secs")?.addEventListener("input", ev => {
+      const n = parseInt(ev.target.value, 10);
+      e.secs = isNaN(n) ? null : n;
+      _cbUpdatePreview();
+    });
     row.querySelector(".cb-aura-range-val")?.addEventListener("input", ev => {
       const n = parseInt(ev.target.value, 10);
       e.range = isNaN(n) ? null : n;
@@ -1095,7 +1151,14 @@ function _cbNewEffect() {
            ...(_cbWork.when?.steps && !a.novalue ? { steps: {} } : {}),
            ...(a.id === "resources" || a.id === "trickle" ? { resource: "gold" } : a.id === "cost_set" ? { resource: "food" } : {}),
            ...(a.id === "bonus_damage" ? { class: _cbCatalog.damage_classes?.[0]?.id } : {}),
-           ...(a.id === "aura" ? _cbAuraDefaults({}) : {}) };
+           ...(a.id === "aura" ? _cbAuraDefaults({}) : {}),
+           ...(_cbIsStinger(a.id) ? _cbStingerDefaults({ attr: a.id }) : {}) };
+}
+
+// A new on-hit effect: Curare's poison (5 over 15 s), the White Feather Guard's slow.
+function _cbStingerDefaults(e) {
+  const sp = _cbStinger(e.attr) || {};
+  return { secs: e.secs ?? sp.secs_default, ...(e.attr === "dot" ? { kind: e.kind || "poison" } : {}) };
 }
 
 // A new aura: villagers work faster nearby, the Fortified Church's own.
@@ -1120,7 +1183,8 @@ function _cbRenderWhen() {
      civ ? "Civilization bonuses are one-time grants or limits — pick an age instead." : ""],
     ["relics", "Per relic", "fa-gem",
      civ ? "Civilization bonuses are one-time grants or limits — pick an age instead."
-         : _cbWork.effects.some(e => e.attr === "aura") ? "An aura is switched on, not stacked — it can't grow per relic." : ""],
+         : _cbWork.effects.some(e => e.attr === "aura") ? "An aura is switched on, not stacked — it can't grow per relic."
+         : _cbWork.effects.some(e => _cbIsStinger(e.attr)) ? "An on-hit effect is switched on, not stacked — it can't grow per relic." : ""],
   ];
   const relicMax = _cbCatalog.relic_max || 10;
   box.innerHTML = `
@@ -1143,6 +1207,13 @@ function _cbRenderWhen() {
         <option value="">No building</option>${(_cbCatalog.triggers || []).map(b =>
           `<option value="${b.id}"${String(w.building) === String(b.id) ? " selected" : ""}>${cbEsc(b.label)}</option>`).join("")}
       </select>
+    </div>
+    <div class="cb-when-row mt-2">
+      <label class="small text-muted mb-0" for="cb-when-tech"><i class="fa-solid fa-flask me-1"></i>Wait until researched</label>
+      <select id="cb-when-tech" class="form-select form-select-sm cb-when-tech">
+        <option value="">No technology</option>${(_cbCatalog.techs || []).map(t =>
+          `<option value="${t.id}"${String(w.tech) === String(t.id) ? " selected" : ""}>${cbEsc(t.name)}</option>`).join("")}
+      </select>
     </div>`}
     <div class="form-text mt-1">${cbEsc(_cbWhenHint(mode, w))}</div>`;
   box.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => _cbSetWhenMode(b.dataset.mode)));
@@ -1153,6 +1224,13 @@ function _cbRenderWhen() {
   }));
   box.querySelector(".cb-when-relics")?.addEventListener("change", ev => {
     w.relics = parseInt(ev.target.value, 10);
+    _cbRenderWhen();
+    _cbUpdatePreview();
+  });
+  box.querySelector(".cb-when-tech")?.addEventListener("change", ev => {
+    const id = parseInt(ev.target.value, 10);
+    const t = (_cbCatalog.techs || []).find(x => x.id === id);
+    if (t) { w.tech = t.id; w.tech_name = t.name; } else { delete w.tech; delete w.tech_name; }
     _cbRenderWhen();
     _cbUpdatePreview();
   });
@@ -1177,7 +1255,8 @@ function _cbWhenHint(mode, w) {
   if (mode === "steps") parts.push("Type the total at each age — e.g. 5, 10, 15 for +5/+10/+15. "
     + "A blank age keeps the amount before it. Percentages are worked out so the final age's total is exact.");
   if (w.building) parts.push("Takes effect when the first one is finished — once; losing it doesn't take the bonus back.");
-  if (mode !== "always" || w.building) parts.push("Can't be a team bonus or go in a unique tech.");
+  if (w.tech != null) parts.push("Takes effect once that technology is researched, as the game's own bonuses that wait on one.");
+  if (mode !== "always" || w.building || w.tech != null) parts.push("Can't be a team bonus or go in a unique tech.");
   return parts.join(" ");
 }
 
@@ -1194,6 +1273,8 @@ function _cbSetWhenMode(mode) {
     w.relics = 4;                                        // the Lithuanians' cap
     delete w.building;
     delete w.building_name;
+    delete w.tech;
+    delete w.tech_name;
   }
   if (mode === "age") w.age = 102;                       // Castle: the usual ask
   if (mode === "steps") {
@@ -1339,6 +1420,8 @@ async function _cbSave() {
       if (e.attr === "resources") out.resource = e.resource || "gold";
       if (e.attr === "bonus_damage") out.class = e.class;
       if (e.attr === "aura") Object.assign(out, { stat: e.stat, affects: e.affects, range: e.range ?? _cbAuraRange().default });
+      if (_cbIsStinger(e.attr)) Object.assign(out, { secs: e.secs ?? _cbStinger(e.attr)?.secs_default,
+                                                     ...(e.attr === "dot" ? { kind: e.kind || "poison" } : {}) });
       return out;
     }),
     text: _cbPlayerText(),
@@ -1346,6 +1429,7 @@ async function _cbSave() {
   const when = w.relics ? { relics: w.relics } : {
     ...(w.steps ? { steps: true } : w.age ? { age: w.age } : {}),
     ...(w.building ? { building: w.building, building_name: w.building_name } : {}),
+    ...(w.tech != null ? { tech: w.tech, tech_name: w.tech_name } : {}),
   };
   if (Object.keys(when).length) card.when = when;
   if (cbArt(_cbWork).length) card.art = cbArt(_cbWork);

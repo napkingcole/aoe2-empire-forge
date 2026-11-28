@@ -199,26 +199,94 @@ The second slot must exist. Without a placeholder at index 1 the engine falls ba
 
 ---
 
-## Passive Heal Aura
+## Auras — Combat Ability Bit 32 + Task 155
 
-```python
-# In tech effect:
-EC_SET(a=unit_id, b=-1, c=63, d=34.0)   # Castle aura rate
-EC_SET(a=unit_id, b=-1, c=63, d=32.0)   # Monk aura rate
-```
-
-`c=63 = ATTR_HEAL_RATE`. Works on any unit that can "attack" nearby allies.
+Attribute 63 is **Combat Ability** (`unit.type_50.break_off_combat`), a bit
+field — not a heal rate, as an older version of this note said. The `34.0` /
+`32.0` values once recorded here were bit 32 (auras on) plus bit 2. An aura is
+a DAT task (action 155) on the source; bit 32 switches every 155 task on.
+Task fields: `search_wait_time` = attribute the aura changes, `work_value_1` =
+amount, `work_range`, `class_id`/`unit_id` = who it reaches,
+`combat_level_flag` bits (1 multiply, 2 circular, 4 range shown),
+`target_diplomacy` 1 = own units. Sources often carry **dormant** 155 tasks
+(Town Center, Chu Ko Nu, Ports) that the bit would also wake — drop them first.
+Our implementation: the custom card effect `aura` (`custom_bonus.AURA_STATS`,
+`aura_sources` in `civ_appender`). Bits: 1 ignore armour, 16 volley, 32 aura,
+64 aura onto self, 128 Stinger (below).
 
 ---
 
-## Slow-on-Attack Aura (blast_damage)
+## Stinger — Status on Hit (Damage Over Time, Slow, Slower Attacks)
 
-`unit.type_50.blast_damage` has **no corresponding EffectCommand attribute ID**. It cannot be set via a tech effect. To gate it behind a tech:
+Found 2026-11-25 for issue #133, from the DAT and the game's own
+`resources/_common/xs/Effects.xs`. **Inferred, not yet in-game tested as our
+own build.**
 
-1. Clone the unit with `blast_damage = -5.0` and `blast_attack_level = 2` pre-baked, `enabled=0`
-2. Use `EC_UPGRADE(base → slow_clone)` + `EC_ENABLE(slow_clone, 1)` in the tech effect
+Each hit applies a timed change to one attribute of the target. It's a DAT
+task, **action 157 (`cTaskTypeStinger`)**, on the attacker, switched on by
+**Combat Ability (attribute 63) bit 128**. Fields:
 
-The negative `blast_damage` value slows enemies in the blast radius.
+| field | meaning |
+|---|---|
+| `search_wait_time` | the attribute changed: **109** HP regen (damage over time), **5** movement speed (slow), **10** reload time |
+| `work_value_1` | the amount. For 109 it's **HP per minute, negative** (−180 = 3 HP/s). For 5 and 10 it's a fraction (−0.15 = 15% slower) |
+| `work_value_2` | duration in seconds |
+| `class_id` | **−1448** = everything except buildings, siege and ships (Effects.xs: `cFlagClassRemoval * (cFlagClassOffset + Building + Siege + Ship)`); −1 = anything |
+| `work_range` | 1 |
+| `combat_level_flag`, `target_diplomacy` | 0, 0 for damage over time; **3, 2** for the slows |
+
+Every vanilla Stinger (action 157) in the DAT:
+
+| unit | stat | per hit |
+|---|---|---|
+| Liao Dao 1920/1922 (bleed) | 109 | −180 HP/min for 3 s = 9 damage |
+| Rabid Wolf 202 | 109 | −15 for 20 s = 5 |
+| Komodo Dragon 1135, Snake 2592 | 109 | −6 for 15 s |
+| White Feather Guard 1959/1961 | 5 | −15% speed for 10 s, on **every melee hit** |
+| Bolas Rider charge projectile 2574/2575 | 5 | −15% speed for 10 s, only on the **charged throw** (unit 2569/2571 has charge_type 6, `charge_projectile_unit` 2574) |
+| Temple Guard 2586/2587 | 10 | −20% attack speed for 5 s |
+| Harald 2721, Halldor 2723 | 10, 63, 129, 22, 115 | hero specials: one unit can carry several Stingers |
+
+**Curare (Tupi, tech 1393) is the same thing, done by a script.** Its effect
+adds 25 to resource 33. That runs `EffectFunction25` in Effects.xs, which
+ADDs bit 128 to attribute 63 and writes a Stinger with these values:
+- foot archers: −20/min for 15 s (5 damage)
+- the Blackwood Archer: −8
+- buildings, towers and their projectiles: −30
+
+Skirmishers and Slingers have the task taken off again. Two takeaways:
+- **Ranged units carry the task themselves** (on the archer class, not the arrows). Only buildings get it on their projectiles too.
+- Curare also SETs attributes 145/146/147 on the projectiles. Those are only the **cosmetic trail** (Trailing Unit 2610 `Trail Poison`, mode 2, density 0.05).
+
+So to gate a Stinger behind a tech without XS:
+1. Write the task into the unit in the DAT, with bit 128 OFF.
+2. In the tech, `EC_ADD(unit, c=63, d=128)`.
+
+Add the bit only where the unit lacks it, as for auras.
+
+**HUD:** the stats panel has exactly one damage-over-time icon, the blood drop.
+It comes in a melee version (`StatIconDamageBleed`) and a ranged one
+(`StatIconPierceAttackBleed`), with the tooltip "Damage Over Time" (string 42043).
+The engine picks it; no DAT field chooses it, so there is **no poison or fire
+icon to switch to**. A Curare archer and a Liao Dao show the same drop
+(inferred from `widgetui/commandpanel.json` + `materials.json`).
+
+**Not a Stinger:**
+- Negative `blast_damage` (−5, blast level 2) is on almost every melee unit (Militia, Spearman, Champion), so it is **not** a slow. An older note here said it was.
+- The Fire Archer's fire is a charged attack (charge_type 6, projectile 1971), not damage over time.
+
+## Lingering Ground Fire (Mounted Trebuchet)
+
+The Khitan Mounted Trebuchet's projectile 1926 has `dead_unit_id` 1880
+(`PROJMTREB_D`, type 70, 10 HP). That unit carries two **task-155 auras on
+attribute 109**:
+- −120 HP/min against class −1256 (non-buildings)
+- −240 HP/min against 1256 (buildings)
+- both at range 0.7
+
+So the fire is a short-lived ground unit draining the regen of whatever stands
+in it. Reproducing it means a death unit per projectile, and a projectile is
+often shared by a whole unit line.
 
 ---
 

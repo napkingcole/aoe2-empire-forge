@@ -255,6 +255,7 @@ def to_draft(schema: dict) -> dict:
         "unit_edits":             norm_unit_edits(s.get("unit_edits")),
         "tech_edits":             norm_tech_edits(s.get("tech_edits")),
         "added_lines":            norm_added_lines(s.get("added_lines")),
+        "building_upgrades":      norm_building_upgrades(s.get("building_upgrades")),
         "unit_overrides":         s.get("unit_overrides",         []),
         "button_moves":           s.get("button_moves",           []),
         "free_techs":             s.get("free_techs",             []),
@@ -373,6 +374,7 @@ def from_draft(draft: dict) -> dict:
         "unit_edits":              norm_unit_edits(draft.get("unit_edits")),
         "tech_edits":              norm_tech_edits(draft.get("tech_edits")),
         "added_lines":             norm_added_lines(draft.get("added_lines")),
+        "building_upgrades":       norm_building_upgrades(draft.get("building_upgrades")),
         "unit_overrides":          draft.get("unit_overrides",          []),
         "button_moves":            draft.get("button_moves",            []),
         "free_techs":              draft.get("free_techs",              []),
@@ -425,6 +427,16 @@ _UNIT_EDIT_FIELDS: dict[str, tuple[type, float, float]] = {
     "pierce": (int,   -_SHORT, _SHORT),
     "range":  (float, 0,   100),
     "reload": (float, 0.1, 100),
+    "min_range": (float, 0, 100),        # #135
+    # Melee damage reflected, percent (#138; Lamellar Armor's 25).
+    "reflect": (float, 0, 100),
+    # Seconds before a Monk can convert it (#139; the War Elephant's 2).
+    "convert_resist": (float, 0, 100),
+    # A charge (#137), as the unique unit's: bonus damage and energy back per
+    # second (the Comitatenses' 5 and 0.25), or a dodge's seconds per charge.
+    "charge_pool": (float, 1, 1000),
+    "charge_rate": (float, 0.01, 100),
+    "defense_recharge": (float, 0.5, 600),
     "speed":  (float, 0,   10),
     "los":    (float, 0,   100),
     "train":  (int,   1,   _SHORT),
@@ -552,9 +564,22 @@ def norm_unit_edits(raw) -> dict:
         # Or another unit's look on it (the Crusader Knight on the Knight).
         if e.get("appearance") is not None and (look := _num(e["appearance"], int, 0, _SHORT)) is not None:
             clean["appearance"] = look
+        if e.get("no_convert") is True:
+            clean["no_convert"] = True            # can't be converted (#139)
+        # Also needs a tech (#144), as the Hand Cannoneer needs Chemistry.
+        if e.get("needs") is not None and (nd := _num(e["needs"], int, 0, _SHORT)) is not None:
+            clean["needs"] = nd
+        if e.get("defense_charge") in ("melee", "ranged"):
+            clean["defense_charge"] = e["defense_charge"]       # a dodge (#137)
+            clean.pop("charge_pool", None)                       # a unit has one charge
+            clean.pop("charge_rate", None)
         # "Available from": the age it becomes available in (civ_overrides._apply_age_moves).
         if e.get("age") is not None and (a := _num(e["age"], int, 1, 4)) is not None:
             clean["age"] = a
+            # #149: the move is listed among the civ bonuses in game unless
+            # unticked ("Show as a civ bonus in-game"); only the opt-out is kept.
+            if e.get("show_bonus") is False:
+                clean["show_bonus"] = False
         if bonus := norm_class_map(e.get("bonus")):
             clean["bonus"] = bonus
         if armour := norm_armour_map(e.get("armour")):
@@ -581,6 +606,10 @@ def norm_tech_edits(raw) -> dict:
             clean["time"] = t
         if e.get("age") is not None and (a := _num(e["age"], int, 1, 4)) is not None:
             clean["age"] = a
+            # #149: the move is listed among the civ bonuses in game unless
+            # unticked ("Show as a civ bonus in-game"); only the opt-out is kept.
+            if e.get("show_bonus") is False:
+                clean["show_bonus"] = False
         if clean:
             out[key] = clean
     return out
@@ -589,17 +618,41 @@ def norm_tech_edits(raw) -> dict:
 # ── Added lines (the tree page's "+ Add Unit") ──────────────────────────────
 #
 # added_lines — [{id, building, base, role, appearance, description, tiers: [{age, name,
-#   edits, upgrade}]}].  A line is 1-4 tiers, each a copy of the same base unit,
+#   edits, upgrade, base?}]}].  A line is 1-4 tiers, each a copy of a unit — the
+#   line's base, or a tier's own `base` (which the tiers after it continue) —
 #   each in a later age than the one before; tier 1 is made available at its age,
 #   every later tier has its own upgrade tech (cost/time in `upgrade`).  `edits`
-#   is one unit_edits entry, and a tier's edit carries to the later tiers unless
-#   they set that field themselves (stats never fall back with an upgrade).
+#   is one unit_edits entry, and a tier's edit carries to the later tiers of the
+#   same unit unless they set that field themselves (stats never fall back with
+#   an upgrade); a tier that switches unit starts from that unit's own stats.
 #   `role` is the AI's unit line it joins (a unitlines.json LineID, None = the
 #   one holding the base unit).  Built by added_lines.apply_added_lines.
 
 ADDED_LINE_BUILDINGS = (12, 87, 101, 49, 45, 104, 109, 82)  # Barracks .. Town Center, Castle
 ADDED_LINE_MAX_TIERS = 4
 ADDED_LINE_DESC_MAX = 300
+
+
+def norm_building_upgrades(raw) -> list:
+    """[{id, age, cost: {...}, time}] — the game's own building upgrades a tree
+    "+" added (added_lines.BUILDING_UPGRADES: Revetments, #141).  An unknown
+    id is dropped; age, cost and time fall back to the catalog's."""
+    from added_lines import BUILDING_UPGRADES
+    out, seen = [], set()
+    for e in raw if isinstance(raw, list) else []:
+        spec = BUILDING_UPGRADES.get(e.get("id")) if isinstance(e, dict) else None
+        if spec is None or e["id"] in seen:
+            continue
+        seen.add(e["id"])
+        age = _num(e.get("age"), int, 1, 4)
+        time = _num(e.get("time"), int, 1, _SHORT)
+        cost = _norm_cost(e.get("cost")) if isinstance(e.get("cost"), dict) else None
+        if cost is not None:
+            cost = {r: v for r, v in cost.items() if v}       # a tech has three cost slots
+        out.append({"id": e["id"], "age": age or spec["age"],
+                    "cost": cost if cost is not None else dict(spec["cost"]),
+                    "time": time or spec["time"]})
+    return out
 
 
 def norm_added_lines(raw) -> list:
@@ -636,8 +689,17 @@ def norm_added_lines(raw) -> list:
                     or (len(tiers) >= 2 and tiers[-2]["age"] == age):
                 continue
             tier: dict = {"age": age, "name": norm_unit_name(t.get("name"))}
+            # This tier's own unit (Berserk -> Elite Berserk after a Norse
+            # Warrior); without one it continues the unit of the tier before.
+            # Tier 1's unit is the line's base.
+            if tiers and t.get("base") is not None and (own := _id_key(t["base"])) is not None:
+                tier["base"] = int(own)
             if t.get("appearance") is not None and (wear := _id_key(t["appearance"])) is not None:
                 tier["appearance"] = int(wear)           # this tier's own look (else the line's)
+            # A Monk tier's look: a Monk skin (civ_appender.MONK_SKIN_OPTIONS
+            # value — a civ index or a scenario priest's unit id), #139.
+            if t.get("monk_skin") is not None and (ms := _num(t["monk_skin"], int, 1, _SHORT)) is not None:
+                tier["monk_skin"] = ms
             edits = norm_unit_edits({"0": dict(t.get("edits") or {}, name=None, age=None, skin=None)}).get("0")
             if edits:
                 tier["edits"] = edits
@@ -653,6 +715,10 @@ def norm_added_lines(raw) -> list:
         role = _num(line.get("role"), int, -_SHORT, _SHORT) if line.get("role") is not None else None
         role = role if role is not None and -400 <= role <= -199 else None
         look = _id_key(line.get("appearance")) if line.get("appearance") is not None else None
+        # A Chronicles civ's version of the unit (#145): its art and names on
+        # every tier, as a tree node's "skin" (the Achaemenids' Bowman).
+        skin = line.get("skin")
+        skin = "".join(c for c in skin if c.isprintable()).strip()[:40] if isinstance(skin, str) else ""
         seen.add(lid)
         desc = line.get("description")
         desc = " ".join("".join(c if c.isprintable() else " " for c in desc).split())[:ADDED_LINE_DESC_MAX] \
@@ -664,6 +730,8 @@ def norm_added_lines(raw) -> list:
             out[-1]["from"] = int(frm)
         if rep is not None:
             out[-1]["replaces"] = int(rep)
+        if skin:
+            out[-1]["skin"] = skin
     return out
 
 
