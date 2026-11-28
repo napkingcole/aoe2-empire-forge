@@ -110,6 +110,8 @@ TESTS: list[tuple[str, str, str]] = [
     ("Chronicles versions as lines",     "test_chronicles_lines.py", "build"),
     ("charge or dodge on any unit",      "test_charge_any_unit.py", "build"),
     ("any unit as the starting scout",   "test_starting_scout_any.py", "build"),
+    ("attack delay as a stat (#148)",    "test_attack_delay.py",       "build"),
+    ("building looks by age (#146)",     "test_building_age_looks.py", "build"),
     ("waiting on a researched tech",     "test_research_gates.py",  "build"),
     ("the unit library",                 "test_unit_library.py",    "build"),
     ("Monks heal from range",              "test_monk_heal_range.py",   "build"),

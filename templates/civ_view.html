@@ -46,6 +46,8 @@
   .cv-meta { font-size: .88rem; color: var(--cv-muted); margin: .1rem 0; }
   .cv-meta b { color: var(--cv-text); font-weight: 500; }
   .cv-tt { font-size: .88rem; }
+  .cv-units { margin: 0; padding-left: 1.1rem; }
+  .cv-units li + li { margin-top: .35rem; }
   .cv-tt div { margin: .15rem 0; }
   .cv-tt .cv-good { color: var(--cv-good); }
   .cv-tt .cv-bad { color: var(--cv-bad); }
@@ -154,7 +156,7 @@ function cvApplyOpts() {
   card.classList.toggle("cv-light", !!_cvOpts.light);
   document.getElementById("cv-desc").style.display = _cvOpts.show_description ? "" : "none";
   document.getElementById("cv-sec-tree").style.display = _cvOpts.show_tech_tree ? "" : "none";
-  for (const stats of document.querySelectorAll("#cv-uu-stats, .cv-uu-stats2"))
+  for (const stats of document.querySelectorAll("#cv-uu-stats, .cv-uu-stats2, .cv-unit-stats"))
     stats.style.display = _cvOpts.show_unit_stats ? "" : "none";
 }
 
@@ -180,11 +182,18 @@ function cvRender(s) {
   const uts = s.unique_techs.length
     ? `<ul id="cv-uts" contenteditable="true" spellcheck="false">${s.unique_techs.map(t =>
         `<li><b>${cvEsc(t.name)}</b>${t.description ? ` — ${cvEsc(t.description)}` : ""} <span class="cv-meta">(${cvEsc(t.age)})</span></li>`).join("")}</ul>` : "";
+  // #153: the civ's own units — renamed and changed game units, added lines, the starting unit.
+  const units = (s.units || []).length ? `<ul class="cv-units">${s.units.map(u => {
+      return `<li><b>${cvEsc(u.name)}</b>${u.base_name ? ` <span class="cv-unit-base">(${cvEsc(u.base_name)})</span>` : ""}${
+        u.note ? `<div class="cv-meta">${cvEsc(u.note)}</div>` : ""}${
+        u.stats.length ? `<div class="cv-meta cv-unit-stats">${cvEsc(u.stats.join(" · "))}</div>` : ""}</li>`;
+    }).join("")}</ul>` : "";
   const tt = s.tech_tree;
-  const ttBody = (!tt.buildings.length && !tt.missing_buildings.length) ? `<div class="cv-tt">The standard tech tree.</div>`
+  const ages = s.building_ages ? `<div class="cv-tt">${cvEsc(s.building_ages)}.</div>` : "";   // #146
+  const ttBody = ages + ((!tt.buildings.length && !tt.missing_buildings.length) ? `<div class="cv-tt">The standard tech tree.</div>`
     : `<div class="cv-tt">${tt.missing_buildings.length ? `<div><b>No</b> <span class="cv-bad">${cvEsc(tt.missing_buildings.join(", "))}</span></div>` : ""}${
       tt.buildings.map(b => `<div><b>${cvEsc(b.building)}:</b> ${b.extras.length ? `<span class="cv-good">+ ${cvEsc(b.extras.join(", "))}</span>` : ""}${
-        b.extras.length && b.missing.length ? " · " : ""}${b.missing.length ? `<span class="cv-bad">− ${cvEsc(b.missing.join(", "))}</span>` : ""}</div>`).join("")}</div>`;
+        b.extras.length && b.missing.length ? " · " : ""}${b.missing.length ? `<span class="cv-bad">− ${cvEsc(b.missing.join(", "))}</span>` : ""}</div>`).join("")}</div>`);
   document.getElementById("cv-out").innerHTML = `<div class="cv-shot" id="cv-shot"><article class="cv-card">
     <div class="cv-head">${s.emblem ? `<img class="cv-emblem" src="${cvEsc(s.emblem)}" alt="">` : ""}<h1 class="cv-name">${cvEsc(s.name)}</h1></div>
     ${s.tagline ? `<p class="cv-tagline">${cvEsc(s.tagline)}</p>` : ""}
@@ -196,6 +205,7 @@ function cvRender(s) {
     ${sec("Unique Technologies", uts)}
     ${sec("Team Bonus", list(s.team_bonuses, "cv-team"))}
     ${sec("Hero", s.hero ? `<div class="cv-unit-name">${cvEsc(s.hero.name)}</div>${s.hero.description ? `<div class="cv-desc text-start">${cvEsc(s.hero.description)}</div>` : ""}` : "")}
+    ${sec("Units", units)}
     ${sec("Tech Tree", ttBody, "cv-sec-tree")}
     <div class="cv-foot">Made with Empire Forge — empireforge.app</div>
   </article></div>`;

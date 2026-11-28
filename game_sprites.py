@@ -519,13 +519,13 @@ def wake_strip(dat_path, part: str, angle: int = SOUTH_WEST) -> bytes | None:
 # "building" is any building by unit id, for a card that changes how one looks
 # (card 460 draws its Castle as the Wooden Fort, 2600).
 SCENE_SLOTS = ("architecture", "wonder", "castle", "monastery_skin_building", "monk_skin", "starting_scout",
-               "building", "waypoint_flag")
+               "building", "waypoint_flag", "architecture_feudal")
 _CASTLE, _WONDER, _MONK, _MONASTERY = 82, 276, 125, 104
 # Buildings are stored at half the sprite's size: the scene shows them at about
 # a quarter, so half is still sharp on a 2x screen, and an animated one (the
 # Tupi waterfall) stays a few MB rather than tens.  builder.js
 # _SCENE_BUILDING_SCALE undoes it, so every slot keeps the game's one scale.
-SCENE_BUILDINGS = ("architecture", "wonder", "castle", "monastery_skin_building", "building")
+SCENE_BUILDINGS = ("architecture", "wonder", "castle", "monastery_skin_building", "building", "architecture_feudal")
 SCENE_BUILDING_SCALE = 0.5
 # Units that move in the scene too: the rally flag waves (90 frames, one angle,
 # small enough to render at once rather than still-first).
@@ -535,6 +535,9 @@ _SCENE_MIN_FRAME_MS = 66
 # game also keeps the whole Castle Age one as a single "Preview" sprite, unit
 # 484, whose shadow is a delta of the back piece, unit 141.
 _TC_BACK, _TC_PREVIEW = 141, 484
+# A civ whose buildings keep their Feudal look (#146) is drawn with the Feudal
+# Town Center's pieces: back 71, preview 617.
+_TC_PIECES = {"architecture": (_TC_BACK, _TC_PREVIEW), "architecture_feudal": (71, 617)}
 
 
 def scene_still(dat, dat_path, slot: str, value: int) -> Image.Image | None:
@@ -575,13 +578,14 @@ def _scene_graphic(dat, slot: str, value: int) -> tuple:
     """(graphic id, layers drawn under it) for a scene slot, or (None, ())."""
     civs = dat.civs
     under = ()
-    if slot == "architecture":
+    if slot in _TC_PIECES:
         civ = next((c for c in civs[1:] if c.icon_set == value), None)
         if civ is None:
             return None, ()
-        back = civ.units[_TC_BACK].standing_graphic[0]
+        back_id, preview_id = _TC_PIECES[slot]
+        back = civ.units[back_id].standing_graphic[0]
         under = tuple(layer for layer in _layers(dat, back) if layer[0] != back)
-        gid = civ.units[_TC_PREVIEW].standing_graphic[0]
+        gid = civ.units[preview_id].standing_graphic[0]
     elif slot == "monk_skin" and value >= len(civs):
         # A scenario Monk (civ_appender.SCENARIO_MONK_SKINS): value is its unit id.
         units = civs[0].units

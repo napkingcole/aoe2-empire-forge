@@ -291,6 +291,12 @@ document.getElementById("civ-share-desc")?.addEventListener("input", e => {
   saveDraft();
 });
 
+document.getElementById("building-ages-select")?.addEventListener("change", e => {
+  if (e.target.value) draft.building_ages = e.target.value; else delete draft.building_ages;
+  saveDraft();
+  renderScene();
+});
+
 document.getElementById("voice-select").addEventListener("change", e => {
   draft.language = parseInt(e.target.value, 10);
   saveDraft();
@@ -379,6 +385,15 @@ function _effectiveCivValue(raw, archValue) {
   return (typeof raw === "number" && raw >= 0) ? raw : _archRep(archValue);
 }
 
+// Buildings that keep one age's look (#146; civ_appender.BUILDING_AGE_LOOKS).
+const _BUILDING_AGES_FEUDAL = new Set(["keep_feudal", "feudal_from_start"]);
+const _BUILDING_AGES_TEXT = {
+  keep_feudal:        "Keep their Feudal Age look",
+  keep_castle:        "Keep their Castle Age look",
+  castle_from_feudal: "Castle Age look from the Feudal Age",
+  feudal_from_start:  "Feudal Age look from the start",
+};
+
 const SCENE_SLOTS = {
   architecture: {
     title:   "Select Architecture Set",
@@ -386,7 +401,8 @@ const SCENE_SLOTS = {
     options: () => window._metaArchitectures || [],
     get:     () => draft.architecture ?? DEFAULT_ARCHITECTURE,
     set:     v => { draft.architecture = v; },
-    art:      v => _sceneArt("architecture", v),
+    // A civ keeping its Feudal look (#146) shows the Feudal Town Center.
+    art:      v => _sceneArt(_BUILDING_AGES_FEUDAL.has(draft.building_ages) ? "architecture_feudal" : "architecture", v),
     fallback: v => `/static/img/scene/arch/tc_${v}.webp`,
     name:    v => (window._metaArchitectures || []).find(o => o.value === v)?.label || `#${v}`,
     caption: v => `${SCENE_SLOTS.architecture.name(v)} architecture`,
@@ -1141,6 +1157,7 @@ function populateReview() {
     _reviewRow("Name",         draft.alias || "<em class='text-danger'>Not set</em>"),
     _reviewRow("Tagline",      draft.tagline ? `${_esc(draft.tagline)} civilization` : "<em class='text-muted'>None</em>"),
     _reviewRow("Architecture", draft.architecture ? archName : "<em class='text-danger'>Not set</em>"),
+    _reviewRow("Buildings",    _BUILDING_AGES_TEXT[draft.building_ages] || "Change with each age"),
     _reviewRow("Castle Skin",  castleName),
     _reviewRow("Wonder Skin",  wonderName),
     _reviewRow("Voice",        voiceName),
@@ -4544,6 +4561,7 @@ const _UO_ROWS = [
   { id: "range",  statKey: "range",        draftPfx: "range"  },
   { id: "min_range", statKey: "min_range", draftPfx: "min_range" },   // #135
   { id: "reload", statKey: "reload_time",  draftPfx: "reload" },
+  { id: "attack_delay", statKey: "attack_delay", draftPfx: "attack_delay" },   // #148: seconds before the shot
   { id: "speed",  statKey: "speed",        draftPfx: "speed"  },
   { id: "train",  statKey: "train_time",   draftPfx: "train"  },
   { id: "pop",    statKey: "pop",          draftPfx: "pop"    },   // #121: 0.5 as the Karambit
@@ -4563,6 +4581,7 @@ function populateUUOverrides(unit) {
   // Range row visibility
   document.getElementById("uo-row-range").style.display = s?.ranged ? "" : "none";
   document.getElementById("uo-row-min_range").style.display = s?.ranged ? "" : "none";
+  document.getElementById("uo-row-attack_delay").style.display = bv.attack_delay != null ? "" : "none";
 
   // Advanced card
   const advCard = document.getElementById("uu-advanced-card");
@@ -5651,6 +5670,8 @@ async function init() {
     _drawFlagPreview();
 
     bindScene();
+    const agesSel = document.getElementById("building-ages-select");
+    if (agesSel) agesSel.value = _BUILDING_AGES_TEXT[draft.building_ages] ? draft.building_ages : "";
     renderScene();
     _scoutCustomDraw();          // its button shows when the unit is customised
 
