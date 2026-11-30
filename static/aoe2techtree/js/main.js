@@ -612,7 +612,7 @@ function _useTypeKey(useType) {
 }
 
 function _isSelected(item) {
-    if (item.added || item.add || item.uu || item.bupgrade) return true;     // added lines, unique units and building upgrades are in by being there
+    if (item.added || item.add || item.uu || item.bupgrade || item.linked) return true;     // added lines, unique units and building upgrades are in by being there
     if (item.use_type === 'Building' && HARD_ALWAYS_ON_BUILDINGS.has(item.node_id)) return true;
     const key = _useTypeKey(item.use_type);
     if (!key) return true;  // unknown types treated as always-selected
@@ -1043,7 +1043,8 @@ function _disableBuildingItems(building, element_height) {
 function _toggleNode(item, element_height) {
     // An added line is removed from its panel, a "+" only adds, and a unique
     // unit is changed or removed from its own.
-    if (item.added || item.add || item.uu || item.bupgrade) return;
+    // A unit drawn again where it's also trained goes with its own node.
+    if (item.added || item.add || item.uu || item.bupgrade || item.linked) return;
     // A real unit a "+" added: off takes it out (its Elite with it), so its
     // node goes; the "+" brings it back.
     // A replacement (the Savar for the Paladin) gives the line back.
@@ -1497,6 +1498,7 @@ function drawItem(itemToDraw, element_height, tree_height, draw) {
 // Is this the last unit of its line, so a tier can be added after it?  Asked
 // on hover, so it follows every on/off click.
 function _canExtend(item) {
+    if (item.linked) return false;           // extended at its own building
     // An added line's last tier: one more tier, if the line has room.
     if (item.added) return _canEdit && !!window.ttInspector?.canAddTier(item.node_id);
     // A building the game has an upgrade for (#141): once, while it's in the tree.
@@ -1517,7 +1519,7 @@ window._ttCanExtend = _canExtend;
 // A line's first unit, only when the game has a unit for its place (the
 // Scythian Horse Archer for the Cavalry Archer).
 function _canReplace(item) {
-    if (!_canEdit || item.use_type !== 'Unit' || item.added || item.real || !_isSelected(item)
+    if (!_canEdit || item.use_type !== 'Unit' || item.added || item.real || item.linked || !_isSelected(item)
             || !_ADD_LINE_BUILDINGS.has(item.building_id) || _SIEGE_ONLY_BUILDINGS.has(item.building_id)) return false;
     return item.node_type === 'UnitUpgrade'
         || (window.ttInspector?.realReplacements() || []).some(r => r.replaces.includes(item.node_id));
@@ -1915,6 +1917,90 @@ function _applyAddedLines(treeData) {
     }
 }
 
+// "Also train at" (added_lines.apply_also_train_at): the same units drawn
+// again, as a column of their own at each other building that trains them.
+// Not copies: each is the node at home under another id (`linked`), so the
+// panel edits the one unit, and both carry the link badge.  Not the Castle
+// (civ_schema.ALSO_AT_BUILDINGS).
+const _ALSO_AT_BUILDINGS = new Set([12, 87, 101, 49, 45, 104, 109]);
+
+// The buildings a unit at `home` can also train at, for the panel: the
+// civ's own, not the Dock for a land unit (a ship trains nowhere else).
+window._ttAlsoBuildings = function (home) {
+    if (home === 45) return [];
+    const out = [];
+    for (const id of _ALSO_AT_BUILDINGS) {
+        const b = _nodeIndex[`${id}_${id}`];
+        if (id === home || id === 45 || !b || !_isSelected(b)) continue;
+        out.push({ id, name: formatName(data.strings[b.name_string_id] || b.name).replace(/\n/g, ' ') });
+    }
+    return out;
+};
+
+window._ttBuildingName = function (id) {
+    const b = _nodeIndex[`${id}_${id}`];
+    return b ? formatName(data.strings[b.name_string_id] || b.name).replace(/\n/g, ' ') : '';
+};
+
+function _applyAlsoTrainAt(treeData) {
+    const insp = window.ttInspector;
+    if (!insp) return;
+    const groups = [];            // [home items in line order, buildings]
+    for (const [k, e] of Object.entries(insp.edits().unit_edits || {})) {
+        if (!(e.also_at || []).length) continue;
+        const head = treeData.units_techs.find(i => i.use_type === 'Unit' && String(i.node_id) === k && !i.added && !i.linked);
+        if (!head || (_canEdit && !_isSelected(head))) continue;
+        const ids = new Set(insp.lineOf(+k).map(String));
+        const items = treeData.units_techs.filter(i => i.use_type === 'Unit' && i.building_id === head.building_id
+            && ids.has(String(i.node_id)) && !i.added && !i.linked && (!_canEdit || _isSelected(i)));
+        groups.push([items, e.also_at]);
+    }
+    for (const line of insp.addedLines()) {
+        if (!(line.also_at || []).length) continue;
+        const items = treeData.units_techs.filter(i => i.added && !i.linked && i.added.line === line.id
+            && i.building_id === line.building);
+        groups.push([items, line.also_at]);
+    }
+    for (const [items, also] of groups) {
+        if (!items.length) continue;
+        items.sort((a, b) => a.row - b.row);
+        const home = items[0].building_id;
+        const hb = treeData.buildings.find(x => x.node_id === home);
+        const homeName = hb ? formatName(data.strings[hb.name_string_id] || hb.name).replace(/\n/g, ' ') : '';
+        for (const bid of also) {
+            const b = treeData.buildings.find(x => x.node_id === bid);
+            if (!b || !b.grid || !b.grid.length || (_canEdit && !_isSelected(b))) continue;
+            if (bid === 45 || home === 45) continue;              // ships only at the Dock
+            const rows = b.grid.length;
+            const rowOf = age => { const r = (age - 1) * 2; return r <= b.row ? b.row + 1 : r; };
+            const col = new Array(rows).fill(null);
+            let prev = -1, first = true;
+            for (const src of items) {
+                const id = src.id.replace(/_\d+$/, `_${bid}`);
+                if (treeData.units_techs.some(i => i.id === id)) continue;     // the game trains it there already
+                const row = Math.max(rowOf(src.age_id || 1), prev + 1);
+                if (row >= rows) break;
+                prev = row;
+                treeData.units_techs.push(Object.assign({}, src, {
+                    id, building_id: bid, row, beside_of: null,
+                    link_id: first ? null : src.link_id,
+                    link_node_type: first ? 'BuildingTech' : src.link_node_type,
+                    node_type: first ? 'Unit' : src.node_type,
+                    linked: { home, homeName, homeId: src.id },
+                }));
+                first = false;
+                col[row] = id;
+            }
+            if (!col.some(Boolean)) continue;
+            let at = 0;
+            for (let c = 0; c < b.grid[0].length; c++) {
+                if (b.grid.some(r => r[c] && String(r[c]).startsWith('Unit_'))) at = c + 1;
+            }
+            for (let r = 0; r < rows; r++) b.grid[r].splice(at, 0, col[r]);
+        }
+    }
+}
+
 // "Available from" an earlier age (an "age" in a unit or tech edit): the node
 // moves up to that age's row when its column has room there, and says so.
 function _applyAgeMoves(treeData) {
@@ -1994,6 +2080,7 @@ function civ(civName) {
         _applyRealReplacements(treeData);
         _applyRealUnits(treeData);
         _applyAddedLines(treeData);
+        _applyAlsoTrainAt(treeData);
         _applyBuildingUpgrades(treeData);
         const root = document.getElementById('root');
         if (root) document.getElementById('techtree').removeChild(root);
@@ -2212,6 +2299,19 @@ function _ttEnsureStyles() {
         #helptext details { display: none; }
         .node.tt-selected .node__overlay { outline: 3px solid #ffd76a; outline-offset: 1px; border-radius: 2px; }
         .tt-edited-dot { fill: #ffd76a; stroke: #5a3a08; stroke-width: 1.5px; pointer-events: none; }
+        /* "Also train at": the chain on both of a unit's nodes, and its other
+           nodes outlined while one is selected. */
+        .tt-link-badge { pointer-events: none; }
+        .tt-link-badge circle { fill: #2f5d8a; stroke: #f3e3b5; stroke-width: 1.5px; }
+        .tt-link-badge rect { fill: none; stroke: #fff; stroke-width: 1.6px; }
+        .node.tt-twin .node__overlay { outline: 2px dashed #ffd76a; outline-offset: 1px; border-radius: 2px; }
+        .tt-insp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+        .tt-insp-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 9px; font-size: 12px; font-weight: 600;
+            background: rgba(47,93,138,.14); border: 1px solid rgba(47,93,138,.45); border-radius: 12px; color: #1f3d5c; }
+        .tt-insp-chip .tt-insp-x { width: 18px; height: 18px; border-radius: 50%; }
+        .tt-insp-linked { display: flex; gap: 8px; align-items: flex-start; padding: 7px 10px; margin-bottom: 8px; font-size: 12px;
+            background: rgba(47,93,138,.12); border: 1px solid rgba(47,93,138,.4); border-radius: 5px; color: #1f3d5c; }
+        .tt-insp-linked i { margin-top: 2px; }
         /* The panel is a sheet of parchment laid over the right of the tree: the
            torn edges are transparent, so the tree shows around them.  A 9-slice
            border-image keeps the edges at their size however tall the panel is. */
@@ -2247,7 +2347,7 @@ function _ttEnsureStyles() {
             border-image: linear-gradient(90deg, rgba(110,75,30,0), rgba(110,75,30,.55), rgba(110,75,30,0)) 1; }
         .tt-insp-icon { width: 52px; height: 52px; flex-shrink: 0; border-radius: 3px;
             border: 2px solid #6b4a1c; box-shadow: 0 0 0 1px #d9b86a, 0 3px 6px rgba(0,0,0,.35); }
-        .tt-insp-include { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer;
+        .tt-insp-include { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; margin-top: 10px;
             padding: 7px 10px; background: rgba(110,75,30,.12); border: 1px solid rgba(110,75,30,.25); border-radius: 5px; }
         /* A checkbox dressed as a switch: crimson off, green on. */
         .tt-insp-include input { appearance: none; -webkit-appearance: none; flex: none; margin: 0; cursor: inherit;
@@ -2271,6 +2371,11 @@ function _ttEnsureStyles() {
         .tt-insp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
         .tt-insp-row { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
         .tt-insp-label { font-size: 12px; font-weight: 500; color: #4a2e0c; display: flex; justify-content: space-between; gap: 4px; }
+        /* One line per label, so the grid's rows stay even; a long one ends in an
+           ellipsis and says it all on hover (STAT_TIPS). */
+        .tt-insp-grid .tt-insp-label { white-space: nowrap; min-width: 0; }
+        .tt-insp-grid .tt-insp-label-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+        .tt-insp-grid .tt-insp-base { flex: none; }
         .tt-insp-base { opacity: .7; font-size: 11px; font-style: italic; font-weight: 400; }
         .tt-insp-num { width: 100%; padding: 4px 7px; border: 1px solid rgba(110,75,30,.45); border-radius: 4px;
             background: rgba(255,250,235,.55); color: #2e1d08; font: 600 13px 'Inter', sans-serif;

@@ -70,7 +70,8 @@ draft = {"alias": "Bows", "tree_version": TREE_VERSION, "architecture": 2, "lang
          "imperial_ut": {"mode": "vanilla", "effects": [{"id": 12, "multiplier": 1}]},
          "tree": {"units": units, "buildings": buildings + [87], "techs": techs},
          "added_lines": [{"id": 1, "building": 87, "base": 4, "skin": "Achaemenids",
-                          "tiers": [{"age": 2}, {"age": 3, "base": 24}, {"age": 4, "base": 492}]}]}
+                          "tiers": [{"age": 2}, {"age": 3, "base": 24}, {"age": 4, "base": 492}]},
+                         {"id": 2, "building": 87, "base": 5, "skin": "Athenians", "tiers": [{"age": 4}]}]}
 dat = load_dat(str(dat_path))
 with contextlib.redirect_stdout(io.StringIO()):
     r, _ = apply_civ_with_overrides(dat, _draft_to_civ_def(draft), 1, draft)
@@ -83,6 +84,10 @@ if line:
             for u, b in zip(line["units"], (4, 24, 492))]
     check("each tier in their art and icon", all(worn), worn)
     check("...not the civ's own Archer line's", U[line["units"][0]].standing_graphic != U[4].standing_graphic)
+gas = (r.get("added_lines") or [None, None])[1]
+check("a Gastraphetoros line fires the bolt, not the Hand Cannoneer's bullet (#156)",
+      gas and dat.civs[1].units[gas["units"][0]].type_50.projectile_unit_id == 2307,
+      gas and dat.civs[1].units[gas["units"][0]].type_50.projectile_unit_id)
 
 print("\nPASS" if not failures else "\nFAIL", f"({failures} failure(s))")
 sys.exit(1 if failures else 0)

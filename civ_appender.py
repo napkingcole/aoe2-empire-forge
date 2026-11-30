@@ -3433,11 +3433,15 @@ def _rebuild_unlock_techs(dat: DatFile, civ_index: int, spec: dict) -> dict:
 # Every art field that differs between two civs' versions of one unit (swept
 # over the whole DAT 2026-11-15).  The list was first worked out from the
 # Trebuchet and missed the last four: a Pikeman dressed as the Guardsman turned
-# back into a Pikeman for a moment when it attacked (#124).
+# back into a Pikeman for a moment when it attacked (#124).  And what it fires:
+# the Chronicles civs' Hand Cannoneer is the Gastraphetoros, the same slot
+# firing a crossbow bolt (2307), so without it the skin shot bullets (#156).
+# The only unit whose versions differ there (swept 2026-11-29).
 _UNIT_SKIN_FIELDS = (
     "standing_graphic", "dying_graphic", "icon_id",
     ("dead_fish", "walking_graphic"),
     ("type_50", "attack_graphic"), ("type_50", "frame_delay"), ("type_50", "graphic_displacement"),
+    ("type_50", "projectile_unit_id"), ("creatable", "secondary_projectile_unit"),
     ("building", "construction_graphic_id"),
     ("type_50", "attack_graphic_2"),
     ("creatable", "idle_attack_graphic"), ("creatable", "special_graphic"),
@@ -8131,12 +8135,7 @@ def appearance_ok(src, dst) -> bool:
 # copy of them carries its own art, so a civ keeps one age's look by giving the
 # later ages' units that age's art, and its buildings still gain HP each age.
 # Option -> the age whose look each age shows, Dark to Imperial.
-BUILDING_AGE_LOOKS: dict[str, tuple[int, int, int, int]] = {
-    "keep_feudal":        (1, 2, 2, 2),
-    "keep_castle":        (1, 2, 3, 3),
-    "castle_from_feudal": (1, 3, 3, 3),
-    "feudal_from_start":  (2, 2, 2, 2),
-}
+from civ_schema import BUILDING_AGE_LOOKS, building_age_plan      # noqa: E402  (#146: presets and custom)
 _AGE_UP_TECHS = (101, 102, 103)
 _AGE_LOOK_FIELDS = ("standing_graphic", "dying_graphic", "undead_graphic", "icon_id", "dead_unit_id",
                     "damage_graphics")
@@ -8169,7 +8168,7 @@ def _apply_building_age_looks(dat: DatFile, civ_index: int, option) -> int:
     names, on this civ's own units: art only (_AGE_LOOK_FIELDS), so HP still
     rises each age.  Read before written, so "Castle look from the Feudal Age"
     copies the Castle art as it was.  Returns the number of units changed."""
-    plan = BUILDING_AGE_LOOKS.get(option) if isinstance(option, str) else None
+    plan = building_age_plan(option)
     if plan is None:
         return 0
     from copy import deepcopy
@@ -8749,6 +8748,9 @@ def apply_civ(dat: DatFile, civ_def: dict, target_slot: int | None = None) -> di
     #      because a line built at the Castle IS the second unique unit (the
     #      user, 2026-11-14): Anarchy and unique-unit cards reach every tier.
     import added_lines
+    # "Also train at" on the tree's own lines first, so an upgrade added
+    # after one of them trains wherever its unit does.
+    _also = added_lines.apply_also_train_at(dat, civ_index, civ_def, warnings)
     _added = added_lines.apply_added_lines(dat, civ_index, civ_def, warnings)
     uu2_line = next((ln["units"] for ln in _added if ln["building"] == 82
                      and ln.get("from") is None and ln.get("replaces") is None), ())
@@ -8946,6 +8948,8 @@ def apply_civ(dat: DatFile, civ_def: dict, target_slot: int | None = None) -> di
         _n_member = added_lines.extend_line_membership(dat, civ_index, _added)
         if _n_member:
             print(f"       Added lines: {_n_member} command(s) copied from their AI lines' targets")
+    if _also and (_n_monk := added_lines.also_as_monk(dat, civ_index, _also, _added)):
+        print(f"       Also trained at the Monastery: {_n_monk} Monk command(s) copied")
     if _n_locked:
         print(f"       Opt-in lockdown: {_n_locked} unclaimed regional techs disabled")
 

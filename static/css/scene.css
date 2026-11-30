@@ -15,12 +15,12 @@
   --scene-grass:       #6f8a4c;
   /* Units drawn this many times the buildings' scale (true scale makes a
      Monk a few pixels tall beside a Castle). */
-  --scene-unit-boost:  3;
+  --scene-unit-boost:  2.25;     /* was 3: the buildings read too small beside them (2026-11-30) */
   /* The Monastery drawn this many times the other buildings' scale: beside a
      Town Center and a Castle it reads too small at the game's own. */
   --scene-monastery-boost: 1.2;
   /* Space between the buildings; the scale shrinks to fit it. */
-  --scene-building-gap: clamp(10px, 2vw, 24px);
+  --scene-building-gap: clamp(4px, 1vw, 12px);
 
   position: relative;
   border: 1px solid var(--border, #C9B896);
@@ -29,7 +29,7 @@
   /* No top padding: a tall wonder is clipped flush with the stage's top
      edge, as if it rose past it (builder.js _sizeScene). */
   padding: 0 16px 0;
-  min-height: 300px;
+  min-height: 580px;   /* the wonder's clip fills it (builder.js _sizeScene) */
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -129,7 +129,7 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  gap: 18px;
+  gap: 40px;
   margin-top: -24px;
   padding-bottom: 14px;
 }
@@ -199,7 +199,14 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));   /* three across, as the user asked */
   gap: 10px 12px;
   margin-top: 12px;
+  grid-auto-flow: row dense;     /* the custom ages' full-width row leaves no hole above it */
 }
+
+/* Building Age Art's "Custom…": one dropdown per age, under the menu. */
+.scene-ages-custom { grid-column: 1 / -1; padding: 8px 10px; border: 1px solid var(--border, #C9B896);
+  border-radius: 6px; background: rgba(184,145,26,.06); }
+.scene-ages-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 12px; }
+@media (max-width: 575.98px) { .scene-ages-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .scene-control label {
   display: block;

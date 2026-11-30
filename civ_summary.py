@@ -24,7 +24,7 @@ import custom_bonus
 from build_all import _ut_source, _ut_name, ut_name_and_desc, ut_selection_text
 from build_civ import _tree_sets
 from civ_appender import card_homes, get_civ_bonuses, get_team_bonuses, team_card_texts
-from civ_schema import norm_elite_upgrade, to_draft
+from civ_schema import building_ages_text, norm_elite_upgrade, to_draft
 from wizard_build import _draft_to_civ_def
 
 _ROOT = Path(__file__).parent
@@ -195,11 +195,6 @@ _EDIT_ROWS = (("hp", "HP"), ("attack", "Attack"), ("melee", "Melee armor"), ("pi
               ("train", "Train time"), ("pop", "Population"), ("reflect", "Reflects"))
 _EDIT_UNIT = {"reload": "s", "attack_delay": "s", "train": "s", "reflect": "% melee"}
 _DEFAULT_SCOUT = 448
-# #146, as the Identity step's Building Ages says it (civ_appender.BUILDING_AGE_LOOKS).
-_BUILDING_AGES = {"keep_feudal": "Buildings keep their Feudal Age look",
-                  "keep_castle": "Buildings keep their Castle Age look",
-                  "castle_from_feudal": "Buildings have their Castle Age look from the Feudal Age",
-                  "feudal_from_start": "Buildings have their Feudal Age look from the start"}
 _AGES = ("Dark", "Feudal", "Castle", "Imperial")
 
 
@@ -229,6 +224,30 @@ def _units(schema: dict, techtree: dict, unit_name) -> list[dict]:
     def name(uid):
         return (unit_name(uid) if unit_name else None) or tree_names.get(uid) or f"unit {uid}"
 
+    def also(at, as_monk):
+        """"Also train at": where else, and for a tree line at the Monastery
+        whether it counts as Monks there (an added line's units may be Monks
+        already, which only the game knows)."""
+        if not at:
+            return ""
+        where = " and ".join(f"the {bnames.get(b, f'building {b}')}" for b in at)
+        return f"also trained at {where}" + (", counts as a Monk" if as_monk and 104 in at else "")
+
+    # A tree unit's later units (Knight: Cavalier, Paladin), from the tree's links.
+    kids: dict = {}
+    for n in techtree.get("units_techs", []):
+        if n.get("use_type") == "Unit" and n.get("link_id") is not None:
+            kids.setdefault(n["link_id"], set()).add(n["node_id"])
+
+    def later(uid):
+        out, todo = set(), [uid]
+        while todo:
+            for c in kids.get(todo.pop(), ()):
+                if c not in out:
+                    out.add(c)
+                    todo.append(c)
+        return out
+
     out = []
     edits = norm_unit_edits(schema.get("unit_edits"))
     scout = schema.get("starting_scout")
@@ -238,9 +257,12 @@ def _units(schema: dict, techtree: dict, unit_name) -> list[dict]:
         look = (f"the {e['skin']}' look" if e.get("skin")
                 else f"the {name(e['appearance'])}'s look" if e.get("appearance") is not None else "")
         stats = _edit_stats(e)
-        if not (e.get("name") or look or stats or int(k) == scout):
+        elsewhere = also(e.get("also_at"), e.get("as_monk", True))
+        if not (e.get("name") or look or stats or elsewhere or int(k) == scout):
             continue                                  # an age move or a need: the tech tree's
-        note = ", ".join(x for x in (look, "the starting unit" if int(k) == scout else "") if x)
+        if elsewhere and later(int(k)):
+            elsewhere += f" (the whole {game} line)"
+        note = ", ".join(x for x in (look, elsewhere, "the starting unit" if int(k) == scout else "") if x)
         out.append({"name": e.get("name") or game, "base_name": game if e.get("name") else "",
                     "note": note, "stats": stats})
     for line in norm_added_lines(schema.get("added_lines")):
@@ -253,7 +275,8 @@ def _units(schema: dict, techtree: dict, unit_name) -> list[dict]:
             tiers.append(f"{t.get('name') or name(prev)} ({_AGES[t['age'] - 1]})")
         stats = [x for t in line["tiers"] for x in _edit_stats(t.get("edits") or {})]
         note = [bnames.get(line["building"], ""), where,
-                f"the {line['skin']}' version" if line.get("skin") else ""]
+                f"the {line['skin']}' version" if line.get("skin") else "",
+                also(line.get("also_at"), False)]
         out.append({"name": " → ".join(tiers), "base_name": "",
                     "note": ", ".join(x for x in note if x), "stats": stats})
     if scout is not None and str(scout) not in edits:
@@ -305,7 +328,7 @@ def summarize(schema: dict, uu_catalog: list[dict], techtree: dict, unit_name=No
         "team_bonuses": team,
         "hero": hero_block,
         "units": _units(schema, techtree, unit_name),
-        "building_ages": _BUILDING_AGES.get(schema.get("building_ages"), ""),
+        "building_ages": building_ages_text(schema.get("building_ages")),
         "tech_tree": _tech_tree(_tree_sets(schema), techtree),
     }
 

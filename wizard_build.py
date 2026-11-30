@@ -44,7 +44,7 @@ from civ_appender import (
     get_km_uu_index, _KM_UU_NAMES,
 )
 from civ_overrides import apply_civ_with_overrides
-from civ_schema import norm_added_lines, norm_building_upgrades, norm_second_uu
+from civ_schema import norm_added_lines, norm_building_ages, norm_building_upgrades, norm_second_uu
 from dat_reader import load_dat
 import custom_bonus
 
@@ -102,7 +102,7 @@ def _draft_to_civ_def(draft: dict) -> dict:
         "monk_skin":             draft.get("monk_skin"),
         "monastery_skin_building": draft.get("monastery_skin_building"),
         "waypoint_flag":         draft.get("waypoint_flag"),
-        "building_ages":           draft.get("building_ages"),       # #146 (civ_appender.BUILDING_AGE_LOOKS)
+        "building_ages":           norm_building_ages(draft.get("building_ages")),       # #146 (civ_appender.BUILDING_AGE_LOOKS)
         # Which line keeps page 1 where two share a training button — read by
         # civ_appender._resolve_button_collisions; absent means the default table.
         "button_moves":          draft.get("button_moves") or [],
@@ -112,6 +112,9 @@ def _draft_to_civ_def(draft: dict) -> dict:
         "custom_team_bonuses":   draft.get("custom_team_bonuses") or [],
         # The tree page's "+ Add Unit" lines — added_lines.apply_added_lines.
         "added_lines":           norm_added_lines(draft.get("added_lines")),
+        # Read by added_lines.apply_also_train_at ("Also train at" on a tree
+        # line); the stat edits themselves go through the draft as overrides.
+        "unit_edits":            draft.get("unit_edits") or {},
         # The game's own building upgrades (Revetments, #141) — civ_overrides._apply_building_upgrades.
         "building_upgrades":     norm_building_upgrades(draft.get("building_upgrades")),
         # A second unique unit at the Castle — civ_appender._apply_second_uu.

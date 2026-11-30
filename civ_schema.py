@@ -249,7 +249,7 @@ def to_draft(schema: dict) -> dict:
         # DAT civ index whose Monastery is copied (civ_appender.MONASTERY_SKIN_OPTIONS).
         "monastery_skin_building": s.get("monastery_skin_building"),
         "waypoint_flag":           s.get("waypoint_flag"),
-        "building_ages":           s.get("building_ages"),       # #146 (civ_appender.BUILDING_AGE_LOOKS)
+        "building_ages":           norm_building_ages(s.get("building_ages")),       # #146
 
         "second_uu":              norm_second_uu(s.get("second_uu")),
         # Phase Two pass-throughs (not yet consumed by build pipeline)
@@ -371,7 +371,7 @@ def from_draft(draft: dict) -> dict:
         "monk_skin":               draft.get("monk_skin"),
         "monastery_skin_building": draft.get("monastery_skin_building"),
         "waypoint_flag":           draft.get("waypoint_flag"),
-        "building_ages":           draft.get("building_ages"),       # #146 (civ_appender.BUILDING_AGE_LOOKS)
+        "building_ages":           norm_building_ages(draft.get("building_ages")),   # #146
 
         "unit_edits":              norm_unit_edits(draft.get("unit_edits")),
         "tech_edits":              norm_tech_edits(draft.get("tech_edits")),
@@ -406,6 +406,74 @@ def norm_elite_upgrade(raw) -> dict | None:
     out = {"cost": {r: num(cost.get(r)) for r in ("food", "wood", "stone", "gold")},
            "time": num(raw.get("time"))}
     return out if out["time"] or any(out["cost"].values()) else None
+
+
+# ── Building Age Art (#146) ──────────────────────────────────────────────────
+#
+# building_ages — which age's art the buildings wear in each age, as
+# (Dark, Feudal, Castle, Imperial): a preset's name, or a custom list of four
+# ages (1-4).  Any order works: it is art only, and HP still rises each age
+# (civ_appender._apply_building_age_looks).  A custom list that is a preset is
+# saved as the preset's name; every age its own is no choice at all.
+BUILDING_AGE_LOOKS: dict[str, tuple[int, int, int, int]] = {
+    "keep_dark":            (1, 1, 1, 1),
+    "keep_feudal":          (1, 2, 2, 2),
+    "keep_castle":          (1, 2, 3, 3),
+    "feudal_from_start":    (2, 2, 2, 2),
+    "castle_from_feudal":   (1, 3, 3, 3),
+    "castle_from_start":    (3, 3, 3, 3),
+    "imperial_from_castle": (1, 2, 4, 4),
+    "imperial_from_feudal": (1, 4, 4, 4),
+    "imperial_from_start":  (4, 4, 4, 4),
+}
+_EVERY_AGE_OWN = (1, 2, 3, 4)
+_AGE_WORDS = ("Dark", "Feudal", "Castle", "Imperial")
+
+
+def building_age_plan(option) -> tuple[int, int, int, int] | None:
+    """The four ages' art for a building_ages value, or None for "change with
+    each age" (and anything unreadable)."""
+    if isinstance(option, str):
+        return BUILDING_AGE_LOOKS.get(option)
+    if (isinstance(option, (list, tuple)) and len(option) == 4
+            and all(isinstance(a, int) and not isinstance(a, bool) and 1 <= a <= 4 for a in option)):
+        plan = tuple(option)
+        return None if plan == _EVERY_AGE_OWN else plan
+    return None
+
+
+def norm_building_ages(raw):
+    plan = building_age_plan(raw)
+    if plan is None:
+        return None
+    return next((k for k, v in BUILDING_AGE_LOOKS.items() if v == plan), list(plan))
+
+
+def building_ages_text(raw) -> str:
+    """The choice in words, for the civ view and the Review step (builder.js
+    _buildingAgesText says the same)."""
+    plan = building_age_plan(raw)
+    if plan is None:
+        return ""
+    preset = next((k for k, v in BUILDING_AGE_LOOKS.items() if v == plan), None)
+    if preset is not None:
+        return _BUILDING_AGES_PRESET_TEXT[preset]
+    return "Buildings wear " + ", ".join(
+        f"{_AGE_WORDS[a - 1]} Age art in the {_AGE_WORDS[i]} Age" for i, a in enumerate(plan) if a != i + 1
+    ) + " (other ages their own)"
+
+
+_BUILDING_AGES_PRESET_TEXT = {
+    "keep_dark":            "Buildings keep their Dark Age look",
+    "keep_feudal":          "Buildings keep their Feudal Age look",
+    "keep_castle":          "Buildings keep their Castle Age look",
+    "feudal_from_start":    "Buildings have their Feudal Age look from the start",
+    "castle_from_feudal":   "Buildings have their Castle Age look from the Feudal Age",
+    "castle_from_start":    "Buildings have their Castle Age look from the start",
+    "imperial_from_castle": "Buildings have their Imperial Age look from the Castle Age",
+    "imperial_from_feudal": "Buildings have their Imperial Age look from the Feudal Age",
+    "imperial_from_start":  "Buildings have their Imperial Age look from the start",
+}
 
 
 # ── Tech-tree edits (the tree page's side panel) ─────────────────────────────
@@ -572,6 +640,13 @@ def norm_unit_edits(raw) -> dict:
             clean["appearance"] = look
         if e.get("no_convert") is True:
             clean["no_convert"] = True            # can't be converted (#139)
+        # Its line also trains at these buildings (on the line's first unit;
+        # added_lines.apply_also_train_at), and there at the Monastery counts
+        # as Monks unless unticked (#154; only the opt-out is kept).
+        if also := norm_also_at(e.get("also_at")):
+            clean["also_at"] = also
+            if e.get("as_monk") is False and 104 in also:
+                clean["as_monk"] = False
         # Also needs a tech (#144), as the Hand Cannoneer needs Chemistry.
         if e.get("needs") is not None and (nd := _num(e["needs"], int, 0, _SHORT)) is not None:
             clean["needs"] = nd
@@ -713,7 +788,7 @@ def norm_added_lines(raw) -> list:
             # value — a civ index or a scenario priest's unit id), #139.
             if t.get("monk_skin") is not None and (ms := _num(t["monk_skin"], int, 1, _SHORT)) is not None:
                 tier["monk_skin"] = ms
-            edits = norm_unit_edits({"0": dict(t.get("edits") or {}, name=None, age=None, skin=None)}).get("0")
+            edits = norm_unit_edits({"0": dict(t.get("edits") or {}, name=None, age=None, skin=None, also_at=None)}).get("0")
             if edits:
                 tier["edits"] = edits
             if tiers or frm is not None:                 # a new line's tier 1 has no upgrade
@@ -745,6 +820,32 @@ def norm_added_lines(raw) -> list:
             out[-1]["replaces"] = int(rep)
         if skin:
             out[-1]["skin"] = skin
+        # A Monastery line counts as Monks for HP, speed and armour unless
+        # unticked (#154); only the opt-out is saved.
+        if line.get("as_monk") is False:
+            out[-1]["as_monk"] = False
+        # "Also train at": the same units from more buildings, Anarchy-style.
+        if frm is None and rep is None and (also := norm_also_at(line.get("also_at"), building)):
+            out[-1]["also_at"] = also
+    return out
+
+
+# "Also train at" — the buildings that train a unit besides its own, as the
+# Huskarl is trained at the Barracks too.  The same unit, not a copy: one more
+# train location (added_lines.apply_also_train_at).  Not the Castle: it takes
+# one unit beside its unique unit (the user, 2026-11-13).
+ALSO_AT_BUILDINGS = tuple(b for b in ADDED_LINE_BUILDINGS if b != 82)
+
+
+def norm_also_at(raw, home: int | None = None) -> list[int]:
+    out: list[int] = []
+    for b in raw if isinstance(raw, list) else []:
+        try:
+            b = int(b)
+        except (TypeError, ValueError):
+            continue
+        if b in ALSO_AT_BUILDINGS and b != home and b not in out:
+            out.append(b)
     return out
 
 
