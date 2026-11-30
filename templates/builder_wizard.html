@@ -110,17 +110,45 @@
           <label for="arch-select">Architecture</label>
           <select id="arch-select" class="form-select" data-slot="architecture"></select>
         </div>
-        {# #146: art only — HP still rises each age.  Values: civ_appender.BUILDING_AGE_LOOKS #}
+        {# #146: art only — HP still rises each age.  Values: civ_schema.BUILDING_AGE_LOOKS, or a custom list #}
         <div class="scene-control">
-          <label for="building-ages-select">Building Ages</label>
+          <label for="building-ages-select">Building Age Art</label>
           <select id="building-ages-select" class="form-select"
-                  title="How the buildings look as the ages go by. Only their art: they still gain HP each age. Castles and Wonders don't change with the ages.">
+                  title="Which age's art the buildings wear in each age. Only their art: they still gain HP each age. Castles and Wonders don't change with the ages.">
             <option value="">Change with each age</option>
-            <option value="keep_feudal">Keep their Feudal Age look</option>
-            <option value="keep_castle">Keep their Castle Age look</option>
-            <option value="castle_from_feudal">Castle Age look from the Feudal Age</option>
-            <option value="feudal_from_start">Feudal Age look from the start</option>
+            <optgroup label="Keep one look">
+              <option value="keep_dark">Keep their Dark Age look</option>
+              <option value="keep_feudal">Keep their Feudal Age look</option>
+              <option value="keep_castle">Keep their Castle Age look</option>
+            </optgroup>
+            <optgroup label="A later look, early">
+              <option value="feudal_from_start">Feudal Age look from the start</option>
+              <option value="castle_from_feudal">Castle Age look from the Feudal Age</option>
+              <option value="castle_from_start">Castle Age look from the start</option>
+              <option value="imperial_from_castle">Imperial Age look from the Castle Age</option>
+              <option value="imperial_from_feudal">Imperial Age look from the Feudal Age</option>
+              <option value="imperial_from_start">Imperial Age look from the start</option>
+            </optgroup>
+            <option value="custom">Custom…</option>
           </select>
+        </div>
+        <div class="scene-control scene-ages-custom" id="building-ages-custom" hidden>
+          <div class="scene-ages-grid">
+            {% for age in ["Dark", "Feudal", "Castle", "Imperial"] %}
+            <div>
+              <label for="building-age-{{ loop.index }}">{{ age }} Age</label>
+              <select id="building-age-{{ loop.index }}" class="form-select" data-age="{{ loop.index }}">
+                <option value="1">Dark Age art</option>
+                <option value="2">Feudal Age art</option>
+                <option value="3">Castle Age art</option>
+                <option value="4">Imperial Age art</option>
+              </select>
+            </div>
+            {% endfor %}
+          </div>
+          <div class="form-text">Any age's art in any age. The Dark Age art is the same for every architecture, and
+            buildings first built in the Feudal Age, like the Archery Range, have none: they wear their Feudal art. Many
+            buildings look the same in the Castle and Imperial Ages; the Town Center and Market change the most.</div>
         </div>
         <div class="scene-control">
           <label for="wonder-select">Wonder</label>

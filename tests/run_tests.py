@@ -154,6 +154,8 @@ TESTS: list[tuple[str, str, str]] = [
     ("+ Add Unit lines",                "test_added_lines.py",          "build"),
     ("Real units in the tree",          "test_real_units.py",           "build"),
     ("Units that switch modes (#143)",  "test_switch_modes.py",         "build"),
+    ("A Monastery line counts as Monks (#154)", "test_monastery_as_monk.py", "build"),
+    ("Also train at: one unit at more buildings", "test_also_train_at.py", "build"),
     ("Added lines on regional units",   "test_regional_extensions.py",  "build"),
     ("Chronicles names in pickers",     "test_chronicles_names.py",     "build"),
     ("Cuman Mercenaries' free Elites",  "test_mercenary_unit.py",       "build"),

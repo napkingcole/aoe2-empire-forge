@@ -34,7 +34,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from genieutils.effect import Effect, EffectCommand
-from genieutils.tech import ResearchResourceCost
+from genieutils.tech import ResearchLocation, ResearchResourceCost
 from genieutils.unit import TrainLocation
 
 EC_ENABLE, EC_UPGRADE = 2, 3
@@ -875,6 +875,15 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
             warnings.append(msg)
             continue
         used |= {train_btn} | ({up_btn} if up_btn else set())
+        extra = []
+        for b in (line.get("also_at") or ()) if frm is None and rep is None else ():
+            got = _also_slot(dat, civ_index, civ_def, have, used_by_building, target[base], b, len(tiers))
+            if isinstance(got, str):
+                msg = f"Added line {line['id']}: {got} — not trained there"
+                print(f"       WARNING: {msg}")
+                warnings.append(msg)
+            else:
+                extra.append(got)
 
         # One copy per tier of the tier's unit, in every civ (ids must line up).
         first = len(template)
@@ -996,6 +1005,10 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
             for t in also:
                 u.creatable.train_locations.append(deepcopy(t))
                 u.creatable.train_locations[-1].train_time = tl0.train_time if tl0 else 30
+            for b, tb, _ in extra:                       # "Also train at"
+                u.creatable.train_locations.append(TrainLocation(
+                    train_time=tl0.train_time if tl0 else 30, unit_id=b,
+                    button_id=tb, hot_key_id=_hotkey(grid, b, tb, -1)))
             # A hero's copy is a unit like any other: no gold border, no
             # regeneration, convertible (hero status is creatable.hero_mode).
             u.creatable.hero_mode = 0
@@ -1147,6 +1160,12 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
                               icon_id=_upgrade_icon(dat, target[chain[n]].icon_id, ride),
                               lang_name=sid, lang_desc=sid + 1000, lang_help=sid + 21000,
                               lang_tech_tree=sid + 150000, hot_key_id=hk_up)
+            # Researched at the other buildings too, as the game's Elite Konnik
+            # is at the Krepost as well as the Castle.
+            for b, _, ub in extra:
+                if ub is not None:
+                    tech.research_locations.append(ResearchLocation(
+                        location_id=b, research_time=time, button_id=ub, hot_key_id=_hotkey(grid, b, ub, -1)))
             # After the age and the step before: our previous upgrade, or for an
             # extension's first, the vanilla upgrade into the unit (if it has one).
             # A unit nothing upgrades into waits for the tech that unlocks it.
@@ -1162,10 +1181,14 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
             tech_strings.append({"sid": sid, "name": kv, "label": f"Upgrade to {kv}",
                                  "hover": f"Upgrade to <b>{kv}<b> (<cost>)\\nUpgrades your {prev} to {kv}."})
         print(f"       Added line: {' -> '.join(names)} at {unit_label(dat, 0, building)} "
-              f"button {train_btn} (units {ids}"
+              f"button {train_btn}"
+              + "".join(f", {unit_label(dat, 0, b)} button {tb}" for b, tb, _ in extra)
+              + f" (units {ids}"
               + (f", AI line {role}" if role else "") + ")")
         built.append({"id": line["id"], "building": building, "base": base, "bases": bases, "role": role,
                       "from": frm, "from_is_upgrade": producer is not None, "replaces": rep,
+                      "as_monk": line.get("as_monk", True),
+                      "also_at": [{"building": b, "button": tb, "upgrade_button": ub} for b, tb, ub in extra],
                       "units": ids, "techs": techs, "names": names, "sids": sids,
                       "tech_sids": tech_sids, "ages": [t["age"] for t in tiers],
                       "button": train_btn, "upgrade_button": up_btn,
@@ -1175,6 +1198,85 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
         dat._ef_added_line_techs = {}
     dat._ef_added_line_techs.setdefault(civ_index, []).extend(t for ln in built for t in ln["techs"])
     return built
+
+
+def _also_slot(dat, civ_index: int, civ_def: dict, have: set, used_by_building: dict,
+               unit, building: int, tiers: int):
+    """(building, train button, upgrade button or None) for "Also train at",
+    with the buttons marked used — or why it can't train there.  One train
+    button for every tier: an upgrade turns a building's button into the next
+    tier only when that tier trains on the same button (quirk 3)."""
+    from civ_appender import unit_label
+    name = unit_label(dat, 0, building)
+    if have and building != 109 and building not in have:
+        return f"the {name} isn't in the tree"
+    if (building == 45) != (unit.class_ in NAVAL_CLASSES):
+        return (f"the {name} can't launch a land unit" if building == 45
+                else f"a ship can't be trained at the {name}")
+    used = used_by_building.setdefault(building, _occupied(dat, civ_index, civ_def, building))
+    train, up = _pick_buttons(used, tiers)
+    if train is None:
+        return f"the {name} has no free button left"
+    used |= {train} | ({up} if up else set())
+    return building, train, up
+
+
+def apply_also_train_at(dat, civ_index: int, civ_def: dict, warnings: list) -> list[dict]:
+    """"Also train at" on the tree's own units: an edit's `also_at` on a unit
+    trains it and every later unit of its line (the Knight, Cavalier and
+    Paladin) at those buildings too, the way Anarchy trains the Huskarl at the
+    Barracks — the same units, so every upgrade and bonus reaches them.  Each
+    building gets one button for the whole line (quirk 3), and every form of
+    the unit trained at its own building trains there too (a Ratha's other
+    mode).  The upgrades stay at the line's own building: they are the game's
+    techs, shared by every civ, so a button for them at the Barracks would be
+    there for everyone.  Before the added lines, so an upgrade added after
+    the Paladin trains wherever it does.  Returns
+    [{unit, units, building, button, as_monk}]."""
+    from civ_appender import _civ_present_units, _grid_hotkeys, _tree_building_ids, unit_label
+    from civ_overrides import _descendants, unit_forms, upgrade_successors
+    from civ_schema import norm_unit_edits
+    edits = {int(k): e for k, e in norm_unit_edits(civ_def.get("unit_edits")).items() if e.get("also_at")}
+    if not edits:
+        return []
+    units = dat.civs[civ_index].units
+    present = _civ_present_units(civ_def, dat, civ_index)
+    have, grid, succ = _tree_building_ids(civ_def), _grid_hotkeys(dat), upgrade_successors(dat)
+    used_by_building: dict[int, set[int]] = {}
+    out = []
+    for uid, e in sorted(edits.items()):
+        u = units[uid] if 0 <= uid < len(units) else None
+        if u is None or u.creatable is None or uid not in present:
+            continue
+        home = next((tl.unit_id for tl in u.creatable.train_locations if tl.unit_id >= 0), None)
+        if home is None:
+            continue
+        line = [uid, *sorted(_descendants(succ, uid))]
+        for b in e["also_at"]:
+            if b == home:
+                continue
+            got = _also_slot(dat, civ_index, civ_def, have, used_by_building, u, b, 1)
+            if isinstance(got, str):
+                msg = f"{unit_label(dat, civ_index, uid)}: {got} — not trained there"
+                print(f"       WARNING: {msg}")
+                warnings.append(msg)
+                continue
+            _, btn, _ = got
+            hk = _hotkey(grid, b, btn, -1)
+            for x in line:
+                for f in (unit_forms(dat, units, x) if 0 <= x < len(units) and units[x] is not None else ()):
+                    fu = units[f]
+                    if fu is None or fu.creatable is None:
+                        continue
+                    at = next((tl for tl in fu.creatable.train_locations if tl.unit_id == home), None)
+                    if at is not None and not any(tl.unit_id == b for tl in fu.creatable.train_locations):
+                        fu.creatable.train_locations.append(TrainLocation(
+                            train_time=at.train_time, unit_id=b, button_id=btn, hot_key_id=hk))
+            print(f"       Also trained at: {unit_label(dat, civ_index, uid)}'s line at "
+                  f"{unit_label(dat, 0, b)} button {btn}")
+            out.append({"unit": uid, "units": line, "building": b, "button": btn,
+                        "as_monk": e.get("as_monk", True)})
+    return out
 
 
 def relink_card_techs(dat, civ_index: int) -> int:
@@ -1259,11 +1361,7 @@ def extend_line_membership(dat, civ_index: int, lines: list[dict], unit_lines: l
     copies would compound to +95%.  Returns the number of commands added."""
     if unit_lines is None:
         unit_lines = game_unit_lines()
-    civ = dat.civs[civ_index]
-    ours = {t for line in lines for t in line["techs"]}
-    effects = {civ.tech_tree_id, civ.team_bonus_id}
-    effects |= {t.effect_id for tid, t in enumerate(dat.techs)
-                if t.civ in (-1, civ_index) and tid not in ours}
+    effects = _member_effects(dat, civ_index, lines)
     added = 0
     for group, members in _member_groups(dat, unit_lines, lines):
         if not members:
@@ -1293,6 +1391,111 @@ def extend_line_membership(dat, civ_index: int, lines: list[dict], unit_lines: l
                         held.add((uid, bldg))
                         cmds.extend(EffectCommand(type=c.type, a=uid, b=c.b, c=c.c, d=c.d) for c in block)
                         added += len(block)
+    units = dat.civs[civ_index].units
+    added += _monastery_as_monk(dat, civ_index, [
+        uid for line in lines if line.get("as_monk", True) and (
+            line["building"] == 104 or any(a["building"] == 104 for a in line.get("also_at", ())))
+        for uid in line["units"] if units[uid] is not None], effects)
+    return added
+
+
+def _member_effects(dat, civ_index: int, lines: list[dict]) -> set[int]:
+    """The effects a civ's units take stat commands from: its tech tree and
+    team bonus, and every tech it can research or gets, but the lines' own."""
+    civ = dat.civs[civ_index]
+    ours = {t for line in lines for t in line["techs"]}
+    return {civ.tech_tree_id, civ.team_bonus_id} | {
+        t.effect_id for tid, t in enumerate(dat.techs) if t.civ in (-1, civ_index) and tid not in ours}
+
+
+def also_as_monk(dat, civ_index: int, also: list[dict], lines: list[dict]) -> int:
+    """A tree line also trained at the Monastery counts as Monks too (#154),
+    unless unticked: it is the same unit everywhere, so it has the Monk
+    upgrades at every building it trains at.
+
+    Unlike an added line's units, these are the game's own, in every civ: a
+    Militia +15 HP written into Sanctity's effect, which every civ shares,
+    would reach every civ that researches it.  So the civ's own effects (its
+    tech tree, its own techs) take the commands directly, and a shared tech
+    gets a hidden follower for this civ alone that waits on it, as the game's
+    own civ bonuses do.  The team bonus is left out: it reaches the allies."""
+    from civ_appender import _append_effect, _append_tech, _make_tech
+    units = dat.civs[civ_index].units
+    ids = [uid for uid in dict.fromkeys(u for a in also if a["building"] == 104 and a["as_monk"] for u in a["units"])
+           if 0 <= uid < len(units) and units[uid] is not None and units[uid].class_ not in (MONK_CLASS, 43)]
+    if not ids:
+        return 0
+    civ = dat.civs[civ_index]
+    users: dict[int, set[int]] = {}
+    for t in dat.techs:
+        if 0 <= t.effect_id < len(dat.effects):
+            users.setdefault(t.effect_id, set()).add(t.civ)
+    ours = {t for line in lines for t in line["techs"]}
+
+    def wanted(cmds) -> list:
+        return sorted({(c.type, int(c.c), c.d) for c in cmds
+                       if c.type in (0, 4, 5) and int(c.c) in AS_MONK_ATTRIBUTES
+                       and ((int(c.a) == -1 and int(c.b) == MONK_CLASS) or int(c.a) == MONK_ID)})
+    added, followed = 0, set()
+    own = [civ.tech_tree_id] + [t.effect_id for tid, t in enumerate(dat.techs)
+                                if t.civ == civ_index and tid not in ours and users.get(t.effect_id) == {civ_index}]
+    for eid in dict.fromkeys(e for e in own if 0 <= e < len(dat.effects)):
+        cmds = dat.effects[eid].effect_commands
+        have = {(c.type, int(c.a), int(c.c), c.d) for c in cmds}
+        for typ, attr, d in wanted(cmds):
+            for uid in ids:
+                if (typ, uid, attr, d) not in have:
+                    cmds.append(EffectCommand(type=typ, a=uid, b=-1, c=attr, d=d))
+                    added += 1
+    for tid, t in enumerate(list(dat.techs)):
+        if t.civ not in (-1, civ_index) or tid in ours or not 0 <= t.effect_id < len(dat.effects):
+            continue
+        if users.get(t.effect_id) == {civ_index} or t.effect_id in followed:
+            continue
+        want = wanted(dat.effects[t.effect_id].effect_commands)
+        if not want:
+            continue
+        followed.add(t.effect_id)
+        cmds = [EffectCommand(type=typ, a=uid, b=-1, c=attr, d=d) for typ, attr, d in want for uid in ids]
+        eff = _append_effect(dat, Effect(name=f"{t.name}: also the units trained at the Monastery", effect_commands=cmds))
+        f = _make_tech(f"{t.name}: also the units trained at the Monastery", eff, civ_index)
+        f.required_techs, f.required_tech_count = (tid, -1, -1, -1, -1, -1), 1
+        _append_tech(dat, f)
+        added += len(cmds)
+    return added
+
+
+# A Monastery line counts as Monks for what the game gives its own Monastery
+# fighter: the Warrior Priest takes Sanctity and the Aztec "+5 monk HP" (HP),
+# Fervor and "Monks 20% faster" (speed) and Orthodoxy (armour), and nothing
+# about converting — Block Printing's +3 range would arm an archer (#154).
+MONK_CLASS, MONK_ID = 18, 125
+AS_MONK_ATTRIBUTES = frozenset({0, 5, 8})                   # HP, speed, armour
+
+
+def _monastery_as_monk(dat, civ_index: int, unit_ids: list[int], effects: set) -> int:
+    """Copy each Monk HP, speed and armour command onto a Monastery line's
+    units that aren't Monks already (a Monk copy takes them by class).  The
+    game writes them by class 18, and some also name the Warrior Priest or
+    the relic carrier, so one copy per distinct (type, attribute, value) in an
+    effect: Sanctity's three +15s are one +15, not +45."""
+    units = dat.civs[civ_index].units
+    ours = [uid for uid in dict.fromkeys(unit_ids)
+            if 0 <= uid < len(units) and units[uid] is not None and units[uid].class_ not in (MONK_CLASS, 43)]
+    if not ours:
+        return 0
+    added = 0
+    for eid in sorted(e for e in effects if 0 <= e < len(dat.effects)):
+        cmds = dat.effects[eid].effect_commands
+        wanted = sorted({(c.type, int(c.c), c.d) for c in cmds
+                         if c.type in (0, 4, 5) and int(c.c) in AS_MONK_ATTRIBUTES
+                         and ((int(c.a) == -1 and int(c.b) == MONK_CLASS) or int(c.a) == MONK_ID)})
+        have = {(c.type, int(c.a), int(c.c), c.d) for c in cmds}
+        for typ, attr, d in wanted:
+            for uid in ours:
+                if (typ, uid, attr, d) not in have:
+                    cmds.append(EffectCommand(type=typ, a=uid, b=-1, c=attr, d=d))
+                    added += 1
     return added
 
 

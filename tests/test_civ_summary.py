@@ -192,6 +192,19 @@ md = cs.to_markdown(cs.summarize(own, [], TECHTREE))
 check("...in the Markdown too", "## Units" in md and "**Holy Knight** (Paladin)" in md, md[md.find("## Units"):][:200])
 check("a civ with none has no section", cs.summarize({"format": FORMAT_KEY, "alias": "Plain"}, [], TECHTREE)["units"] == [])
 
+print("\n=== also trained at, and the building art ===")
+also = cs.summarize({"format": FORMAT_KEY, "alias": "Also", "building_ages": [2, 2, 4, 4],
+                     "unit_edits": {"38": {"also_at": [12]}, "74": {"also_at": [104]}},
+                     "added_lines": [{"id": 1, "building": 104, "base": 38, "also_at": [87],
+                                      "tiers": [{"age": 3, "name": "Templar"}]}]}, [], TECHTREE)
+au = {u["name"]: u["note"] for u in also["units"]}
+check("a tree unit with nothing but another building is listed, with its whole line",
+      "also trained at the Barracks (the whole Knight line)" in au.get("Knight", ""), au)
+check("...at the Monastery it counts as a Monk", "also trained at the Monastery, counts as a Monk" in au.get("Militia", ""), au)
+check("an added line says where else", any("also trained at the Archery Range" in n for n in au.values()), au)
+check("a custom Building Age Art in words",
+      also["building_ages"].startswith("Buildings wear Feudal Age art in the Dark Age"), also["building_ages"])
+
 print()
 print("FAIL" if failures else "PASS", f"({failures} failure(s))")
 sys.exit(1 if failures else 0)

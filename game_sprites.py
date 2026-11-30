@@ -519,25 +519,31 @@ def wake_strip(dat_path, part: str, angle: int = SOUTH_WEST) -> bytes | None:
 # "building" is any building by unit id, for a card that changes how one looks
 # (card 460 draws its Castle as the Wooden Fort, 2600).
 SCENE_SLOTS = ("architecture", "wonder", "castle", "monastery_skin_building", "monk_skin", "starting_scout",
-               "building", "waypoint_flag", "architecture_feudal")
+               "building", "waypoint_flag", "architecture_feudal", "architecture_dark", "architecture_imperial")
 _CASTLE, _WONDER, _MONK, _MONASTERY = 82, 276, 125, 104
 # Buildings are stored at half the sprite's size: the scene shows them at about
 # a quarter, so half is still sharp on a 2x screen, and an animated one (the
 # Tupi waterfall) stays a few MB rather than tens.  builder.js
 # _SCENE_BUILDING_SCALE undoes it, so every slot keeps the game's one scale.
-SCENE_BUILDINGS = ("architecture", "wonder", "castle", "monastery_skin_building", "building", "architecture_feudal")
+SCENE_BUILDINGS = ("architecture", "wonder", "castle", "monastery_skin_building", "building", "architecture_feudal",
+                   "architecture_dark", "architecture_imperial")
 SCENE_BUILDING_SCALE = 0.5
 # Units that move in the scene too: the rally flag waves (90 frames, one angle,
-# small enough to render at once rather than still-first).
-SCENE_MOVING = ("waypoint_flag",)
+# small enough to render at once rather than still-first), and the Monk and
+# the starting scout stand in their idle animations beside it.
+SCENE_MOVING = ("waypoint_flag", "monk_skin", "starting_scout")
+# Scene art cached before a slot moved is a still: a new cache name for those.
+SCENE_CACHE_KIND = {"monk_skin": "scene-monk_skin-idle", "starting_scout": "scene-starting_scout-idle"}
 _SCENE_MIN_FRAME_MS = 66
 # A Town Center is four units (back, main, centre, front — the annexes); the
 # game also keeps the whole Castle Age one as a single "Preview" sprite, unit
 # 484, whose shadow is a delta of the back piece, unit 141.
 _TC_BACK, _TC_PREVIEW = 141, 484
-# A civ whose buildings keep their Feudal look (#146) is drawn with the Feudal
-# Town Center's pieces: back 71, preview 617.
-_TC_PIECES = {"architecture": (_TC_BACK, _TC_PREVIEW), "architecture_feudal": (71, 617)}
+# A civ whose buildings wear another age's art in the Castle Age (#146) is
+# drawn with that age's Town Center pieces (back, preview): Dark 109/621,
+# Feudal 71/617, Imperial 142/597.
+_TC_PIECES = {"architecture": (_TC_BACK, _TC_PREVIEW), "architecture_dark": (109, 621),
+              "architecture_feudal": (71, 617), "architecture_imperial": (142, 597)}
 
 
 def scene_still(dat, dat_path, slot: str, value: int) -> Image.Image | None:

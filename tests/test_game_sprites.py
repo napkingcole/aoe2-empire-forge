@@ -240,8 +240,11 @@ else:
     flag = gs.scene_webp(dat, dat_path, "waypoint_flag", 1)
     frames = getattr(_Image.open(_io.BytesIO(flag)), "n_frames", 1) if flag else 0
     check("the waypoint flag waves in the scene (an animation, not a still)", frames > 1, frames)
-    check("...and the Monk stays a still", getattr(_Image.open(_io.BytesIO(
-        gs.scene_webp(dat, dat_path, "monk_skin", 1))), "n_frames", 1) == 1)
+    for slot, value in (("monk_skin", 1), ("starting_scout", 448)):
+        n = getattr(_Image.open(_io.BytesIO(gs.scene_webp(dat, dat_path, slot, value))), "n_frames", 1)
+        check(f"...the {slot} stands in its idle animation beside it", n > 1, n)
+    check("...and a castle stays a still", getattr(_Image.open(_io.BytesIO(
+        gs.scene_webp(dat, dat_path, "castle", 0))), "n_frames", 1) == 1)
 
 print("\nPASS" if not failures else f"\n{failures} FAILED")
 sys.exit(1 if failures else 0)

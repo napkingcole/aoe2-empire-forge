@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Buildings that keep one age's look (#146).
+"""Building Age Art: buildings that wear another age's look (#146).
 
 A building is a different unit in each age (Barracks 12 -> 498 -> 132 -> 20),
 swapped by the shared age-up techs, and each civ's copy of those units carries
@@ -93,7 +93,34 @@ check("no choice: every age its own", [U[u].standing_graphic for u in BARRACKS] 
 U, _ = build("nonsense")
 check("an unknown choice changes nothing", [U[u].standing_graphic for u in BARRACKS] == [game[u][0] for u in BARRACKS])
 
+print("\n=== the later presets and a custom choice ===")
+U, _ = build("imperial_from_castle")
+check("Imperial look from the Castle Age: the Castle Barracks wears the Imperial art",
+      U[132].standing_graphic == game[20][0] and U[498].standing_graphic == game[498][0])
+U, _ = build("keep_dark")
+check("keep the Dark Age look: the Imperial Town Center wears the Dark one",
+      U[597].standing_graphic == game[621][0] and U[597].hit_points == dat.civs[1].units[597].hit_points)
+U, _ = build([4, 3, 2, 1])
+check("custom, any order: Imperial art in the Dark Age, Dark art in the Imperial",
+      U[12].standing_graphic == game[20][0] and U[20].standing_graphic == game[12][0]
+      and U[498].standing_graphic == game[132][0])
+U, _ = build([1, 2, 3, 5])
+check("a custom list with an age that isn't one changes nothing",
+      [U[u].standing_graphic for u in BARRACKS] == [game[u][0] for u in BARRACKS])
+
 print("\n=== saved with the civ ===")
+from civ_schema import building_ages_text                    # noqa: E402
+rt = to_draft(from_draft({"building_ages": [2, 3, 4, 4]}))
+check("a custom choice survives save and load", rt.get("building_ages") == [2, 3, 4, 4], rt.get("building_ages"))
+rt = to_draft(from_draft({"building_ages": [1, 2, 4, 4]}))
+check("...one that is a preset is saved as the preset", rt.get("building_ages") == "imperial_from_castle",
+      rt.get("building_ages"))
+rt = to_draft(from_draft({"building_ages": [1, 2, 3, 4]}))
+check("...every age its own is no choice", rt.get("building_ages") is None, rt.get("building_ages"))
+check("...and reaches the build", _draft_to_civ_def({"building_ages": [2, 3, 4, 4]}).get("building_ages") == [2, 3, 4, 4])
+check("the civ view says a custom choice in words",
+      building_ages_text([2, 2, 4, 4]) == "Buildings wear Feudal Age art in the Dark Age, Imperial Age art in "
+      "the Castle Age (other ages their own)", building_ages_text([2, 2, 4, 4]))
 rt = to_draft(from_draft({"building_ages": "keep_feudal"}))
 check("survives save and load", rt.get("building_ages") == "keep_feudal", rt.get("building_ages"))
 check("...and reaches the build", _draft_to_civ_def({"building_ages": "keep_feudal"}).get("building_ages") == "keep_feudal")

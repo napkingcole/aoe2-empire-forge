@@ -35,10 +35,17 @@
         // Population taken (#121): 0.5 as the Karambit Warrior, 2 as the Sannahya.
         ['pop',    'Population',    0.5,  0,      100,   i => i.pop != null],
         // #138: % of melee damage sent back to the attacker (Lamellar Armor: 25).
-        ['reflect', 'Melee damage reflected %', 1, 0,  100,   i => i.kind === 'unit'],
+        ['reflect', 'Reflects melee %', 1, 0,  100,   i => i.kind === 'unit'],
         // #139: seconds a Monk needs before it can convert this unit (War Elephant: 2).
-        ['convert_resist', 'Conversion resistance (s)', 1, 0, 100, i => i.kind === 'unit' && !i.no_convert],
+        ['convert_resist', 'Conversion delay (s)', 1, 0, 100, i => i.kind === 'unit' && !i.no_convert],
     ];
+    // The whole meaning, on hover, where the label is short to keep the rows even.
+    const STAT_TIPS = {
+        reflect: 'Melee damage reflected back to the attacker, in percent (Lamellar Armor: 25)',
+        convert_resist: 'Seconds a Monk must spend before it can convert this unit (War Elephant: 2)',
+        attack_delay: 'Seconds into the attack animation before the shot leaves',
+        min_range: 'Minimum range: too close and it can\'t attack',
+    };
     // The game's stat icons (static/icons/properties, as on the review step).
     const STAT_ICON = { hp: 'heart', attack: 'attack', melee: 'armor', pierce: 'pierce_armor',
                         range: 'range', min_range: 'range', reload: 'reload_time', attack_delay: 'reload_time', speed: 'speed',
@@ -166,7 +173,14 @@
         const dat = window.getDatPath ? window.getDatPath() : '';
         fetch('/api/builder/tree-lines?dat_path=' + encodeURIComponent(dat))
             .then(r => r.json())
-            .then(r => { if (r.status === 'ok') { lines = r; redecorate(); } })
+            .then(r => {
+                if (r.status !== 'ok') return;
+                lines = r;
+                // A tree line's later units are drawn at its other buildings
+                // once the tree knows the line ("Also train at").
+                if (Object.values(edits.unit_edits).some(e => (e.also_at || []).length)) window._ttRelayout?.();
+                else redecorate();
+            })
             .catch(() => {});
     }
 
@@ -233,6 +247,7 @@
         known[item.id] = [item, element_height];
         window._ttRelabel?.(item, element_height);
         lookImage(item);
+        linkBadge(item, element_height);
         const id = `${item.id}_edited`;
         document.getElementById(id)?.remove();
         if (!isEdited(item)) return;
@@ -270,13 +285,44 @@
         });
     }
 
+    // "Also train at": a chain at the bottom left of every node of the unit.
+    function linkBadge(item, element_height) {
+        const id = `${item.id}_linked`;
+        document.getElementById(id)?.remove();
+        if (!(item.linked || hasAlsoAt(item))) return;
+        const group = document.getElementById(item.id);
+        if (!group) return;
+        const ns = 'http://www.w3.org/2000/svg';
+        const g = document.createElementNS(ns, 'g');
+        g.setAttribute('id', id);
+        g.setAttribute('class', 'tt-link-badge');
+        const cx = item.x + 8, cy = item.y + element_height - 8;
+        g.innerHTML = `<title>${item.linked ? `Also trained here: the same unit as at the ${esc(item.linked.homeName)}`
+            : 'Also trained at another building'}</title>
+            <circle cx="${cx}" cy="${cy}" r="7"></circle>
+            <g transform="rotate(-45 ${cx} ${cy})">
+                <rect x="${cx - 5.5}" y="${cy - 2}" width="6" height="4" rx="2"></rect>
+                <rect x="${cx - 0.5}" y="${cy - 2}" width="6" height="4" rx="2"></rect></g>`;
+        group.insertBefore(g, document.getElementById(`${item.id}_overlay`));
+    }
+
     function redecorate() {
         for (const [item, eh] of Object.values(known)) decorate(item, eh);
     }
 
     function markSelected(item) {
         document.querySelectorAll('.node.tt-selected').forEach(n => n.classList.remove('tt-selected'));
+        document.querySelectorAll('.node.tt-twin').forEach(n => n.classList.remove('tt-twin'));
         if (item) document.getElementById(item.id)?.classList.add('tt-selected');
+        // The same unit drawn at its other buildings ("Also train at").
+        if (item && item.node_id !== undefined && (item.use_type === 'Unit')) {
+            for (const [other] of Object.values(known)) {
+                if (other.id !== item.id && other.use_type === 'Unit' && String(other.node_id) === String(item.node_id)
+                        && (other.linked || item.linked)) {
+                    document.getElementById(other.id)?.classList.add('tt-twin');
+                }
+            }
+        }
     }
 
     // ── "with cards" and "fully upgraded" ───────────────────────────────────
@@ -651,6 +697,104 @@
         if (selectId) current = { item: { id: selectId }, element_height: current?.element_height };
         window._ttCommit?.();
         window._ttRelayout?.();
+    }
+
+    // ── "Also train at" (added_lines.apply_also_train_at) ───────────────────
+    // The same unit from more buildings, Anarchy-style.  A tree line keeps it
+    // on its first unit (the Knight for the whole Knight line), an added line
+    // on the line; the tree draws the unit again there (main.js
+    // _applyAlsoTrainAt) as a linked node, which opens this same unit.
+    function lineHead(id) {
+        const b = lines.before[id] || [];
+        return b.length ? b[b.length - 1] : +id;
+    }
+    function lineOf(head) {
+        return [head, ...Object.keys(lines.before).filter(k => (lines.before[k] || []).includes(head)).map(Number)];
+    }
+    // {list, home, set(list), monk: offer "Counts as a Monk", asMonk, setMonk} for a node.
+    function alsoAtOf(item) {
+        const ref = item.added ? addedRef(item.node_id) : null;
+        if (ref) {
+            const { line } = ref;
+            if (line.from != null || line.replaces != null) return null;     // it follows its unit
+            return {
+                list: line.also_at || [], home: line.building, whole: null,
+                set(v) {
+                    if (v.length) line.also_at = v; else delete line.also_at;
+                    if (line.building !== 104 && !v.includes(104)) delete line.as_monk;
+                },
+                monk: tierBases(line).some(b => (catalog.byId[b] || {}).cls !== 18),
+                asMonk: line.as_monk !== false,
+                setMonk(on) { if (on) delete line.as_monk; else line.as_monk = false; },
+            };
+        }
+        if (kindOf(item) !== 'unit' || item.use_type !== 'Unit' || item.uu) return null;
+        const head = lineHead(item.node_id);
+        const e = unitEdit(head);
+        return {
+            list: e.also_at || [], home: item.linked ? item.linked.home : item.building_id, head,
+            whole: lineOf(head).length > 1 ? baseName(head) : null,
+            set(v) {
+                setUnitField(head, 'also_at', v.length ? v : null);
+                if (!v.includes(104)) setUnitField(head, 'as_monk', null);
+            },
+            monk: true, asMonk: e.as_monk !== false,
+            setMonk(on) { setUnitField(head, 'as_monk', on ? null : false); },
+        };
+    }
+    function hasAlsoAt(item) {
+        const a = item.add || item.uu || item.bupgrade ? null : alsoAtOf(item);
+        return !!(a && a.list.length);
+    }
+    function alsoAtHtml(item) {
+        const a = alsoAtOf(item);
+        const offer = a && window._ttAlsoBuildings ? window._ttAlsoBuildings(a.home) : [];
+        if (!a || (!offer.length && !a.list.length)) return '';
+        const names = Object.fromEntries(offer.map(b => [b.id, b.name]));
+        const nameOf = id => names[id] || baseName(id);
+        const free = offer.filter(b => !a.list.includes(b.id));
+        const ref = item.added ? addedRef(item.node_id) : null;
+        const homeName = window._ttBuildingName?.(a.home) || 'its own building';
+        return `<div class="tt-insp-section">Also train at</div>
+            ${a.list.length ? `<div class="tt-insp-chips">${a.list.map(id => `<span class="tt-insp-chip">
+                <i class="fa-solid fa-link"></i>${esc(nameOf(id))}
+                <button type="button" class="tt-insp-x" data-also-drop="${id}" title="Not trained at the ${esc(nameOf(id))}">×</button></span>`).join('')}</div>` : ''}
+            ${free.length ? `<div class="tt-insp-bonus-add"><select id="tt-also-add">
+                <option value="">${a.list.length ? 'And at…' : 'Add a building…'}</option>
+                ${free.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select></div>` : ''}
+            <div class="tt-insp-note">The same unit, not a copy: its upgrades, bonuses and anything you change here
+                reach it at every building${a.whole ? `, and the whole ${esc(a.whole)} line goes along` : ''}.
+                ${ref ? 'Its upgrades can be researched at each one too, as the Elite Konnik is at the Krepost.'
+                      : `Its upgrades stay at ${window._ttBuildingName?.(a.home) ? 'the ' : ''}${esc(homeName)}: they are the game's own, shared with every civ.`}</div>
+            ${a.list.includes(104) && a.monk ? `<label class="tt-insp-include">
+                <input type="checkbox" id="tt-also-as-monk" ${a.asMonk ? 'checked' : ''}>
+                <span>Counts as a Monk</span></label>
+            <div class="tt-insp-note">Gets the Monks' HP, speed and armour upgrades: Sanctity, Fervor, Orthodoxy and civ bonuses,
+                as the Warrior Priest does, wherever it is trained. Not the ones for converting, such as Block Printing's range.</div>` : ''}`;
+    }
+    function wireAlsoAt(item) {
+        const a = alsoAtOf(item);
+        if (!a) return;
+        const back = item.linked ? item.linked.homeId : item.id;
+        panel.querySelector('#tt-also-add')?.addEventListener('change', e => {
+            if (!e.target.value) return;
+            a.set([...a.list, +e.target.value]);
+            relayout(back);
+        });
+        panel.querySelectorAll('[data-also-drop]').forEach(b => b.addEventListener('click', () => {
+            a.set(a.list.filter(x => x !== +b.dataset.alsoDrop));
+            relayout(back);
+        }));
+        panel.querySelector('#tt-also-as-monk')?.addEventListener('change', e => {
+            a.setMonk(e.target.checked);
+            later();
+        });
+    }
+    // A linked node says whose it is.
+    function linkedNote(item) {
+        if (!item.linked) return '';
+        return `<div class="tt-insp-linked"><i class="fa-solid fa-link"></i><div>The same unit as at the
+            <b>${esc(item.linked.homeName)}</b>: anything you change here changes it there too.</div></div>`;
     }
 
     // preset: a suggested upgrade (added_lines.suggested_upgrades) — its name,
@@ -1348,6 +1492,12 @@
             <div class="tt-insp-row"><label class="tt-insp-label" for="tt-line-role">Computer player trains it as</label>
                 <select id="tt-line-role"><option value="">${auto ? `Automatic: ${esc(auto)}` : 'Automatic (no line found; the computer player won\'t train it)'}</option>${roles}</select></div>
             ${line.tiers.length > 1 ? `<div class="tt-insp-note">The computer player trains the first tier only: it researches just the upgrades it knows by name.</div>` : ''}
+            ${line.building === 104 && tierBases(line).some(b => (catalog.byId[b] || {}).cls !== 18) ? `<label class="tt-insp-include">
+                <input type="checkbox" id="tt-line-as-monk" ${line.as_monk === false ? '' : 'checked'}>
+                <span>Counts as a Monk</span></label>
+            <div class="tt-insp-note">Gets the Monks' HP, speed and armour upgrades: Sanctity, Fervor, Orthodoxy and civ bonuses,
+                as the Warrior Priest does. Not the ones for converting, such as Block Printing's range.</div>` : ''}
+            ${alsoAtHtml(item)}
             <div class="tt-insp-row tt-insp-baserow"><span class="tt-insp-label">${line.tiers.length < 2 ? 'Appearance'
                     : tierBases(line).every(b => b === line.base) ? 'Appearance (every tier)' : `Appearance (the ${esc(baseName(line.base))} tiers)`}</span>
                 <span class="tt-insp-basename">${line.appearance == null ? 'Its own'
@@ -1410,6 +1560,10 @@
         });
         panel.querySelector('#tt-line-role')?.addEventListener('change', e => {
             line.role = e.target.value === '' ? null : +e.target.value;
+            later();
+        });
+        panel.querySelector('#tt-line-as-monk')?.addEventListener('change', e => {
+            if (e.target.checked) delete line.as_monk; else line.as_monk = false;
             later();
         });
         panel.querySelector('#tt-line-desc')?.addEventListener('change', e => {
@@ -1485,10 +1639,12 @@
                           + ` · tier ${n + 1} of ${line.tiers.length}`} · ${AGE_NAMES[tier.age - 1]}</div>
                 </div>
             </div>
+            ${linkedNote(item)}
             ${lineSection(ref, item, defs && defs.status === 'ok' ? defs : null, repAges)}
             ${base && base.status === 'ok' && base.monk_skins ? monkLookRow(tier, base.monk_skins) : ''}
             <div id="tt-insp-body"></div>`;
         wireLine(ref, item);
+        wireAlsoAt(item);
         if (base && base.status === 'ok' && base.monk_skins) {
             // A Monk's look is a whole Monk skin, not another unit's (they
             // don't fit: APPEARANCE_KINDS), so its rows give way to the skin,
@@ -1721,12 +1877,14 @@
                     <div class="tt-insp-kind">${kind === 'tech' ? 'Technology' : kind === 'building' ? 'Building' : 'Unit'}</div>
                 </div>
             </div>
-            ${item.real && item.real.restore ? undoRow(item, name) : includeRow(item)}
+            ${item.linked ? linkedNote(item) : item.real && item.real.restore ? undoRow(item, name) : includeRow(item)}
             ${window._ttCanExtend?.(item) ? `<button type="button" class="tt-insp-reset" id="tt-insp-extend"
                 title="A further upgrade for this line, like the Imperial Skirmisher">Add an upgrade after it…</button>` : ''}
             ${window._ttCanReplace?.(item) ? `<button type="button" class="tt-insp-reset" id="tt-insp-replace"
                 title="Its upgrade gives another unit instead, like the Savar for the Paladin">Replace with another unit…</button>` : ''}
+            ${_isSelected(item) ? alsoAtHtml(item) : ''}
             <div id="tt-insp-body"><div class="tt-insp-loading">Loading stats…</div></div>`;
+        wireAlsoAt(item);
         panel.querySelector('#tt-insp-extend')?.addEventListener('click', () => extend(item));
         panel.querySelector('#tt-insp-replace')?.addEventListener('click', () => replace(item));
         const undo = panel.querySelector('#tt-insp-undo');
@@ -1923,8 +2081,8 @@
     // A field's most: the attack delay can't pass its animation's last frame.
     const statMax = (inf, f, max) => f === 'attack_delay' && inf.attack_delay_max != null ? inf.attack_delay_max : max;
 
-    function label(id, nm, base, edited) {
-        return `<label class="tt-insp-label" for="${id}">${esc(nm)}
+    function label(id, nm, base, edited, tip) {
+        return `<label class="tt-insp-label" for="${id}"${tip ? ` title="${esc(tip)}"` : ''}><span class="tt-insp-label-text">${esc(nm)}</span>
             <span class="tt-insp-base">${edited ? `game: ${esc(base)}` : ''}</span></label>`;
     }
 
@@ -1933,7 +2091,7 @@
         const rows = STAT_FIELDS.filter(f => f[5](inf)).map(([f, nm, step, min, max]) => {
             const id = `tt-insp-${f}`;
             max = statMax(inf, f, max);
-            return `<div class="tt-insp-row">${label(id, nm, inf[f], e[f] !== undefined)}
+            return `<div class="tt-insp-row">${label(id, nm, inf[f], e[f] !== undefined, STAT_TIPS[f])}
                 <div class="tt-insp-group"><span class="tt-insp-addon" aria-hidden="true">
                     ${statIcon(f)}</span>
                 ${numInput({ id, value: e[f], base: inf[f], step, min, max })}</div>
@@ -2387,6 +2545,7 @@
             else { current = null; mount(panel); }
         },
         addedLines: () => edits.added_lines,
+        lineOf,
         // The unit picker for other steps (#134: any unit as the starting
         // scout): every land unit in the game, by group, with a search.
         pickUnit: opts => openUnitPicker({ building: null, ...opts }),

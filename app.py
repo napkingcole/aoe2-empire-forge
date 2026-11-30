@@ -234,6 +234,19 @@ def _run_update_check():
 # the one-time "what's new" modal. Add the newest version at the top.
 CHANGELOG: dict[str, list[str]] = {
     "2.8.0": [
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Also train at.</strong> Train a unit at more than one building, the way Anarchy puts Huskarls in the Barracks: your added lines and the tech tree's own units. Both buttons are the same unit, marked with a chain on the tree; an added line's upgrades are researched at either building, like the Elite Konnik at the Castle and the Krepost",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Monastery units count as Monks</strong>, like the Warrior Priest: a line trained at the Monastery takes the Monks' HP, speed and armour upgrades and Monk bonuses, unless you untick it",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Each tier of an added line picks its own unit</strong>: a Norse Warrior, then the game's Berserk, then its Elite. <strong>Reset this line</strong> undoes every change to a tree line",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Your Units.</strong> Save added lines, line changes and unique units, reuse them in other civs, and share them. Saved lines come first in the “+ Add Unit” picker",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Damage over time and slow on hit</strong>, as cards and unique unit traits: the Liao Dao's bleed, Curare's poison, the White Feather Guard's slow",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Minimum range, melee damage reflection, attack delay and a charge attack</strong> on any unit, in the tree's unit panel and the unique unit's stats; reflection is a card too",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>The Monk line in the tree</strong>: added Monk tiers with their own skins and relic carriers. <strong>Revetments</strong>, the game's unused tech, makes Fortified Palisade Walls and 500 HP Fort Gates. The Chronicles civs' versions of standard units (Bowman, Lancer and more) are “+ Add Unit” picks",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Any land unit as the starting scout</strong>, with its name and stats; cards and tree nodes that wait on a researched tech",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Building Age Art.</strong> Keep one age's building look all game, or take a later age's look early: Imperial Age art from the Castle Age, or from the start. Or pick the look for each age yourself",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Age moves in the civ's text.</strong> A unit or tech made available an age earlier is listed as a civ bonus in game, in the game's own wording, with a per-move opt-out",
+        "<strong class=\"color-accent-2\">IMPROVED:</strong> <strong>The Appearance scene</strong> is taller and keeps every building at one size whatever you pick; the Monk and starting scout move, the waypoint flag waves and opens its picker. The civ view lists the civ's own units and where they train",
+        "<strong class=\"color-accent-2\">IMPROVED:</strong> <strong>A unit that switches modes</strong> (War Chariot, Ratha, Immortal) keeps each tier's other mode, and a unit's other form gets its own combat stats",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> Blast cards no longer cut trees, gold and stone; the custom unique units' names no longer show up in the lobby; Chronicles units and heroes appear in the pickers; Cuman Mercenaries train your finished unique unit; City Walls build in every direction; extensions of regional units build; a Gastraphetoros line fires its bolt, not a Hand Cannoneer's bullet",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Custom bonus auras.</strong> A building or unit boosts nearby units: work rate, speed, attack speed, regeneration, attack or armour, at the range you choose, the way the Caravanserai and Georgian churches do",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Extra projectiles and melee reach.</strong> Give ranged units and towers more arrows (a melee unique unit is left alone), or let melee units strike from further away, like the Kamayuk",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Bonus damage against any armour class</strong>, flat or as a percentage. A flat minus makes a penalty, as the Hand Cannoneer has against Condottieri",
@@ -3100,7 +3113,8 @@ def _render_scene_art(dat_path: str, slot: str, value: int, wait: bool = False) 
     still and renders the animation on a thread — the scene picks it up the
     next time it draws.  `wait` renders it here instead (the prewarm)."""
     import game_sprites
-    cached = _preview_path(dat_path, value, f"scene-{slot}")
+    kind = game_sprites.SCENE_CACHE_KIND.get(slot, f"scene-{slot}")
+    cached = _preview_path(dat_path, value, kind)
     if cached.exists():
         return cached
     dat = _get_dat(dat_path)
@@ -3123,7 +3137,7 @@ def _render_scene_art(dat_path: str, slot: str, value: int, wait: bool = False) 
                 finally:
                     _SCENE_ANIMATING.discard(key)
             threading.Thread(target=animate, daemon=True).start()
-        still = _preview_path(dat_path, value, f"scene-{slot}-still")
+        still = _preview_path(dat_path, value, f"{kind}-still")
         if still.exists():
             return still
         data = game_sprites.scene_webp(dat, dat_path, slot, value, still=True)
@@ -3142,7 +3156,8 @@ def api_scene_art_size(slot: str, value: int):
     dat_path = _resolve_dat_path(request.args.get("dat_path"))
     if slot not in game_sprites.SCENE_SLOTS or not dat_path:
         return jsonify({})
-    for kind in (f"scene-{slot}", f"scene-{slot}-still"):
+    base = game_sprites.SCENE_CACHE_KIND.get(slot, f"scene-{slot}")
+    for kind in (base, f"{base}-still"):
         cached = _preview_path(dat_path, value, kind)
         if cached.exists():
             with Image.open(cached) as im:

@@ -292,10 +292,23 @@ document.getElementById("civ-share-desc")?.addEventListener("input", e => {
 });
 
 document.getElementById("building-ages-select")?.addEventListener("change", e => {
-  if (e.target.value) draft.building_ages = e.target.value; else delete draft.building_ages;
+  const v = e.target.value;
+  if (v === "custom") {
+    // Start from what it was, so "Custom…" tweaks the preset rather than resetting it.
+    _setBuildingAges(_buildingAgePlan(draft.building_ages) || [1, 2, 3, 4]);
+    _showBuildingAgesCustom(true);
+  } else {
+    if (v) draft.building_ages = v; else delete draft.building_ages;
+    _showBuildingAgesCustom(false);
+  }
   saveDraft();
   renderScene();
 });
+document.querySelectorAll("#building-ages-custom select[data-age]").forEach(sel => sel.addEventListener("change", () => {
+  _setBuildingAges([1, 2, 3, 4].map(a => +document.getElementById(`building-age-${a}`).value));
+  saveDraft();
+  renderScene();
+}));
 
 document.getElementById("voice-select").addEventListener("change", e => {
   draft.language = parseInt(e.target.value, 10);
@@ -385,14 +398,52 @@ function _effectiveCivValue(raw, archValue) {
   return (typeof raw === "number" && raw >= 0) ? raw : _archRep(archValue);
 }
 
-// Buildings that keep one age's look (#146; civ_appender.BUILDING_AGE_LOOKS).
-const _BUILDING_AGES_FEUDAL = new Set(["keep_feudal", "feudal_from_start"]);
-const _BUILDING_AGES_TEXT = {
-  keep_feudal:        "Keep their Feudal Age look",
-  keep_castle:        "Keep their Castle Age look",
-  castle_from_feudal: "Castle Age look from the Feudal Age",
-  feudal_from_start:  "Feudal Age look from the start",
+// Building Age Art (#146; civ_schema.BUILDING_AGE_LOOKS): which age's art
+// the buildings wear in each age, [Dark, Feudal, Castle, Imperial].  A preset
+// by name, or a custom list of four ages.
+const _BUILDING_AGE_LOOKS = {
+  keep_dark:            [[1, 1, 1, 1], "Keep their Dark Age look"],
+  keep_feudal:          [[1, 2, 2, 2], "Keep their Feudal Age look"],
+  keep_castle:          [[1, 2, 3, 3], "Keep their Castle Age look"],
+  feudal_from_start:    [[2, 2, 2, 2], "Feudal Age look from the start"],
+  castle_from_feudal:   [[1, 3, 3, 3], "Castle Age look from the Feudal Age"],
+  castle_from_start:    [[3, 3, 3, 3], "Castle Age look from the start"],
+  imperial_from_castle: [[1, 2, 4, 4], "Imperial Age look from the Castle Age"],
+  imperial_from_feudal: [[1, 4, 4, 4], "Imperial Age look from the Feudal Age"],
+  imperial_from_start:  [[4, 4, 4, 4], "Imperial Age look from the start"],
 };
+const _AGE_WORDS = ["Dark", "Feudal", "Castle", "Imperial"];
+function _buildingAgePlan(v) {
+  if (typeof v === "string") return _BUILDING_AGE_LOOKS[v]?.[0] || null;
+  if (Array.isArray(v) && v.length === 4 && v.every(a => Number.isInteger(a) && a >= 1 && a <= 4)) {
+    return v.join() === "1,2,3,4" ? null : v;
+  }
+  return null;
+}
+// A plan into the draft: a preset's name when it is one (as civ_schema saves it).
+function _setBuildingAges(plan) {
+  const key = Object.keys(_BUILDING_AGE_LOOKS).find(k => _BUILDING_AGE_LOOKS[k][0].join() === plan.join());
+  if (plan.join() === "1,2,3,4") delete draft.building_ages;
+  else draft.building_ages = key || plan.slice();
+}
+function _showBuildingAgesCustom(on) {
+  const box = document.getElementById("building-ages-custom");
+  if (!box) return;
+  box.hidden = !on;
+  const plan = _buildingAgePlan(draft.building_ages) || [1, 2, 3, 4];
+  plan.forEach((a, i) => { const sel = document.getElementById(`building-age-${i + 1}`); if (sel) sel.value = String(a); });
+}
+// In words, as civ_schema.building_ages_text says it.
+function _buildingAgesText(v) {
+  const plan = _buildingAgePlan(v);
+  if (!plan) return "";
+  const key = Object.keys(_BUILDING_AGE_LOOKS).find(k => _BUILDING_AGE_LOOKS[k][0].join() === plan.join());
+  if (key) return _BUILDING_AGE_LOOKS[key][1];
+  return plan.map((a, i) => a === i + 1 ? null : `${_AGE_WORDS[a - 1]} Age art in the ${_AGE_WORDS[i]} Age`)
+    .filter(Boolean).join(", ");
+}
+// The scene draws the Town Center as the civ has it in the Castle Age.
+const _TC_SCENE_SLOT = { 1: "architecture_dark", 2: "architecture_feudal", 3: "architecture", 4: "architecture_imperial" };
 
 const SCENE_SLOTS = {
   architecture: {
@@ -401,8 +452,8 @@ const SCENE_SLOTS = {
     options: () => window._metaArchitectures || [],
     get:     () => draft.architecture ?? DEFAULT_ARCHITECTURE,
     set:     v => { draft.architecture = v; },
-    // A civ keeping its Feudal look (#146) shows the Feudal Town Center.
-    art:      v => _sceneArt(_BUILDING_AGES_FEUDAL.has(draft.building_ages) ? "architecture_feudal" : "architecture", v),
+    // The Town Center in the art the civ has in the Castle Age (#146).
+    art:      v => _sceneArt(_TC_SCENE_SLOT[(_buildingAgePlan(draft.building_ages) || [1, 2, 3, 4])[2]], v),
     fallback: v => `/static/img/scene/arch/tc_${v}.webp`,
     name:    v => (window._metaArchitectures || []).find(o => o.value === v)?.label || `#${v}`,
     caption: v => `${SCENE_SLOTS.architecture.name(v)} architecture`,
@@ -686,17 +737,23 @@ function renderScene() {
   updateSceneCaption();
 }
 
-// The game's sprites share one scale, so the scene draws them all at one: the
-// scale that fits the buildings across the stage, with the Town Center, Castle
-// and Monastery no taller than _SCENE_ROW_H.  A wonder doesn't set it — the
-// cathedrals' spires (Britons, Burgundians) shrank everything else to ants —
-// it stands at the same scale and is clipped at the stage's top edge, past
-// _SCENE_WONDER_H (the user's idea, 2026-10-23).  The units are drawn at that
-// scale times --scene-unit-boost (scene.css).  Buildings come at
-// _SCENE_BUILDING_SCALE of the sprite (game_sprites.SCENE_BUILDING_SCALE), so
-// their natural size is divided by it.  Bundled fallback pictures keep
-// scene.css's own sizes.
-const _SCENE_ROW_H = 245, _SCENE_WONDER_H = 300, _SCENE_MAX_SCALE = 0.5;
+// The game's sprites share one scale, so the scene draws them all at one —
+// and that scale comes from the stage's width alone, never from what is
+// picked: fitting the row to its contents made a wide wonder or a tall castle
+// shrink the Town Center to a miniature (the user, 2026-11-30).  The budget
+// is the widest Town Center, Castle and Monastery in the game (844, 876 and
+// 756 x the Monastery boost, measured 2026-11-30) plus _SCENE_WONDER_W for
+// the wonder, so the three always fit at the same size.  Everything is drawn
+// at that one scale, the wonder too: one wider than the room the others leave
+// runs off the stage's left edge, as its spire is clipped at the top past
+// _SCENE_WONDER_H (the user's idea, 2026-10-23) — shrinking it instead made
+// it change size whenever another building changed (the user, 2026-11-30).
+// The units are drawn at that scale times --scene-unit-boost (scene.css).
+// Buildings come at _SCENE_BUILDING_SCALE of the sprite
+// (game_sprites.SCENE_BUILDING_SCALE), so their natural size is divided by
+// it.  Bundled fallback pictures keep scene.css's own sizes.
+const _SCENE_WIDEST = { architecture: 844, castle: 876, monastery_skin_building: 756 };
+const _SCENE_WONDER_W = 750, _SCENE_WONDER_H = 300, _SCENE_MAX_SCALE = 0.5;
 const _SCENE_BUILDING_SCALE = 0.5;
 const _SCENE_BUILDINGS = ["wonder", "architecture", "monastery_skin_building", "castle"];
 function _sizeScene() {
@@ -720,11 +777,14 @@ function _sizeScene() {
   const css = getComputedStyle(stage);
   const monasteryBoost = parseFloat(css.getPropertyValue("--scene-monastery-boost")) || 1;
   const factor = img => img === imgOf("monastery_skin_building") ? monasteryBoost : 1;
-  const wide = game.reduce((w, i) => w + nat(i, "naturalWidth") * factor(i), 0);
-  const tall = Math.max(1, ...game.filter(i => i !== imgOf("wonder")).map(i => nat(i, "naturalHeight") * factor(i)));
-  let k = Math.min(_SCENE_MAX_SCALE, _SCENE_ROW_H / tall, wide ? avail / wide : _SCENE_MAX_SCALE);
+  const budget = _SCENE_WONDER_W + Object.entries(_SCENE_WIDEST)
+    .reduce((w, [key, px]) => w + px * factor(imgOf(key)), 0);
+  let k = Math.min(_SCENE_MAX_SCALE, avail / budget);
   if (!(k > 0)) k = _SCENE_MAX_SCALE;
-  const boost = parseFloat(css.getPropertyValue("--scene-unit-boost")) || 3;
+  // How far the row runs past the stage at that scale: the wonder (first in
+  // the row) gives it up at the left edge.
+  const overflow = Math.max(0, Math.round(game.reduce((w, i) => w + nat(i, "naturalWidth") * factor(i) * k, 0) - avail));
+  const boost = parseFloat(css.getPropertyValue("--scene-unit-boost")) || 2.25;
   const size = (img, scale) => {
     if (!img) return;
     const slot = img.closest(".scene-slot");
@@ -746,14 +806,26 @@ function _sizeScene() {
   };
   _SCENE_BUILDINGS.forEach(key => size(imgOf(key), k * factor(imgOf(key))));
   ["monk_skin", "starting_scout"].forEach(key => size(imgOf(key), k * boost));   // the flag: 60px (scene.css)
-  // The wonder's slot stops at _SCENE_WONDER_H and hides the rest (scene.css
-  // .is-clipped keeps the base, so only the top of a spire goes).
+  // The wonder's slot stops at the stage's top edge and hides the rest
+  // (scene.css .is-clipped keeps the base, so only the top of a spire goes).
+  // That edge is where the stage's min-height (scene.css, 580px: the user
+  // wanted more of each wonder, 2026-11-30) puts it above the row: the
+  // stage minus what stands below the row's foot (the units, the caption).
+  // Never under _SCENE_WONDER_H (a phone's shorter stage), and higher when
+  // another building is taller still: a fixed clip below a 330px Eastern
+  // European Castle left a strip of grass above the spire (the user).
   const wonder = imgOf("wonder");
   const slot = wonder?.closest(".scene-slot");
   if (slot) {
-    const clip = wonder.dataset.game && wonder.naturalWidth && nat(wonder, "naturalHeight") * k > _SCENE_WONDER_H;
+    const tallest = _SCENE_BUILDINGS.filter(key => key !== "wonder").map(imgOf).filter(shown)
+      .reduce((h, img) => Math.max(h, img.closest(".scene-slot").offsetHeight), 0);
+    const below = stage.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom;
+    const room = (parseFloat(css.minHeight) || 0) - below;
+    const top = Math.floor(Math.max(_SCENE_WONDER_H, tallest, room));
+    const clip = wonder.dataset.game && wonder.naturalWidth && nat(wonder, "naturalHeight") * k > top;
     slot.classList.toggle("is-clipped", Boolean(clip));
-    slot.style.height = clip ? `${_SCENE_WONDER_H}px` : "";
+    slot.style.height = clip ? `${top}px` : "";
+    slot.style.marginLeft = overflow ? `-${overflow}px` : "";
   }
 }
 window.addEventListener("resize", () => _sizeScene());
@@ -1157,7 +1229,7 @@ function populateReview() {
     _reviewRow("Name",         draft.alias || "<em class='text-danger'>Not set</em>"),
     _reviewRow("Tagline",      draft.tagline ? `${_esc(draft.tagline)} civilization` : "<em class='text-muted'>None</em>"),
     _reviewRow("Architecture", draft.architecture ? archName : "<em class='text-danger'>Not set</em>"),
-    _reviewRow("Buildings",    _BUILDING_AGES_TEXT[draft.building_ages] || "Change with each age"),
+    _reviewRow("Building Age Art", _esc(_buildingAgesText(draft.building_ages) || "Change with each age")),
     _reviewRow("Castle Skin",  castleName),
     _reviewRow("Wonder Skin",  wonderName),
     _reviewRow("Voice",        voiceName),
@@ -5671,7 +5743,11 @@ async function init() {
 
     bindScene();
     const agesSel = document.getElementById("building-ages-select");
-    if (agesSel) agesSel.value = _BUILDING_AGES_TEXT[draft.building_ages] ? draft.building_ages : "";
+    if (agesSel) {
+      const v = draft.building_ages;
+      agesSel.value = !_buildingAgePlan(v) ? "" : typeof v === "string" ? v : "custom";
+      _showBuildingAgesCustom(agesSel.value === "custom");
+    }
     renderScene();
     _scoutCustomDraw();          // its button shows when the unit is customised
 
