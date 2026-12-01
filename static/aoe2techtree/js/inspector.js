@@ -1196,8 +1196,9 @@
     }
 
     // The game's own upgrade after a building (#141, added_lines.BUILDING_UPGRADES):
-    // Revetments under the Palisade Wall.  One suggestion, so the "+" adds it
-    // at the game's price and opens its panel.
+    // Revetments under the Palisade Wall.  Its node is always in the tree,
+    // crossed out until switched on; on, it takes the game's price and opens
+    // its panel.
     async function addBuildingUpgrade(item) {
         const inf = await info('building', item.node_id);
         const up = inf && inf.status === 'ok' ? (inf.building_upgrades || [])[0] : null;
@@ -1205,10 +1206,39 @@
         edits.building_upgrades.push({ id: up.id, age: up.age, cost: { ...up.cost }, time: up.time });
         relayout(`Building_${up.to}_${up.to}`);
     }
+    // Shift-click on its node (main.js _toggleNode): on at the game's price, or off.
+    function toggleBuildingUpgrade(bup) {
+        if (edits.building_upgrades.some(b => b.id === bup.id)) {
+            edits.building_upgrades = edits.building_upgrades.filter(b => b.id !== bup.id);
+            relayout();
+        } else addBuildingUpgrade({ node_id: bup.from });
+    }
+
+    // Off: what it would do, and a button to add it.
+    function renderBuildingUpgradeOff(item) {
+        info('building', item.bupgrade.from).then(inf => {
+            if (!current || current.item !== item) return;
+            const up = (inf && inf.building_upgrades || []).find(u => u.id === item.bupgrade.id) || {};
+            const price = Object.entries(up.cost || {}).map(([r, a]) => `${a} ${r}`).join(', ');
+            panel.innerHTML = `<div class="tt-insp-head">
+                    <img class="tt-insp-icon" src="${_imgroot}/Building/${item.picture_index}.png" alt="">
+                    <div>
+                        <div class="tt-insp-title">${esc(item.name)}</div>
+                        <div class="tt-insp-kind">Upgrade after the ${esc(inf && inf.name || '')} · not in this civ</div>
+                    </div>
+                </div>
+                <div class="tt-insp-note">The game's own ${esc(up.tech || '')}, which no civilization in the game has:
+                    researched at the Town Center, it makes every ${esc(inf && inf.name || '')} a ${esc(item.name)}
+                    (twice the HP), and every Palisade Gate a Fort Gate (500 HP, a Palisade Gate's price).
+                    ${price ? `It costs ${esc(price)}${up.time ? ` and takes ${up.time} s` : ''}; you can change that once it's added.` : ''}</div>
+                <button type="button" class="tt-insp-reset" id="tt-bu-add">Add this upgrade</button>`;
+            panel.querySelector('#tt-bu-add').addEventListener('click', () => addBuildingUpgrade({ node_id: item.bupgrade.from }));
+        });
+    }
 
     function renderBuildingUpgrade(item) {
         const bu = edits.building_upgrades.find(b => b.id === item.bupgrade.id);
-        if (!bu) { current = null; return mount(panel); }
+        if (!bu) return renderBuildingUpgradeOff(item);
         const focused = focusKey(document.activeElement);
         const scrollTop = panel.scrollTop;
         info('building', item.bupgrade.from).then(inf => {
@@ -2590,6 +2620,7 @@
             return (catalog.byId[id] || {}).name || null;
         },
         buildingUpgrades: () => edits.building_upgrades,
+        toggleBuildingUpgrade,
         realUnits,
         realReplacements,
         addedTip,

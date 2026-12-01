@@ -612,7 +612,10 @@ function _useTypeKey(useType) {
 }
 
 function _isSelected(item) {
-    if (item.added || item.add || item.uu || item.bupgrade || item.linked) return true;     // added lines, unique units and building upgrades are in by being there
+    // A building upgrade is drawn whether the civ has it or not (Revetments, so
+    // players see it's there); on when it's among the edits' building_upgrades.
+    if (item.bupgrade) return !item.bupgrade.off;
+    if (item.added || item.add || item.uu || item.linked) return true;     // added lines and unique units are in by being there
     if (item.use_type === 'Building' && HARD_ALWAYS_ON_BUILDINGS.has(item.node_id)) return true;
     const key = _useTypeKey(item.use_type);
     if (!key) return true;  // unknown types treated as always-selected
@@ -1044,7 +1047,8 @@ function _toggleNode(item, element_height) {
     // An added line is removed from its panel, a "+" only adds, and a unique
     // unit is changed or removed from its own.
     // A unit drawn again where it's also trained goes with its own node.
-    if (item.added || item.add || item.uu || item.bupgrade || item.linked) return;
+    if (item.bupgrade) return window.ttInspector?.toggleBuildingUpgrade(item.bupgrade);
+    if (item.added || item.add || item.uu || item.linked) return;
     // A real unit a "+" added: off takes it out (its Elite with it), so its
     // node goes; the "+" brings it back.
     // A replacement (the Savar for the Paladin) gives the line back.
@@ -1488,9 +1492,8 @@ function drawItem(itemToDraw, element_height, tree_height, draw) {
             }
         });
     if (_canEdit) window.ttInspector?.decorate(itemToDraw, element_height);
-    if (_canEdit && ((itemToDraw.use_type === 'Unit' && _ADD_LINE_BUILDINGS.has(itemToDraw.building_id)
-            && !_SIEGE_ONLY_BUILDINGS.has(itemToDraw.building_id))
-            || (itemToDraw.use_type === 'Building' && _BUILDING_UPGRADES[itemToDraw.node_id]))) {
+    if (_canEdit && itemToDraw.use_type === 'Unit' && _ADD_LINE_BUILDINGS.has(itemToDraw.building_id)
+            && !_SIEGE_ONLY_BUILDINGS.has(itemToDraw.building_id)) {
         _drawExtendButton(item, itemToDraw, element_height);
     }
 }
@@ -1501,12 +1504,6 @@ function _canExtend(item) {
     if (item.linked) return false;           // extended at its own building
     // An added line's last tier: one more tier, if the line has room.
     if (item.added) return _canEdit && !!window.ttInspector?.canAddTier(item.node_id);
-    // A building the game has an upgrade for (#141): once, while it's in the tree.
-    if (item.use_type === 'Building') {
-        const up = _BUILDING_UPGRADES[item.node_id];
-        return _canEdit && !!up && _isSelected(item)
-            && !(window.ttInspector?.buildingUpgrades() || []).some(b => b.id === up.id);
-    }
     if (!_canEdit || item.use_type !== 'Unit' || !_isSelected(item)
             || !_ADD_LINE_BUILDINGS.has(item.building_id)) return false;
     const next = _successorIndex[`${item.building_id}_${item.node_id}`] || [];
@@ -1626,16 +1623,21 @@ const _SIEGE_ONLY_BUILDINGS = new Set([82]);
 // the Fortified Wall hangs under the Stone Wall; its research (the Town
 // Center) is set on its panel.
 const _BUILDING_UPGRADES = {
-    72: { id: 'revetments', to: 119, name: 'Fortified Palisade Wall', picture: 30 },
+    72: { id: 'revetments', to: 119, name: 'Fortified Palisade Wall', picture: 30, age: 2 },
 };
 
 function _applyBuildingUpgrades(treeData) {
+    // Every upgrade is drawn while editing, crossed out until switched on
+    // (the user, 2026-12-01: so it's plain the Palisade Wall can be upgraded);
+    // elsewhere only the civ's own.
     const added = window.ttInspector ? window.ttInspector.buildingUpgrades() : [];
-    for (const bu of added) {
-        const from = Object.keys(_BUILDING_UPGRADES).map(Number).find(k => _BUILDING_UPGRADES[k].id === bu.id);
-        const spec = _BUILDING_UPGRADES[from];
+    for (const [fromKey, spec] of Object.entries(_BUILDING_UPGRADES)) {
+        const from = Number(fromKey);
+        const bu = added.find(b => b.id === spec.id);
+        if (!bu && !_canEdit) continue;
+        const age = bu ? bu.age : spec.age;
         const at = treeData.buildings.findIndex(b => b.node_id === from && b.use_type === 'Building');
-        if (!spec || at < 0 || (_canEdit && !_isSelected(treeData.buildings[at]))) continue;
+        if (at < 0 || (_canEdit && !_isSelected(treeData.buildings[at]))) continue;
         const parent = treeData.buildings[at];
         // Its own column, right of the stack it hangs from: the Palisade Wall's
         // column already holds the gates and the stone walls in every age.
@@ -1643,12 +1645,12 @@ function _applyBuildingUpgrades(treeData) {
         while (end < treeData.buildings.length && !hasItemsInGrid(treeData.buildings[end])
                && treeData.buildings[end].building_in_new_column !== true) end++;
         treeData.buildings.splice(end, 0, {
-            age_id: bu.age, building_id: spec.to, building_in_new_column: true,
+            age_id: age, building_id: spec.to, building_in_new_column: true,
             building_upgraded_from_id: from, help_string_id: -1, id: `Building_${spec.to}_${spec.to}`,
             link_id: from, link_node_type: 'BuildingNonTech', name: spec.name, name_string_id: -1,
             node_id: spec.to, node_status: 'ResearchRequired', node_type: 'BuildingNonTech',
-            picture_index: spec.picture, row: Math.max((bu.age - 1) * 2, parent.row),
-            use_type: 'Building', grid: Array.from({ length: 8 }, () => [null]), bupgrade: { id: bu.id, from },
+            picture_index: spec.picture, row: Math.max((age - 1) * 2, parent.row),
+            use_type: 'Building', grid: Array.from({ length: 8 }, () => [null]), bupgrade: { id: spec.id, from, off: !bu },
         });
     }
 }
