@@ -731,7 +731,7 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
     built: {id, building, role, units, techs, names, sids, tech_sids, ages,
     button, strings: (extra_unit_strings, extra_tech_strings)}."""
     from civ_appender import (_OWN_STRING_NAMES, _append_effect, _append_tech, _display_name,
-                              _editor_sid, _every_civ, _make_tech, appearance_ok, copy_unit_look,
+                              _editor_sid, _every_civ, _make_tech, appearance_ok, copy_unit_look, look_units,
                               copy_monk_look, copy_unit_skin, look_elite, monk_skin_units,
                               skin_source_civ, unit_label)
     from civ_overrides import (carry_to_form, form_look, form_partner, link_relic_pair, read_unit_stats,
@@ -990,6 +990,7 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
             defaults += default_names(tiers[start]["name"] or game_name(bases[start]), length)
         names = [t["name"] or d for t, d in zip(tiers, defaults)]
         look = line.get("appearance")
+        look_civ = line.get("appearance_civ")             # one civ's version of the look (#159)
         look_last = look_elite(dat, look) if look is not None else None
         desc = (line.get("description") or "").replace("\\", " ").replace('"', '\\"')
         if hk_train is None:
@@ -1052,13 +1053,18 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
                 if fu is not None and "attack_delay" in (edits.get("form") or {}):
                     write_attack_delay(fu, dat.graphics, edits["form"]["attack_delay"])
             wear = tier.get("appearance")                 # this tier's own look, else the line's
+            wear_civ = tier.get("appearance_civ")
             if wear is None and n < k0:                   # a tier of another unit wears its own
                 wear = look_last if (n == k0 - 1 and look_last is not None) else look
-            if wear is not None:
-                if appearance_ok(template[wear], u):
-                    copy_unit_look(template[wear], u, dat.graphics)
-                    if fu is not None and appearance_ok(template[form_look(template, wear)], fu):
-                        copy_unit_look(template[form_look(template, wear)], fu, dat.graphics)
+                wear_civ = look_civ
+            lu = look_units(dat, wear_civ) if wear is not None else None
+            if wear is not None and lu is None:
+                warnings.append(f"{names[n]}: no {wear_civ} civ in this game to take its look from — kept its own")
+            elif wear is not None:
+                if appearance_ok(lu[wear], u):
+                    copy_unit_look(lu[wear], u, dat.graphics)
+                    if fu is not None and appearance_ok(lu[form_look(lu, wear)], fu):
+                        copy_unit_look(lu[form_look(lu, wear)], fu, dat.graphics)
                 else:
                     warnings.append(f"{names[n]}: {unit_label(dat, 0, wear)}'s look doesn't fit "
                                     "(not the same kind and size) — kept its own")
@@ -1122,6 +1128,13 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
                 EffectCommand(type=EC_ENABLE, a=ids[0], b=1, c=-1, d=0.0)]))
             avail_tech = _make_tech(f"{names[0]} (available)", avail, civ_index,
                                     age_req=AGE_TECHS.get(tiers[0]["age"], -1))
+            # "Also needs" (#161), as a tree unit's (#144): the line waits for
+            # that tech too.  Our own tech, so no private copy is needed.
+            need = (tiers[0].get("edits") or {}).get("needs")
+            if need is not None and 0 <= need < len(dat.techs):
+                from civ_overrides import _with_need
+                _with_need(dat, civ_index, avail_tech, need)
+                print(f"       {names[0]}: waits for {dat.techs[need].name} ({need})")
             techs = [_append_tech(dat, avail_tech)]
         else:
             techs = []

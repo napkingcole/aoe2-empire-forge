@@ -105,7 +105,10 @@ _ARCH_REP_CIVS = [3, 1, 5, 8, 15, 7, 20, 22, 25, 28, 33, 21, 11]
 # 12 = South American (Inca), 13 = Nordic (Vikings).  icon_set 13 is NEW in
 # Viking Sagas — before it the Vikings were Central European (icon_set 1).
 _ARCH_BUILDING_CLASSES = frozenset({3, 52, 27, 39})   # Building, Wall, Gate, Tower
-_ARCH_MOBILE_CLASSES   = frozenset({59, 18, 43, 19, 22})
+# King/Cart/Merchant, Monk, Monk with Relic, Trade Cart, warship, and the Trade
+# Cog (2) and Transport Ship (20): both have the warships' per-architecture art
+# and were missed until 2026-12-01 (every custom civ sailed the Britons').
+_ARCH_MOBILE_CLASSES   = frozenset({59, 18, 43, 19, 22, 2, 20})
 # Units the class filters miss but that still carry regional art.  Unit 134
 # (MONKX_D) is the dead Monk's corpse, left by both the Monk (125) and the Monk
 # carrying a relic (286, class 43, swept in by class): its class (11) is shared
@@ -3574,6 +3577,17 @@ def copy_unit_skin(ref, dst) -> None:
 def skin_source_civ(dat: DatFile, civ_name: str):
     """The civ named `civ_name`, as the game shipped it, or None."""
     return next((c for c in [*_original_civs(dat).values(), *dat.civs] if c.name == civ_name), None)
+
+
+def look_units(dat: DatFile, civ_name: str | None):
+    """Where a look's units come from: a civ's own versions when the look
+    names one (`appearance_civ`, #159: the Athenians' Hand Cannoneer is the
+    Gastraphetoros), else the game's plain ones.  None for a civ this game
+    doesn't have."""
+    if not civ_name:
+        return dat.civs[0].units
+    src = skin_source_civ(dat, civ_name)
+    return src.units if src is not None else None
 
 
 # The Chronicles civs draw their own version of many shared units under the
@@ -7795,6 +7809,8 @@ def _copy_architecture(src_civ, dst_civ) -> None:
                 dst.dead_fish.walking_graphic = src.dead_fish.walking_graphic
             if src.type_50 is not None and dst.type_50 is not None:
                 dst.type_50.attack_graphic = src.type_50.attack_graphic
+            if src.creatable is not None and dst.creatable is not None:
+                dst.creatable.garrison_graphic = src.creatable.garrison_graphic   # a loaded Transport Ship
             if src.bird is not None and dst.bird is not None:
                 if cls == 19:
                     for st, dt in zip(src.bird.tasks, dst.bird.tasks):
@@ -8110,18 +8126,27 @@ def copy_monk_look(src, dst) -> None:
 # between same-kind units in a full diff (Knight/Lancelot, Archer/Einar,
 # Militia/Wallace, Cavalry Archer/Genghis Khan), plus the selection box.  Not
 # copied: sounds (the voice axis, assign_all_languages), the collision box,
-# projectile and every stat.
-APPEARANCE_KINDS = (6, 0, 12, 36)    # infantry, foot archers, cavalry, cavalry archers
+# projectile and every stat — except a look from the other ranged kind (an
+# archer dressed as a gunner fires a bullet, #159).
+# Kind -> the kinds whose looks it may wear.  The ranged kinds share (#159, the
+# user's call 2026-12-01: a Hand Cannoneer line may look like any ranged unit);
+# the selection box below still keeps a foot archer off a horse.
+_APPEARANCE_GROUPS = {6: (6,), 12: (12,), 0: (0, 44, 36, 23), 44: (0, 44, 36, 23),
+                      36: (0, 44, 36, 23), 23: (0, 44, 36, 23)}
+APPEARANCE_KINDS = tuple(_APPEARANCE_GROUPS)   # infantry, cavalry, archers, gunners, cav archers, mounted gunners
 APPEARANCE_SIZE_SLACK = 0.05         # selection box: a Knight can't wear an elephant
 
 
 def appearance_ok(src, dst) -> bool:
-    """May `dst` (a UU) wear `src`'s look?  The same kind, one of
-    APPEARANCE_KINDS, and art of the same size, so it fits the hitbox it is
-    drawn over.  Size is the selection box (outline): an elephant's collision
-    radius is a horse's 0.25, but its box is 0.6 to a horse's 0.4."""
-    return bool(src is not None and dst is not None and src.id != dst.id
-                and src.class_ == dst.class_ and dst.class_ in APPEARANCE_KINDS
+    """May `dst` (a UU) wear `src`'s look?  A kind it may wear
+    (_APPEARANCE_GROUPS: any ranged look on any ranged unit) and art of the
+    same size, so it fits the hitbox it is drawn over.  Size is the selection
+    box (outline): an elephant's collision radius is a horse's 0.25, but its
+    box is 0.6 to a horse's 0.4.  `src` may be another civ's version of `dst`'s
+    own unit (the Athenians' Hand Cannoneer, the Gastraphetoros), so a look is
+    refused for being the same unit only when it is the same object."""
+    return bool(src is not None and dst is not None and src is not dst
+                and src.class_ in _APPEARANCE_GROUPS.get(dst.class_, ())
                 and abs(src.outline_size_x - dst.outline_size_x) <= APPEARANCE_SIZE_SLACK + 1e-6
                 and src.dead_fish is not None and src.type_50 is not None
                 and src.dead_fish.walking_graphic >= 0 and src.type_50.attack_graphic >= 0)
@@ -8216,6 +8241,12 @@ def copy_unit_look(src, dst, graphics=None) -> None:
     dst.type_50.attack_graphic_2  = src.type_50.attack_graphic_2
     # Where an archer's arrow leaves the sprite: the bow is drawn elsewhere.
     dst.type_50.graphic_displacement = src.type_50.graphic_displacement
+    # A bow fires arrows and a gun bullets: across the two ranged kinds the
+    # missile goes with the look (#159; within one kind it stays the unit's own).
+    if (src.class_ in (44, 23)) != (dst.class_ in (44, 23)) and src.class_ in _APPEARANCE_GROUPS[0]:
+        dst.type_50.projectile_unit_id = src.type_50.projectile_unit_id
+        if src.creatable is not None and dst.creatable is not None:
+            dst.creatable.secondary_projectile_unit = src.creatable.secondary_projectile_unit
     if src.creatable is not None and dst.creatable is not None:
         dst.creatable.idle_attack_graphic = src.creatable.idle_attack_graphic
         # A second attack (the Fire Archer's volley at buildings is a charge

@@ -505,7 +505,9 @@ def write_charge(u, spec: dict) -> None:
     Defensive Charge (#125), as the game's own: type 5 "ignore melee attack" is
     the Iron Pagoda (1 stored, back every 40 s), type 4 "agility" the Shrivamsha
     Rider's projectile dodge (5 stored, one back every 4 s); `defense_recharge`
-    the seconds per charge.  Charging is passive (event 0).  A unit has one
+    the seconds per charge, `defense_stored` how many it holds at most (#158:
+    the dodges in a row; max_charge, 1 and 5 in vanilla).  Charging is passive
+    (event 0).  A unit has one
     charge, so a Defensive Charge wins over a Charge Attack in the same spec."""
     if u.creatable is None:
         return
@@ -518,6 +520,7 @@ def write_charge(u, spec: dict) -> None:
     if kind in _DEFENSE_CHARGES:
         ctype, stored, secs = _DEFENSE_CHARGES[kind]
         secs = float(spec.get("defense_recharge") or secs)
+        stored = int(spec.get("defense_stored") or stored)
         u.creatable.max_charge    = float(stored)
         u.creatable.recharge_rate = 1.0 / max(secs, 0.1)
         u.creatable.charge_event  = 0
@@ -1375,7 +1378,8 @@ def _apply_unit_skins(dat, slot: int, overrides: dict, civ_result: dict) -> int:
     and unpacked).  Same unit ids, so every tech, card and AI rule that names
     the unit still does.  The name is the edit's own "name" (the page sets it
     with the look).  Returns the number of units dressed."""
-    from civ_appender import appearance_ok, copy_unit_look, copy_unit_skin, skin_source_civ, unit_label
+    from civ_appender import (appearance_ok, copy_unit_look, copy_unit_skin, look_units, skin_source_civ,
+                              unit_label)
     from civ_schema import norm_unit_edits
     units, n = dat.civs[slot].units, 0
     _shown = lambda u: unit_label(dat, slot, u.id)   # noqa: E731
@@ -1386,17 +1390,19 @@ def _apply_unit_skins(dat, slot: int, overrides: dict, civ_result: dict) -> int:
             # Another unit's look (the Crusader Knight on the Knight), as an
             # added line wears one: same kind and size, or it doesn't fit.
             look = e["appearance"]
-            src = dat.civs[0].units[look] if look < len(dat.civs[0].units) else None
+            lu = look_units(dat, e.get("appearance_civ"))     # one civ's version of it (#159)
+            src = lu[look] if lu is not None and look < len(lu) else None
             if src is not None and appearance_ok(src, units[uid]):
                 copy_unit_look(src, units[uid], dat.graphics)
                 n += 1
                 p = switch_partner(units, uid)
                 if p is not None:
-                    other = dat.civs[0].units[form_look(dat.civs[0].units, look)]
+                    other = lu[form_look(lu, look)]
                     if appearance_ok(other, units[p]):
                         copy_unit_look(other, units[p], dat.graphics)
                         n += 1
-                print(f"       {_shown(units[uid])}: {unit_label(dat, 0, look)}'s look")
+                print(f"       {_shown(units[uid])}: {unit_label(dat, 0, look)}'s look"
+                      + (f" (the {e['appearance_civ']}' version)" if e.get("appearance_civ") else ""))
             else:
                 civ_result.setdefault("warnings", []).append(
                     f"{_shown(units[uid])}: unit {look}'s look doesn't fit (not the same kind and size) — kept its own")

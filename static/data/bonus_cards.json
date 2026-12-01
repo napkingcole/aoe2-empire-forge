@@ -3610,9 +3610,9 @@
   "463": {
     "type": "dual",
     "heading": "-50%",
-    "stat": "Bombard Tower and Elite Cannon Galleon upgrades cost",
+    "stat": "Gunpowder technologies cost",
     "entity": "bombard_tower",
     "entity2": "cannon_galleon",
-    "description": "Gunpowder techs"
+    "description": "Bombard Tower, Elite Cannon Galleon"
   }
 }

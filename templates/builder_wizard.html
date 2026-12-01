@@ -891,9 +891,15 @@
                   <input type="text" id="ua-defense-secs" class="form-control form-control-sm"
                          pattern="[0-9]*\.?[0-9]*" inputmode="decimal" placeholder="40" autocomplete="off">
                 </div>
+                <div style="width:110px;">
+                  <label class="form-label mb-1" for="ua-defense-stored" style="font-size:.72rem; color:var(--accent-3);">Stored (max)</label>
+                  <input type="text" id="ua-defense-stored" class="form-control form-control-sm"
+                         pattern="[0-9]*" inputmode="numeric" placeholder="1" autocomplete="off">
+                </div>
               </div>
               <div class="form-text mt-1"><em>One melee hit</em>: the next melee attack does no damage, as the Iron Pagoda's (every 40 s; 30 s Elite).
-                <em>Projectiles</em>: dodges one, storing up to 5, as the Shrivamsha Rider (one back every 4 s).</div>
+                <em>Projectiles</em>: dodges one, storing up to 5, as the Shrivamsha Rider (one back every 4 s).
+                <em>Stored</em>: how many it can use in a row before it has to recharge.</div>
             </div>
           </div>
 

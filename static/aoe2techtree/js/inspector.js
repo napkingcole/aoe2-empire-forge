@@ -274,7 +274,7 @@
         const wear = unitEdit(item.node_id).appearance;
         if (!img.dataset.own) img.dataset.own = img.getAttribute('href') || img.getAttribute('xlink:href') || '';
         const set = url => { img.setAttribute('href', url); img.setAttributeNS('http://www.w3.org/1999/xlink', 'href', url); };
-        if (!skin && wear != null) return set(unitImage(wear));
+        if (!skin && wear != null) return set(lookImg(wear, unitEdit(item.node_id).appearance_civ));
         if (!skin) {
             if ((img.getAttribute('href') || '') !== img.dataset.own) set(img.dataset.own);
             return;
@@ -585,14 +585,27 @@
         const r = skinRow(id, line.skin);
         return r ? r.name.replace(` (${line.skin})`, '') : baseName(id);
     }
+    // A look: a unit, or one civ's version of it (appearance_civ, #159: the
+    // Gastraphetoros is the Athenians' Hand Cannoneer).
+    function lookEntry(id, civ) {
+        return civ ? (catalog.units || []).find(u => u.id === id && u.skin === civ) : catalog.byId[id];
+    }
+    function lookName(id, civ) { const r = lookEntry(id, civ); return r ? r.name : `unit ${id}`; }
+    function lookImg(id, civ) {
+        const r = civ ? lookEntry(id, civ) : null;
+        return r ? `/api/unit-icon/${id}?civ=${r.civ_index}&${datQuery().slice(1)}` : unitImage(id);
+    }
+    function looksHave(looks, id, civ) { return looks.some(l => l.id === id && (l.skin || null) === (civ || null)); }
     function lineImage(line, n) {
-        const own = n != null && line.tiers[n] ? line.tiers[n].appearance : null;
+        const t = n != null ? line.tiers[n] : null;
+        const own = t ? t.appearance : null;
         const b = tierBase(line, n);
         const civ = line.skin ? (catalog.units || []).find(u => u.skin === line.skin) : null;
         if (own == null && civ && (b !== line.base || line.appearance == null)) {
             return `/api/unit-icon/${b}?civ=${civ.civ_index}&${datQuery().slice(1)}`;
         }
-        return unitImage(own ?? (b === line.base ? line.appearance ?? line.base : b));
+        if (own != null) return lookImg(own, t.appearance_civ);
+        return b === line.base && line.appearance != null ? lookImg(line.appearance, line.appearance_civ) : unitImage(b);
     }
     function tierIcon(line, n) { return baseIcon(tierBase(line, n)); }
 
@@ -1021,7 +1034,7 @@
                     <img class="uu-card-icon" src="${esc(k.img)}" alt="" loading="lazy">
                     <div class="uu-card-name">${esc(k.name)}</div>
                     <div class="tt-pick-stats">${esc(k.sub)}</div></div>`).join('');
-            grid.innerHTML = own + list.map(u => `<div class="uu-card${u.id === opts.current && !u.skin ? ' selected' : ''}" data-pick="${u.id}"
+            grid.innerHTML = own + list.map(u => `<div class="uu-card${u.id === opts.current && (u.skin || null) === (opts.currentCiv || null) ? ' selected' : ''}" data-pick="${u.id}"
                     ${u.skin ? `data-skin="${esc(u.skin)}"` : ''} title="${esc(u.name)}${u.skin ? ` — the ${esc(u.skin)}' version` : ''}">
                     ${typeof _previewBtnHtml === 'function' ? _previewBtnHtml(u.id, u.name, u.skin ? u.civ_index : null) : ''}
                     ${badge(u.group)}
@@ -1333,8 +1346,9 @@
                     if (base === tierBase(line, ctx.n - 1)) delete tier.base;
                     else tier.base = base;
                     looksFor(base).then(looks => {
-                        if (tier.appearance != null && !looks.some(l => l.id === tier.appearance)) {
+                        if (tier.appearance != null && !looksHave(looks, tier.appearance, tier.appearance_civ)) {
                             delete tier.appearance;
+                            delete tier.appearance_civ;
                             relayout(tierItemId(line, ctx.n));
                         }
                     });
@@ -1345,8 +1359,9 @@
                     if (preset && preset.skin) line.skin = preset.skin; else delete line.skin;
                     // A look must fit the new base's kind and size; the build drops one that doesn't.
                     looksFor(base).then(looks => {
-                        if (line.appearance != null && !looks.some(l => l.id === line.appearance)) {
+                        if (line.appearance != null && !looksHave(looks, line.appearance, line.appearance_civ)) {
                             line.appearance = null;
+                            delete line.appearance_civ;
                             relayout(tierItemId(line, ctx.n || 0));
                         }
                     });
@@ -1461,7 +1476,6 @@
         const roleName = id => (catalog.roles.find(r => r.id === id) || {}).name;
         const auto = defs && defs.default_role != null ? roleName(defs.default_role) || `line ${defs.default_role}` : null;
         const roles = catalog.roles.map(r => `<option value="${r.id}" ${r.id === line.role ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
-        const look = line.appearance != null ? catalog.byId[line.appearance] : null;
         const swap = line.replaces != null;
         const was = swap ? (item.added.replacesName || baseName(line.replaces)) : '';
         return `<div class="tt-insp-line">
@@ -1501,15 +1515,14 @@
             <div class="tt-insp-row tt-insp-baserow"><span class="tt-insp-label">${line.tiers.length < 2 ? 'Appearance'
                     : tierBases(line).every(b => b === line.base) ? 'Appearance (every tier)' : `Appearance (the ${esc(baseName(line.base))} tiers)`}</span>
                 <span class="tt-insp-basename">${line.appearance == null ? 'Its own'
-                    : esc(look ? look.name : `unit ${line.appearance}`)}</span>
+                    : esc(lookName(line.appearance, line.appearance_civ))}</span>
                 <button type="button" class="tt-insp-link" id="tt-line-look">change</button></div>
             ${line.tiers.length > 1 ? (() => {
                 const own = line.tiers[n].appearance;
-                const ol = own != null ? catalog.byId[own] : null;
                 const sameUnit = tierBase(line, n) === line.base;
                 return `<div class="tt-insp-row tt-insp-baserow"><span class="tt-insp-label">This tier's look</span>
                 <span class="tt-insp-basename">${own == null ? (sameUnit ? 'The same as every tier' : 'Its own')
-                    : esc(ol ? ol.name : `unit ${own}`)}</span>
+                    : esc(lookName(own, line.tiers[n].appearance_civ))}</span>
                 <button type="button" class="tt-insp-link" id="tt-tier-look">change</button></div>`;
             })() : ''}
             <button type="button" class="tt-insp-reset" id="tt-line-save"><i class="fa-solid fa-bookmark me-1"></i>Save to your units</button>
@@ -1573,9 +1586,11 @@
         panel.querySelector('#tt-line-look')?.addEventListener('click', () => openUnitPicker({
             title: 'Choose a look',
             sub: `Units of the same kind and size as the ${baseName(line.base)}, so the art fits. The last tier wears the look's Elite when it has one.`,
-            pool: looksFor(line.base), current: line.appearance, ownLook: line.base,
-            onPick: id => {
+            pool: looksFor(line.base), current: line.appearance, currentCiv: line.appearance_civ, ownLook: line.base,
+            onPick: (id, extra) => {
                 line.appearance = id;
+                if (id != null && extra && extra.skin) line.appearance_civ = extra.skin;
+                else delete line.appearance_civ;
                 relayout(tierItemId(line, n));
             },
         }));
@@ -1583,11 +1598,15 @@
             title: `Choose a look for the ${tierName(`a${line.id}.${n}`)}`,
             sub: `Units of the same kind and size as the ${baseName(tierBase(line, n))}, so the art fits. Only this tier wears it.`,
             pool: looksFor(tierBase(line, n)), current: line.tiers[n].appearance ?? null,
+            currentCiv: line.tiers[n].appearance_civ,
             ownLook: tierBase(line, n) === line.base ? line.appearance ?? line.base : tierBase(line, n),
             ownLabel: tierBase(line, n) === line.base ? 'Same as every tier' : 'Its own look',
-            onPick: id => {
-                if (id == null) delete line.tiers[n].appearance;
-                else line.tiers[n].appearance = id;
+            onPick: (id, extra) => {
+                const t = line.tiers[n];
+                if (id == null) delete t.appearance;
+                else t.appearance = id;
+                if (id != null && extra && extra.skin) t.appearance_civ = extra.skin;
+                else delete t.appearance_civ;
                 relayout(tierItemId(line, n));
             },
         }));
@@ -2007,6 +2026,14 @@
             .then(c => c.techs || []).catch(() => []);
         return needTechs;
     }
+    // An added line's first tier may wait for a tech too (#161): its own
+    // hidden "available" tech takes the requirement.  Not an upgrade's tiers:
+    // they come from researching (an extension, a replacement, tiers after 1).
+    function addedNeeds(inf) {
+        const ref = addedRef(inf.id);
+        return ref && !ref.up && ref.n === 0 && ref.line.from == null && ref.line.replaces == null
+            ? { ok: true } : null;
+    }
     function needsRow(inf, e) {
         if (!inf.needs.ok) {
             return `<div class="tt-insp-row"><span class="tt-insp-label">Also needs</span>
@@ -2032,6 +2059,7 @@
     // Pagoda, every 40 s) or projectiles (the Shrivamsha Rider, 5, one per 4 s).
     const CHARGE_KINDS = { attack: 'Charge attack', melee: 'Ignores one melee hit', ranged: 'Dodges projectiles' };
     const DODGE_SECS = { melee: 40, ranged: 4 };
+    const DODGE_STORED = { melee: 1, ranged: 5 };     // #158: the most it holds
     function chargeOf(e) { return e.charge_pool != null ? 'attack' : e.defense_charge || ''; }
     function chargeSection(inf, e) {
         const game = inf.charge;
@@ -2050,7 +2078,10 @@
             : mine ? `
             <div class="tt-insp-row">${label('tt-insp-defense_recharge', 'Seconds per charge', game && game.kind === mine ? game.secs : '',
                                              !!(game && game.kind === mine))}
-                ${numInput({ id: 'tt-insp-defense_recharge', value: e.defense_recharge, base: DODGE_SECS[mine], step: 1, min: 0.5, max: 600 })}</div>` : '';
+                ${numInput({ id: 'tt-insp-defense_recharge', value: e.defense_recharge, base: DODGE_SECS[mine], step: 1, min: 0.5, max: 600 })}</div>
+            <div class="tt-insp-row">${label('tt-insp-defense_stored', 'Charges stored', game && game.kind === mine ? game.pool : '',
+                                             !!(game && game.kind === mine))}
+                ${numInput({ id: 'tt-insp-defense_stored', value: e.defense_stored, base: DODGE_STORED[mine], step: 1, min: 1, max: 100 })}</div>` : '';
         return `<div class="tt-insp-section">Charge</div>
             <div class="tt-insp-row"><label class="tt-insp-label" for="tt-insp-charge">Charge</label>
                 <select id="tt-insp-charge" class="${mine ? 'is-edited' : ''}"><option value="">The game's: ${esc(gameLabel)}</option>${opts}</select></div>
@@ -2137,7 +2168,7 @@
                 <input type="checkbox" id="tt-insp-no-convert" ${e.no_convert || inf.no_convert ? 'checked' : ''}
                        ${inf.no_convert ? 'disabled title="The game\'s own: this unit can\'t be converted"' : ''}>
                 <span>Cannot be converted</span></label>` : ''}
-            ${!addedRef(inf.id) && inf.needs ? needsRow(inf, e) : ''}
+            ${addedNeeds(inf) ? needsRow({ ...inf, needs: addedNeeds(inf) }, e) : !addedRef(inf.id) && inf.needs ? needsRow(inf, e) : ''}
             ${kind === 'unit' ? chargeSection(inf, e) : ''}
             ${inf.fights ? bonusSection(inf) : ''}
             ${kind === 'unit' && window.ArmourClasses ? '<div id="tt-insp-armour"></div>' : ''}
@@ -2198,9 +2229,9 @@
         if (!skins.length && !inf.looks) return '';
         const e = unitEdit(inf.id);
         const skin = e.skin && skins.find(s => s.civ === e.skin);
-        const wear = e.appearance != null ? (catalog.byId[e.appearance] || {}).name || `unit ${e.appearance}` : null;
+        const wear = e.appearance != null ? lookName(e.appearance, e.appearance_civ) : null;
         const now = skin ? `${skinName(skin)} (${civList(skin.civs)})` : wear || 'Its own';
-        const img = skin ? skinIcon(inf.id, skin) : e.appearance != null ? unitImage(e.appearance) : null;
+        const img = skin ? skinIcon(inf.id, skin) : e.appearance != null ? lookImg(e.appearance, e.appearance_civ) : null;
         return `<div class="tt-insp-lookrow"><span class="tt-insp-label">Look</span>
                 ${img ? `<img class="tt-insp-lookimg" src="${esc(img)}" alt="">` : ''}
                 <span class="tt-insp-basename">${esc(now)}</span>
@@ -2217,24 +2248,27 @@
             title: `Choose a look for the ${own}`,
             sub: 'Another civilization\'s own version of it (its art and name), or another unit of the same kind '
                 + 'and size. It stays the same unit, so its upgrades and bonuses still reach it.',
-            pool: inf.looks ? looksFor(inf.id) : Promise.resolve([]),
-            current: e.skin ? null : e.appearance, ownLook: inf.id,
+            // Its own unit's civ versions are the skins above, not looks.
+            pool: inf.looks ? looksFor(inf.id).then(ls => ls.filter(l => !(l.skin && l.id === inf.id))) : Promise.resolve([]),
+            current: e.skin ? null : e.appearance, currentCiv: e.skin ? null : e.appearance_civ, ownLook: inf.id,
             ownSelected: !e.skin && e.appearance == null, currentSkin: e.skin || null,
             skins: skins.map(s => ({ civ: s.civ, civ_index: s.civ_index, name: skinName(s), sub: civList(s.civs),
                                      title: s.civs.join(', '), img: skinIcon(inf.id, s) })),
             onSkin: civ => {
                 const auto = autoName();
                 setUnitField(inf.id, 'appearance', null);
+                setUnitField(inf.id, 'appearance_civ', null);
                 setUnitField(inf.id, 'skin', civ);
                 const s = skins.find(x => x.civ === civ);
                 // A same-name version (the Chronicles civs' Battering Ram) keeps the unit's own name.
                 if (auto) setUnitField(inf.id, 'name', s && skinName(s) !== own ? skinName(s) : null);
                 later();
             },
-            onPick: id => {
+            onPick: (id, extra) => {
                 if (autoName()) setUnitField(inf.id, 'name', null);
                 setUnitField(inf.id, 'skin', null);
                 setUnitField(inf.id, 'appearance', id);
+                setUnitField(inf.id, 'appearance_civ', id != null && extra && extra.skin ? extra.skin : null);
                 later();
             },
         });
@@ -2335,13 +2369,13 @@
             // #137: a charge attack or a dodge.  One charge per unit, so a pick
             // clears the other kind's fields.
             body.querySelector('#tt-insp-charge')?.addEventListener('change', ev => {
-                for (const f of ['charge_pool', 'charge_rate', 'defense_charge', 'defense_recharge']) setUnitField(inf.id, f, null);
+                for (const f of ['charge_pool', 'charge_rate', 'defense_charge', 'defense_recharge', 'defense_stored']) setUnitField(inf.id, f, null);
                 const k = ev.target.value;
                 if (k === 'attack') setUnitField(inf.id, 'charge_pool', 10);
                 else if (k) setUnitField(inf.id, 'defense_charge', k);
                 rerender();
             });
-            for (const [f, lo, hi] of [['charge_pool', 1, 1000], ['charge_rate', 0.01, 100], ['defense_recharge', 0.5, 600]]) {
+            for (const [f, lo, hi] of [['charge_pool', 1, 1000], ['charge_rate', 0.01, 100], ['defense_recharge', 0.5, 600], ['defense_stored', 1, 100]]) {
                 body.querySelector(`#tt-insp-${f}`)?.addEventListener('change', ev => {
                     const v = ev.target.value === '' ? null : Math.min(hi, Math.max(lo, parseFloat(ev.target.value)));
                     setUnitField(inf.id, f, f === 'charge_pool' && v == null ? 10 : v);

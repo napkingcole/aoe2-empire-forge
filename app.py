@@ -3653,8 +3653,12 @@ def api_builder_unit_catalog():
             target = dat.civs[0].units[int(look_for)]
         except (ValueError, IndexError):
             return jsonify({"status": "error", "units": []}), 400
-        units = dat.civs[0].units
-        rows = [r for r in rows if appearance_ok(units[r["id"]], target)]
+        # A Chronicles version is judged as that civ's unit (#159: the
+        # Gastraphetoros, the Athenians' Hand Cannoneer, fits any foot archer
+        # and the Hand Cannoneer itself); the picker saves it as appearance_civ.
+        from civ_appender import look_units
+        rows = [r for r in rows if (lu := look_units(dat, r.get("skin"))) is not None
+                and appearance_ok(lu[r["id"]], target)]
     return jsonify({"status": "ok", "units": rows})
 
 

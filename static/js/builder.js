@@ -5028,6 +5028,8 @@ function _uaLoad() {
   const ds = document.getElementById("ua-defense-secs");
   if (dk) dk.value = flags.defense_charge || "melee";
   if (ds) { ds.value = flags.defense_recharge ?? ""; ds.placeholder = _UA_DEFENSE_SECS[dk?.value || "melee"]; }
+  const dn = document.getElementById("ua-defense-stored");
+  if (dn) { dn.value = flags.defense_stored ?? ""; dn.placeholder = _UA_DEFENSE_STORED[dk?.value || "melee"]; }
 
   _uaUpdateBadge();
 }
@@ -5054,6 +5056,7 @@ const _UA_TOP_FLAGS = new Set(["no_convert","trample","ignores_armor","regen_hp"
                                "dot_damage","slow_pct"]);
 // The vanilla recharge for each defensive charge: Iron Pagoda, Shrivamsha Rider.
 const _UA_DEFENSE_SECS = { melee: 40, ranged: 4 };
+const _UA_DEFENSE_STORED = { melee: 1, ranged: 5 };     // the game's (#158)
 
 function _uaUpdateBadge() {
   const badge = document.getElementById("ua-badge");
@@ -5122,6 +5125,7 @@ function _wireUUAdvanced() {
       // One charge per unit: the attack replaces the defence.
       _uaSave("defense_charge", null);
       _uaSave("defense_recharge", null);
+      _uaSave("defense_stored", null);
       _uaSetCheck("ua-defense", false);
       document.querySelector(".ua-defense-inputs")?.classList.add("d-none");
     }
@@ -5148,16 +5152,20 @@ function _wireUUAdvanced() {
       document.querySelector(".ua-charge-inputs")?.classList.add("d-none");
     }
     _uaSave("defense_charge", e.target.checked ? (document.getElementById("ua-defense-kind")?.value || "melee") : null);
-    if (!e.target.checked) _uaSave("defense_recharge", null);
+    if (!e.target.checked) { _uaSave("defense_recharge", null); _uaSave("defense_stored", null); }
     document.querySelector(".ua-defense-inputs")?.classList.toggle("d-none", !e.target.checked);
   });
   document.getElementById("ua-defense-kind")?.addEventListener("change", e => {
     const ds = document.getElementById("ua-defense-secs");
     if (ds) ds.placeholder = _UA_DEFENSE_SECS[e.target.value];
+    const dn = document.getElementById("ua-defense-stored");
+    if (dn) dn.placeholder = _UA_DEFENSE_STORED[e.target.value];
     if (document.getElementById("ua-defense")?.checked) _uaSave("defense_charge", e.target.value);
   });
   document.getElementById("ua-defense-secs")
     ?.addEventListener("input", e => _uaSave("defense_recharge", Number(e.target.value) > 0 ? Number(e.target.value) : null));
+  document.getElementById("ua-defense-stored")
+    ?.addEventListener("input", e => _uaSave("defense_stored", Number(e.target.value) >= 1 ? Math.min(100, Math.round(Number(e.target.value))) : null));
 
   // Rotate chevron on collapse toggle
   document.getElementById("uu-advanced-body")

@@ -511,6 +511,7 @@ _UNIT_EDIT_FIELDS: dict[str, tuple[type, float, float]] = {
     "charge_pool": (float, 1, 1000),
     "charge_rate": (float, 0.01, 100),
     "defense_recharge": (float, 0.5, 600),
+    "defense_stored": (int, 1, 100),          # the most a dodge holds (#158)
     "speed":  (float, 0,   10),
     "los":    (float, 0,   100),
     "train":  (int,   1,   _SHORT),
@@ -518,6 +519,11 @@ _UNIT_EDIT_FIELDS: dict[str, tuple[type, float, float]] = {
     "pop":    (float, 0,   100),
 }
 _RESOURCES = ("food", "wood", "stone", "gold")
+
+
+def _civ_name(v) -> str:
+    """A civ's name as a look names it (a skin's, an appearance's), or ""."""
+    return "".join(c for c in v if c.isprintable()).strip()[:40] if isinstance(v, str) else ""
 
 
 def _num(v, kind, lo, hi):
@@ -638,6 +644,9 @@ def norm_unit_edits(raw) -> dict:
         # Or another unit's look on it (the Crusader Knight on the Knight).
         if e.get("appearance") is not None and (look := _num(e["appearance"], int, 0, _SHORT)) is not None:
             clean["appearance"] = look
+            # ...as one civ's version of that unit (#159: the Gastraphetoros).
+            if wc := _civ_name(e.get("appearance_civ")):
+                clean["appearance_civ"] = wc
         if e.get("no_convert") is True:
             clean["no_convert"] = True            # can't be converted (#139)
         # Its line also trains at these buildings (on the line's first unit;
@@ -784,6 +793,8 @@ def norm_added_lines(raw) -> list:
                 tier["base"] = int(own)
             if t.get("appearance") is not None and (wear := _id_key(t["appearance"])) is not None:
                 tier["appearance"] = int(wear)           # this tier's own look (else the line's)
+                if wc := _civ_name(t.get("appearance_civ")):
+                    tier["appearance_civ"] = wc          # one civ's version of it (#159)
             # A Monk tier's look: a Monk skin (civ_appender.MONK_SKIN_OPTIONS
             # value — a civ index or a scenario priest's unit id), #139.
             if t.get("monk_skin") is not None and (ms := _num(t["monk_skin"], int, 1, _SHORT)) is not None:
@@ -820,6 +831,8 @@ def norm_added_lines(raw) -> list:
             out[-1]["replaces"] = int(rep)
         if skin:
             out[-1]["skin"] = skin
+        if look is not None and (wc := _civ_name(line.get("appearance_civ"))):
+            out[-1]["appearance_civ"] = wc               # one civ's version of the look (#159)
         # A Monastery line counts as Monks for HP, speed and armour unless
         # unticked (#154); only the opt-out is saved.
         if line.get("as_monk") is False:
