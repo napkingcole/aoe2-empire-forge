@@ -519,7 +519,10 @@ def wake_strip(dat_path, part: str, angle: int = SOUTH_WEST) -> bytes | None:
 # "building" is any building by unit id, for a card that changes how one looks
 # (card 460 draws its Castle as the Wooden Fort, 2600).
 SCENE_SLOTS = ("architecture", "wonder", "castle", "monastery_skin_building", "monk_skin", "starting_scout",
-               "building", "waypoint_flag", "architecture_feudal", "architecture_dark", "architecture_imperial")
+               "building", "waypoint_flag", "architecture_feudal", "architecture_dark", "architecture_imperial",
+               "trade_cart_skin", "king_skin", "villager_skin")
+# #157: the unit each skin axis draws (civ_appender.UNIT_SKIN_AXES), by DAT civ index.
+_SKIN_SLOT_UNIT = {"trade_cart_skin": 128, "king_skin": 434, "villager_skin": 83}
 _CASTLE, _WONDER, _MONK, _MONASTERY = 82, 276, 125, 104
 # Buildings are stored at half the sprite's size: the scene shows them at about
 # a quarter, so half is still sharp on a 2x screen, and an animated one (the
@@ -605,6 +608,14 @@ def _scene_graphic(dat, slot: str, value: int) -> tuple:
         unit = civs[idx].units[{"wonder": _WONDER, "castle": _CASTLE, "monk_skin": _MONK,
                                 "monastery_skin_building": _MONASTERY}[slot]]
         gid = unit.standing_graphic[0]
+    elif slot in _SKIN_SLOT_UNIT:
+        if not 1 <= value < len(civs):
+            return None, ()
+        units = civs[value].units
+        uid = _SKIN_SLOT_UNIT[slot]
+        if uid >= len(units) or units[uid] is None:
+            return None, ()
+        gid = units[uid].standing_graphic[0]
     elif slot == "waypoint_flag":
         # A civ's rally flag: its resource 73, "Waypoint Sprite Graphic ID" (#87).
         if not 1 <= value < len(civs) or len(civs[value].resources) <= 73:

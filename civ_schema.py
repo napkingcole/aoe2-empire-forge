@@ -249,6 +249,10 @@ def to_draft(schema: dict) -> dict:
         # DAT civ index whose Monastery is copied (civ_appender.MONASTERY_SKIN_OPTIONS).
         "monastery_skin_building": s.get("monastery_skin_building"),
         "waypoint_flag":           s.get("waypoint_flag"),
+        # DAT civ indexes whose Trade Cart / King / Villager are copied (#157; civ_appender.UNIT_SKIN_AXES).
+        "trade_cart_skin":        s.get("trade_cart_skin"),
+        "king_skin":              s.get("king_skin"),
+        "villager_skin":          s.get("villager_skin"),
         "building_ages":           norm_building_ages(s.get("building_ages")),       # #146
 
         "second_uu":              norm_second_uu(s.get("second_uu")),
@@ -371,6 +375,10 @@ def from_draft(draft: dict) -> dict:
         "monk_skin":               draft.get("monk_skin"),
         "monastery_skin_building": draft.get("monastery_skin_building"),
         "waypoint_flag":           draft.get("waypoint_flag"),
+        # DAT civ indexes whose Trade Cart / King / Villager are copied (#157; civ_appender.UNIT_SKIN_AXES).
+        "trade_cart_skin":        draft.get("trade_cart_skin"),
+        "king_skin":              draft.get("king_skin"),
+        "villager_skin":          draft.get("villager_skin"),
         "building_ages":           norm_building_ages(draft.get("building_ages")),   # #146
 
         "unit_edits":              norm_unit_edits(draft.get("unit_edits")),

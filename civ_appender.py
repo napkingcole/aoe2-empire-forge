@@ -181,6 +181,74 @@ def monk_skin_units(dat: DatFile, value) -> list | None:
         return [units[i] if i < len(units) else None for i in _MONK_SKIN_UNITS]
     return None
 
+# ── Unit skins: Trade Cart, King, Villager (#157) ────────────────────────────
+# More units whose look is a civ's, separate from architecture as the Monk's
+# is: the architecture's by default (_copy_architecture already gives the
+# civ that), or one civ's when picked.  value = the DAT civ index whose
+# units are copied, as shipped (_original_civ).  The options are the looks
+# this game has, by the axis's `key` unit (skin_axis_options): the Trade Cart
+# has five, the King ten, the Villager two (the Chronicles civs' is the other).
+# `units` carry the look with their corpses; the Villager is every unit of its
+# class (each job is a unit, and their tasks hold the carrying and working art).
+UNIT_SKIN_AXES: dict[str, dict] = {
+    "trade_cart_skin": {"label": "Trade Cart", "key": 128, "units": (128, 204)},
+    "king_skin":       {"label": "King",       "key": 434, "units": (434,)},
+    "villager_skin":   {"label": "Villager",   "key": 83,  "class": 4},          # the villager class
+}
+# A task's art, copied by position: every civ's villagers share one task layout.
+_TASK_ART = ("moving_graphic_id", "proceeding_graphic_id", "working_graphic_id", "carrying_graphic_id")
+
+
+def skin_axis_units(units, axis: str) -> list[int]:
+    """The units an axis dresses, and the corpses they leave."""
+    spec = UNIT_SKIN_AXES[axis]
+    ids = list(spec.get("units", ()))
+    if "class" in spec:
+        ids = [i for i, u in enumerate(units) if u is not None and u.class_ == spec["class"]]
+    out = []
+    for i in ids:
+        u = units[i] if 0 <= i < len(units) else None
+        if u is None:
+            continue
+        out.append(i)
+        if u.dead_unit_id >= 0 and u.dead_unit_id not in out:
+            out.append(u.dead_unit_id)
+    return out
+
+
+def skin_axis_options(dat: DatFile, axis: str) -> list[dict]:
+    """[{value: civ index, civs: [civ index, ...]}] — one per look the game
+    has, the first civ that wears it standing for the rest."""
+    key = UNIT_SKIN_AXES[axis]["key"]
+    groups: dict = {}
+    for i in range(1, len(dat.civs)):
+        units = _original_civ(dat, i).units
+        u = units[key] if key < len(units) else None
+        if u is not None:
+            groups.setdefault(tuple(u.standing_graphic), []).append(i)
+    return [{"value": civs[0], "civs": civs} for civs in groups.values()]
+
+
+def copy_skin_axis(src_civ, dst_civ, axis: str) -> int:
+    """One civ's look of an axis onto another: _UNIT_SKIN_FIELDS, and each
+    task's art by position.  Sounds stay (the voice axis owns them).
+    Returns the units dressed."""
+    n = 0
+    for i in skin_axis_units(src_civ.units, axis):
+        src = src_civ.units[i]
+        dst = dst_civ.units[i] if i < len(dst_civ.units) else None
+        if dst is None:
+            continue
+        copy_unit_skin(src, dst)
+        dst.undead_graphic = src.undead_graphic
+        if src.bird is not None and dst.bird is not None:
+            for st, dt in zip(src.bird.tasks, dst.bird.tasks):
+                for f in _TASK_ART:
+                    setattr(dt, f, getattr(st, f))
+        n += 1
+    return n
+
+
 # ── Monastery skin ────────────────────────────────────────────────────────────
 # The Monastery is its own axis too: its art is per civ, not per architecture
 # set (Goths and Teutons share one; the Mongols, Huns, Cumans and Khitans build
@@ -8625,6 +8693,18 @@ def apply_civ(dat: DatFile, civ_def: dict, target_slot: int | None = None) -> di
         else:
             print(f"       Monk skin: architecture default ({arch_src_civ.name!r})")
         _match_monk_voice(dat, dat.civs[civ_index], _monk_from, _voice_idx)
+
+    # Trade Cart, King, Villager (#157): one civ's look, picked; unset is the
+    # architecture's, which _copy_architecture already gave.
+    for _axis, _spec in UNIT_SKIN_AXES.items():
+        _src = civ_def.get(_axis)
+        if not isinstance(_src, int) or _src < 0:
+            continue
+        if not 0 < _src < len(dat.civs):
+            print(f"       WARNING: {_spec['label']} look {_src} isn't in this game — the architecture's instead")
+            continue
+        _n = copy_skin_axis(_original_civ(dat, _src), dat.civs[civ_index], _axis)
+        print(f"       {_spec['label']} look: {_original_civ(dat, _src).name!r}'s ({_n} units)")
 
     # Monastery: independent of architecture too (MONASTERY_SKIN_OPTIONS).
     _monastery_from = monastery_src_civ if monastery_src_civ is not None else arch_src_civ

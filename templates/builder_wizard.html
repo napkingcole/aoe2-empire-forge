@@ -101,6 +101,16 @@
           <button type="button" class="scene-slot scene-slot--unit scene-slot--scout" data-slot="starting_scout">
             <img id="scene-img-starting_scout" src="" alt="Starting scout">
           </button>
+          {# #157: looks separate from architecture, as the Monk's (civ_appender.UNIT_SKIN_AXES) #}
+          <button type="button" class="scene-slot scene-slot--unit scene-slot--villager" data-slot="villager_skin">
+            <img id="scene-img-villager_skin" src="" alt="Villager">
+          </button>
+          <button type="button" class="scene-slot scene-slot--unit scene-slot--king" data-slot="king_skin">
+            <img id="scene-img-king_skin" src="" alt="King">
+          </button>
+          <button type="button" class="scene-slot scene-slot--unit scene-slot--cart" data-slot="trade_cart_skin">
+            <img id="scene-img-trade_cart_skin" src="" alt="Trade Cart">
+          </button>
         </div>
         <div class="scene-caption" id="scene-caption"></div>
       </div>
@@ -174,6 +184,27 @@
           <select id="monk-select" class="form-select" data-slot="monk_skin"
                   title="Monk appearance is separate from architecture — Britons and Teutons build differently but share a Monk.">
             <option value="-1">Default</option>
+          </select>
+        </div>
+        <div class="scene-control">
+          <label for="villager-select">Villager</label>
+          <select id="villager-select" class="form-select" data-slot="villager_skin"
+                  title="Every villager, at every job. Its look is separate from architecture.">
+            <option value="-1">— Architecture Default —</option>
+          </select>
+        </div>
+        <div class="scene-control">
+          <label for="king-select">King</label>
+          <select id="king-select" class="form-select" data-slot="king_skin"
+                  title="The King in Regicide. Its look is separate from architecture.">
+            <option value="-1">— Architecture Default —</option>
+          </select>
+        </div>
+        <div class="scene-control">
+          <label for="cart-select">Trade Cart</label>
+          <select id="cart-select" class="form-select" data-slot="trade_cart_skin"
+                  title="Empty and loaded. Its look is separate from architecture.">
+            <option value="-1">— Architecture Default —</option>
           </select>
         </div>
         <div class="scene-control">

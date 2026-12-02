@@ -1484,6 +1484,9 @@ def api_builder_meta():
     arch_options = _ARCH_OPTIONS
     monk_options = MONK_SKIN_OPTIONS
     monastery_options = MONASTERY_SKIN_OPTIONS
+    # #157: needs the DAT (looks are read from it), so empty when it's cold —
+    # the pickers then offer only the architecture's.
+    unit_skin_options: dict = {}
     # Use the DAT only if it is ALREADY parsed.  This route is awaited by the
     # wizard's init() before anything renders, so it must never be the thing
     # that triggers a parse: doing so made a cold start sit on "Loading..." for
@@ -1532,6 +1535,14 @@ def api_builder_meta():
                     continue
                 _claimed.add(_g)
                 monastery_options.append(_o)
+            from civ_appender import UNIT_SKIN_AXES, skin_axis_options
+
+            def _civs_label(idxs):
+                nm = [roster[i]["name"] for i in idxs if i < len(roster) and roster[i].get("name")]
+                return ", ".join(nm[:3]) + (f" and {len(nm) - 3} more" if len(nm) > 3 else "")
+            unit_skin_options = {a: [{"value": o["value"], "name": _civs_label(o["civs"][:1]),
+                                      "label": _civs_label(o["civs"])}
+                                     for o in skin_axis_options(_pd, a)] for a in UNIT_SKIN_AXES}
         except Exception:                                        # noqa: BLE001
             arch_options, monk_options = _ARCH_OPTIONS, MONK_SKIN_OPTIONS
             monastery_options = MONASTERY_SKIN_OPTIONS
@@ -1583,6 +1594,9 @@ def api_builder_meta():
         "voices": voice_options,
         "starting_scouts": _SCOUT_OPTIONS,
         "monk_skins": monk_options,
+        # #157: the Trade Cart, King and Villager looks this game has, each
+        # named by the civs that wear it.
+        "unit_skins": unit_skin_options,
         "monastery_skins": monastery_options,
         "waypoint_flags": flag_options,
         # Goes on every preview and scene-art URL, so a browser never shows art
@@ -3341,6 +3355,8 @@ def _warm_previews(dat_path: str) -> None:
         scene += [("monastery_skin_building", o["value"]) for o in MONASTERY_SKIN_OPTIONS]
         scene += [(s, i - 1) for i in range(1, len(dat.civs)) for s in ("wonder", "castle")]
         scene += [("monk_skin", o["value"]) for o in MONK_SKIN_OPTIONS]
+        from civ_appender import UNIT_SKIN_AXES, skin_axis_options
+        scene += [(a, o["value"]) for a in UNIT_SKIN_AXES for o in skin_axis_options(dat, a)]   # #157
         scene += [("starting_scout", o["value"]) for o in _SCOUT_OPTIONS]
         scene += [("building", _WOODEN_FORT)]                         # card 460's Castle
         scene += [("waypoint_flag", i) for i in range(1, len(dat.civs))]   # by DAT civ index

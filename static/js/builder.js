@@ -445,6 +445,29 @@ function _buildingAgesText(v) {
 // The scene draws the Town Center as the civ has it in the Castle Age.
 const _TC_SCENE_SLOT = { 1: "architecture_dark", 2: "architecture_feudal", 3: "architecture", 4: "architecture_imperial" };
 
+function _unitSkinSlots() {
+  const out = {};
+  for (const [key, label, select] of [["villager_skin", "Villager", "villager-select"],
+                                       ["king_skin", "King", "king-select"],
+                                       ["trade_cart_skin", "Trade Cart", "cart-select"]]) {
+    const opts = () => (window._metaUnitSkins || {})[key] || [];
+    out[key] = {
+      title:   `Select ${label}`,
+      select,
+      options: opts,
+      get:     () => draft[key],
+      set:     v => { if (v < 0) delete draft[key]; else draft[key] = v; },
+      art:     v => _sceneArt(key, v),
+      name:    v => opts().find(o => o.value === v)?.name || `#${v}`,
+      caption: v => `${out[key].name(v)} ${label}`,
+      defaultable: true,
+      resolveDefault: () => { const c = _archRep(draft.architecture ?? DEFAULT_ARCHITECTURE); return c === null ? null : c + 1; },
+      defaultCaption: `Architecture Default ${label}`,
+    };
+  }
+  return out;
+}
+
 const SCENE_SLOTS = {
   architecture: {
     title:   "Select Architecture Set",
@@ -521,6 +544,9 @@ const SCENE_SLOTS = {
     defaultLabel:    "Default",
     defaultCaption:  "Default Monk",
   },
+  // #157: Villager, King and Trade Cart looks, by DAT civ index
+  // (civ_appender.UNIT_SKIN_AXES); the architecture's by default.
+  ..._unitSkinSlots(),
   // The rally flag (#87): a civ's resource 73, by DAT index.  It waves left of
   // the Monk (game_sprites.SCENE_MOVING), and beside its select (_drawFlagPreview).
   waypoint_flag: {
@@ -805,7 +831,7 @@ function _sizeScene() {
     }
   };
   _SCENE_BUILDINGS.forEach(key => size(imgOf(key), k * factor(imgOf(key))));
-  ["monk_skin", "starting_scout"].forEach(key => size(imgOf(key), k * boost));   // the flag: 60px (scene.css)
+  ["monk_skin", "starting_scout", "villager_skin", "king_skin", "trade_cart_skin"].forEach(key => size(imgOf(key), k * boost));   // the flag: 60px (scene.css)
   // The wonder's slot stops at the stage's top edge and hides the rest
   // (scene.css .is-clipped keeps the base, so only the top of a spire goes).
   // That edge is where the stage's min-height (scene.css, 580px: the user
@@ -5787,6 +5813,7 @@ async function init() {
     window._metaMonks         = meta.monk_skins      || [];
     window._metaMonasteries   = meta.monastery_skins || [];
     window._metaFlags         = meta.waypoint_flags  || [];
+    window._metaUnitSkins     = meta.unit_skins      || {};
     window._artVersion        = meta.art_version     || "";
     window._treeVersion       = meta.tree_version    || 3;   // retired_cards.TREE_VERSION
     // Retired unit cards are not mirrored from the tree any more: the tree is
@@ -5830,6 +5857,8 @@ async function init() {
     populateSelect("monastery-select", meta.monastery_skins || [], draft.monastery_skin_building,
                    DEFAULT_OPTION_LABEL);
     populateSelect("flag-select", meta.waypoint_flags || [], draft.waypoint_flag, DEFAULT_OPTION_LABEL);
+    for (const k of ["villager_skin", "king_skin", "trade_cart_skin"])
+      populateSelect(SCENE_SLOTS[k].select, (meta.unit_skins || {})[k] || [], draft[k], DEFAULT_OPTION_LABEL);
     _drawFlagPreview();
 
     bindScene();

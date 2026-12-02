@@ -111,6 +111,7 @@ TESTS: list[tuple[str, str, str]] = [
     ("per-age stat gains (#160)",       "test_age_gains.py", "build"),
     ("drop-off buildings (#165)",       "test_drop_off.py", "build"),
     ("attack delay as a bonus (#148)",  "test_attack_delay_card.py", "data"),
+    ("Trade Cart, King and Villager looks (#157)", "test_unit_skin_axes.py", "build"),
     ("the Monk line: tiers, relics, conversion", "test_monk_line.py", "build"),
     ("Chronicles versions as lines",     "test_chronicles_lines.py", "build"),
     ("charge or dodge on any unit",      "test_charge_any_unit.py", "build"),

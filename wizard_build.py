@@ -102,6 +102,10 @@ def _draft_to_civ_def(draft: dict) -> dict:
         "monk_skin":             draft.get("monk_skin"),
         "monastery_skin_building": draft.get("monastery_skin_building"),
         "waypoint_flag":         draft.get("waypoint_flag"),
+        # DAT civ indexes whose Trade Cart / King / Villager are copied (#157; civ_appender.UNIT_SKIN_AXES).
+        "trade_cart_skin":        draft.get("trade_cart_skin"),
+        "king_skin":              draft.get("king_skin"),
+        "villager_skin":          draft.get("villager_skin"),
         "building_ages":           norm_building_ages(draft.get("building_ages")),       # #146 (civ_appender.BUILDING_AGE_LOOKS)
         # Which line keeps page 1 where two share a training button — read by
         # civ_appender._resolve_button_collisions; absent means the default table.
