@@ -1719,7 +1719,7 @@ def _apply_building_upgrades(dat, slot: int, overrides: dict, civ_def: dict, civ
     warnings = civ_result.setdefault("warnings", [])
     done = civ_result.setdefault("building_upgrades", [])
     tree = _tree_building_ids(civ_def)                   # empty: every building
-    made: dict[str, int] = {}                            # id -> its tech, for one that comes after
+    made: dict[str, tuple[int, int]] = {}                # id -> (its tech, its button), for one that comes after
     taken: set[int] = set()                              # buttons these upgrades took (_occupied misses them)
     for e in norm_building_upgrades(overrides.get("building_upgrades")):
         spec = BUILDING_UPGRADES[e["id"]]
@@ -1733,7 +1733,11 @@ def _apply_building_upgrades(dat, slot: int, overrides: dict, civ_def: dict, civ
             warnings.append(f"{spec['tech']}: it needs {BUILDING_UPGRADES[after]['tech']}, so it was left out.")
             continue
         used = _occupied(dat, slot, civ_def, spec["at"]) | taken
-        btn = next((b for b in _ANY_BUTTONS if b not in used and (b - 1) % 20 >= 5), None)
+        # One that comes after takes the button of the one it needs, which is
+        # gone by then, as Fortified Wall follows Stone Wall (qa_32: a button
+        # of its own landed under the Imperial Age's).
+        btn = made[after][1] if after else next(
+            (b for b in _ANY_BUTTONS if b not in used and (b - 1) % 20 >= 5), None)
         if btn is None:
             warnings.append(f"{spec['tech']}: no free button at the Town Center, so it was left out.")
             continue
@@ -1768,11 +1772,11 @@ def _apply_building_upgrades(dat, slot: int, overrides: dict, civ_def: dict, civ
                           lang_name=name_sid, lang_desc=name_sid + 1000, lang_help=name_sid + 21000,
                           hot_key_id=_hotkey(_grid_hotkeys(dat), spec["at"], btn, -1))
         if after:
-            tech.required_techs = (AGE_TECHS[e["age"]], made[after], -1, -1, -1, -1)
+            tech.required_techs = (AGE_TECHS[e["age"]], made[after][0], -1, -1, -1, -1)
             tech.required_tech_count = 2
         tech.resource_costs = _costs({_RES[r]: a for r, a in e["cost"].items()})
         tid = _append_tech(dat, tech)
-        made[e["id"]] = tid
+        made[e["id"]] = (tid, btn)
         taken.add(btn)
         done.append({"id": e["id"], "tech": tid, "from": spec["from"], "to": spec["to"],
                      "name": spec["name"], "age": e["age"], "at": spec["at"]})

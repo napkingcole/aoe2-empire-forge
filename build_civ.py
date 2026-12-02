@@ -1274,7 +1274,9 @@ def _patch_per_civ_techtree(civ_json_path: Path, civ_def: dict,
             "Link Node Type": "BuildingNonTech", "Draw Node Type": "Building", "Use Type": "Building",
             "Node Status": "ResearchRequired", "Name String ID": to.language_dll_name,
             "Age ID": bu["age"], "Building ID": bu["to"], "Building in new column": False,
-            "Building upgraded from ID": bu["from"], "Help String ID": to.language_dll_name + 21000,
+            # The F2 tooltip is name+100000 (the game shows its +21000 hover
+            # from it), as the game's own nodes: 155 Fortified Wall = 105204.
+            "Building upgraded from ID": bu["from"], "Help String ID": to.language_dll_name + 100000,
             "Link ID": bu["from"], "Node ID": bu["to"], "Picture Index": to.icon_id,
             "Prerequisite IDs": [bu["tech"], 0, 0, 0, 0],
             "Prerequisite Types": ["Tech", "None", "None", "None", "None"]})
@@ -1282,7 +1284,7 @@ def _patch_per_civ_techtree(civ_json_path: Path, civ_def: dict,
             "Name": tech.name, "Node Type": "Research", "Link Node Type": "BuildingTech",
             "Draw Node Type": "UnitTech", "Use Type": "Tech", "Node Status": "ResearchedCompleted",
             "Name String ID": tech.language_dll_name, "Age ID": bu["age"], "Building ID": bu["at"],
-            "Help String ID": tech.language_dll_help, "Node ID": bu["tech"], "Picture Index": tech.icon_id})
+            "Help String ID": tech.language_dll_name + 100000, "Node ID": bu["tech"], "Picture Index": tech.icon_id})
         changed += 2
 
     print(f"  CivTechTrees/{civ_json_path.name}: {changed} nodes updated")

@@ -4299,10 +4299,14 @@ def _upgrade_line(neighbours: dict[int, set[int]], unit_id: int) -> set[int]:
 # (checked 2026-10-24; re-checked per build below).
 # Aura tasks (#103): the Caravanserai's is the template (action 155); the
 # fields that make one aura are set per card.  combat_level_flag bits: 1 =
-# multiply, 4 = show the range; target_diplomacy 1 = your own units.
+# multiply, 2 = circular, 4 = show the range, 32 = the advanced range
+# indicator (UGC xsAddAura constants); target_diplomacy 1 = your own units.
+# Ours are 2+4+32 as the Three Kingdoms heroes' (39 with multiply): without 2
+# the range is the Caravanserai's square box, and it reads "Caravanserai" in
+# game (qa_32, 2026-12-02).
 _AURA_ACTION = 155
 _CARAVANSERAI = 1754
-_AURA_MULTIPLY, _AURA_SHOWN = 1, 4
+_AURA_MULTIPLY, _AURA_SHOWN = 1, 2 | 4 | 32
 
 
 def aura_aims(target: dict, line_of, resolve) -> list[tuple[int, int]]:

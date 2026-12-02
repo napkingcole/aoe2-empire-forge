@@ -152,7 +152,8 @@ if len(done) == 2:
           sorted((c.type, c.amount) for c in t.resource_costs if c.type >= 0) == [(0, 200), (1, 150)]
           and [(rl.location_id, rl.research_time) for rl in t.research_locations] == [(TC, 50)])
     rb = dat.techs[done["revetments"]["tech"]].research_locations[0].button_id
-    check("its own Town Center button, not Revetments'", t.research_locations[0].button_id != rb)
+    check("Revetments' Town Center button, which is free by then (qa_32: its own sat under the Imperial Age)",
+          t.research_locations[0].button_id == rb, (t.research_locations[0].button_id, rb))
     cmds = [(c.type, int(c.a), int(c.b), int(c.c), round(c.d, 3)) for c in dat.effects[t.effect_id].effect_commands]
     check("Palisade Wall and Fortified Palisade Wall -> Fort Wall",
           (3, PALISADE, FORT_WALL, -1, 0.0) in cmds and (3, FORT_PALISADE, FORT_WALL, -1, 0.0) in cmds, cmds[:3])
@@ -186,6 +187,15 @@ if len(done) == 2:
     check("F2: the Fort Wall hangs under the Fortified Palisade Wall, needing Fort Walls",
           node is not None and node["Name"] == "Fort Wall" and node["Building upgraded from ID"] == FORT_PALISADE
           and node["Prerequisite IDs"][0] == done["fort_walls"]["tech"] and node["Age ID"] == 3, node)
+    # The game's own nodes: tooltip = name + 100000 (Fortified Wall 5204 -> 105204);
+    # +21000 gave none in game (qa_32).
+    tnode = next((n for n in out["civ_techs_units"] if n.get("Node ID") == done["fort_walls"]["tech"]), {})
+    pnode = next((n for n in out["civ_techs_buildings"] if n.get("Node ID") == FORT_PALISADE), {})
+    check("F2 tooltips: name + 100000 on the walls and the tech, as the game's own nodes",
+          node and node["Help String ID"] == w.language_dll_name + 100000
+          and tnode.get("Help String ID") == t.language_dll_name + 100000
+          and pnode.get("Help String ID") == U[FORT_PALISADE].language_dll_name + 100000,
+          (node and node["Help String ID"], tnode.get("Help String ID"), pnode.get("Help String ID")))
 
 _, _, r3 = build(buildings, [{"id": "fort_walls"}])
 check("Fort Walls without Revetments: left out, with a warning", not r3.get("building_upgrades")

@@ -134,14 +134,14 @@ mine = auras(109, SLOT)
 check("the Town Center's own dormant auras (+15 HP/min) are gone from this civ's copy",
       not any(int(t.search_wait_time) == 109 and t.work_value_1 == 15.0 for t in mine), len(mine))
 wr = [t for t in mine if int(t.search_wait_time) == 13]
-check("one work-rate task, on the Villager class, 0.15, range 8, multiply + shown, own units",
+check("one work-rate task, on the Villager class, 0.15, range 8, multiply + circular + shown (39), own units",
       [(t.class_id, t.unit_id, round(t.work_value_1, 4), t.work_range, t.combat_level_flag, t.target_diplomacy)
-       for t in wr] == [(4, -1, 0.15, 8.0, 5, 1)],
+       for t in wr] == [(4, -1, 0.15, 8.0, 39, 1)],
       [(t.class_id, t.unit_id, t.work_value_1, t.work_range, t.combat_level_flag, t.target_diplomacy) for t in wr])
 mil_classes = set(cb.GROUPS["military"].get("classes", ()))
 rg = {t.class_id for t in mine if int(t.search_wait_time) == 109 and t.class_id >= 0}
 check("the second card kept the first's: a regen task per military class, 20 HP/min, no multiply",
-      rg == mil_classes and all(t.work_value_1 == 20.0 and t.combat_level_flag == 4
+      rg == mil_classes and all(t.work_value_1 == 20.0 and t.combat_level_flag == 38
                                 for t in mine if int(t.search_wait_time) == 109), (sorted(rg), sorted(mil_classes)))
 ids = [t.id for t in tc.bird.tasks]
 check("task ids stay sequential", ids == list(range(len(ids))), ids)
@@ -186,7 +186,7 @@ got = {(t.class_id, round(t.work_value_1, 4), t.target_diplomacy, t.combat_level
        for t in auras(109, SLOT)}
 cav = cb.GROUPS["cavalry"]["classes"]
 check("Town Center: every cavalry class, speed x0.9, neutral and enemy (2)",
-      got == {(k, 0.9, 2, 5, 5) for k in cav}, got)
+      got == {(k, 0.9, 2, 39, 5) for k in cav}, got)
 
 print("\n=== the unique unit's aura (#167) ===")
 import json                                                    # noqa: E402
