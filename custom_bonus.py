@@ -429,6 +429,12 @@ ATTRS: dict[str, dict] = {
     "los":           {"label": "line of sight",    "ops": ("add",),       "fields": [1, 23],     "kinds": ("unit", "building", "job")},
     "speed":         {"label": "movement speed",   "ops": ("mul",),       "fields": [5],         "kinds": ("unit", "job")},
     "attack_speed":  {"label": "attack speed",     "ops": ("mul",),       "fields": [10], "faster": True, "kinds": ("unit", "building")},
+    # #148.  How long into the attack animation the hit lands or the shot
+    # leaves: attribute 41, Frame Delay, in frames of that unit's own
+    # animation (Archer 15, Cavalry Archer 35).  A percentage multiplies each
+    # unit's own frames, so one card fits every unit.  No game effect writes
+    # 41 — whether a multiply reaches it is for the game to show.
+    "attack_delay":  {"label": "attack delay",     "ops": ("mul",),       "fields": [41],        "kinds": ("unit",)},
     "train_speed":   {"label": "train speed",      "ops": ("mul",),       "fields": [101], "faster": True, "kinds": ("unit",)},
     "build_speed":   {"label": "build speed",      "ops": ("mul",),       "fields": [101], "faster": True, "kinds": ("building",)},
     "cost":          {"label": "cost",             "ops": ("mul",),       "fields": [103, 104, 105, 106], "kinds": ("unit", "building")},
@@ -771,6 +777,8 @@ _CAPABLE = {
     "attack_speed":  lambda u: bool(u.type_50) and u.type_50.reload_time > 0
                                and any(a.amount > 0 for a in u.type_50.attacks),
     "carry":         _moves_resources,
+    "attack_delay":  lambda u: bool(u.type_50) and (u.type_50.frame_delay or 0) > 0
+                               and any(a.amount > 0 for a in u.type_50.attacks),
     "no_drop_off":   lambda u: bool(u.bird) and any(t.action_type in GATHER_ACTIONS and t.resource_in >= 0
                                                     for t in u.bird.tasks),
     # A building generates all the time; a villager job only while gathering,
