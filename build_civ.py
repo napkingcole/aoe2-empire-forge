@@ -1234,15 +1234,16 @@ def _patch_per_civ_techtree(civ_json_path: Path, civ_def: dict,
         data.setdefault("civ_techs_units", []).extend(added)
         changed += len(added)
 
-    # The game's own building upgrades (#141): Fortified Palisade Wall under the
-    # Palisade Wall, needing Revetments at the Town Center — the shape of the
-    # game's Fortified Wall nodes (155 under 117, tech 194 at the University).
+    # The building upgrades (#141): Fortified Palisade Wall under the Palisade
+    # Wall, needing Revetments at the Town Center, and the Fort Wall under it,
+    # needing Fort Walls — the shape of the game's Fortified Wall nodes (155
+    # under 117, tech 194 at the University).
     for bu in (civ_result or {}).get("building_upgrades") or []:
         if dat is None:
             break
         to, tech = dat.civs[slot].units[bu["to"]], dat.techs[bu["tech"]]
         data.setdefault("civ_techs_buildings", []).append({
-            "Name": "Fortified Palisade Wall", "Node Type": "BuildingNonTech",
+            "Name": bu.get("name", "Fortified Palisade Wall"), "Node Type": "BuildingNonTech",
             "Link Node Type": "BuildingNonTech", "Draw Node Type": "Building", "Use Type": "Building",
             "Node Status": "ResearchRequired", "Name String ID": to.language_dll_name,
             "Age ID": bu["age"], "Building ID": bu["to"], "Building in new column": False,

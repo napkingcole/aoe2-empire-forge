@@ -3809,7 +3809,8 @@ def api_builder_node_info():
                         if __import__("civ_appender").monk_skin_units(dat, o["value"]) is not None]
                        if co.relic_partner(units, nid) is not None else None),
         # The game's own upgrades a "+" under this building offers (#141: Revetments).
-        "building_upgrades": [{"id": k, **{f: v[f] for f in ("to", "name", "tech", "age", "cost", "time")}}
+        "building_upgrades": [{"id": k, **{f: v[f] for f in ("from", "to", "name", "tech", "age", "cost", "time", "summary")},
+                               "after": v.get("after"), "game": "template" in v}
                               for k, v in __import__("added_lines").BUILDING_UPGRADES.items() if v["from"] == nid],
         # None: it houses others (a House, a Castle), or has no room to hold one.
         "pop": stats.get("pop"),

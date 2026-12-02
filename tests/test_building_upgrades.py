@@ -47,6 +47,12 @@ check("its own price, zeros left out", norm_building_upgrades([{"id": "revetment
 rt = to_draft(from_draft({"building_upgrades": [{"id": "revetments", "age": 3, "cost": {"food": 100}, "time": 30}]}))
 check("survives save and load", rt.get("building_upgrades")
       == [{"id": "revetments", "age": 3, "cost": {"food": 100}, "time": 30}], rt.get("building_upgrades"))
+check("Fort Walls: Castle, 200 food + 150 wood (City Walls' 350), 50 s; built after Revetments",
+      [e["id"] for e in norm_building_upgrades([{"id": "fort_walls"}, {"id": "revetments"}])]
+      == ["revetments", "fort_walls"]
+      and norm_building_upgrades([{"id": "fort_walls"}])
+      == [{"id": "fort_walls", "age": 3, "cost": {"food": 200, "wood": 150}, "time": 50}],
+      norm_building_upgrades([{"id": "fort_walls"}, {"id": "revetments"}]))
 
 from dat_reader import find_game_dat, load_dat              # noqa: E402
 
@@ -132,6 +138,58 @@ if bu:
     res = next((n for n in out["civ_techs_units"] if n.get("Node ID") == bu["tech"]), None)
     check("Revetments is researched at the Town Center", res is not None and res["Building ID"] == TC
           and res["Node Type"] == "Research", res)
+
+print("\n=== Fort Walls, after Revetments ===")
+FORT_WALL, FORT_GATES = 2678, range(2679, 2695)
+dat, civ_def, r = build(buildings, [{"id": "fort_walls"}, {"id": "revetments"}])
+done = {b["id"]: b for b in r.get("building_upgrades") or []}
+check("both built", set(done) == {"revetments", "fort_walls"}, r.get("warnings"))
+if len(done) == 2:
+    t = dat.techs[done["fort_walls"]["tech"]]
+    check("a tech of this civ's own: Castle Age and Revetments", t.civ == SLOT and t.required_tech_count == 2
+          and t.required_techs[:2] == (102, done["revetments"]["tech"]), (t.civ, t.required_techs))
+    check("200 food + 150 wood, 50 s at the Town Center",
+          sorted((c.type, c.amount) for c in t.resource_costs if c.type >= 0) == [(0, 200), (1, 150)]
+          and [(rl.location_id, rl.research_time) for rl in t.research_locations] == [(TC, 50)])
+    rb = dat.techs[done["revetments"]["tech"]].research_locations[0].button_id
+    check("its own Town Center button, not Revetments'", t.research_locations[0].button_id != rb)
+    cmds = [(c.type, int(c.a), int(c.b), int(c.c), round(c.d, 3)) for c in dat.effects[t.effect_id].effect_commands]
+    check("Palisade Wall and Fortified Palisade Wall -> Fort Wall",
+          (3, PALISADE, FORT_WALL, -1, 0.0) in cmds and (3, FORT_PALISADE, FORT_WALL, -1, 0.0) in cmds, cmds[:3])
+    U = dat.civs[SLOT].units
+    check("every Fort Gate part x1.6 HP (500 -> 800)",
+          all((5, g, -1, 0, 1.6) in cmds for g in FORT_GATES) and len(cmds) == 18, cmds)
+    w = U[FORT_WALL]
+    arm = {a.class_: a.amount for a in w.type_50.armours}
+    check("Fort Wall: 480 HP, 3/7 armour, 5 wood", w.hit_points == 480
+          and (arm[4], arm[3], arm[31]) == (3, 7, 3)
+          and (w.type_50.displayed_melee_armour, w.creatable.displayed_pierce_armour) == (3, 7)
+          and [(c.type, c.amount) for c in w.creatable.resource_costs if c.type >= 0] == [(1, 5)],
+          (w.hit_points, arm, [(c.type, c.amount) for c in w.creatable.resource_costs]))
+    check("...on the palisade's Villager button, so the upgrade moves it",
+          [(tl.unit_id, tl.button_id) for tl in w.creatable.train_locations][:1]
+          == [(tl.unit_id, tl.button_id) for tl in U[PALISADE].creatable.train_locations][:1])
+    from civ_appender import _OWN_STRING_NAMES                # noqa: E402
+    ustr = {e["sid"]: e for e in r["bonus_results"].get("extra_unit_strings", [])}
+    tstr = {e["sid"]: e for e in r["bonus_results"].get("extra_tech_strings", [])}
+    sid = w.language_dll_name
+    check("named Fort Wall, with the palisade's tooltip shape", _OWN_STRING_NAMES.get(sid) == "Fort Wall"
+          and sid in ustr and ustr[sid]["help_text"].startswith("Build <b>Fort Wall<b> (<cost>)\\nWooden wall stacked")
+          and "<hp>" in ustr[sid]["help_text"], ustr.get(sid))
+    check("the tech: our own name and tooltip", t.language_dll_name in tstr
+          and tstr[t.language_dll_name]["name"] == "Fort Walls"
+          and "Fort Walls" in tstr[t.language_dll_name]["hover"], tstr.get(t.language_dll_name))
+    check("another civ's Fort Wall is the game's", dat.civs[2].units[FORT_WALL].hit_points == 2500)
+    game_json = Path(dat_path).parent / "CivTechTrees" / "BRITONS.json"
+    out = json.loads(_patch_per_civ_techtree(game_json, civ_def, dat, SLOT, r))
+    node = next((n for n in out["civ_techs_buildings"] if n.get("Node ID") == FORT_WALL), None)
+    check("F2: the Fort Wall hangs under the Fortified Palisade Wall, needing Fort Walls",
+          node is not None and node["Name"] == "Fort Wall" and node["Building upgraded from ID"] == FORT_PALISADE
+          and node["Prerequisite IDs"][0] == done["fort_walls"]["tech"] and node["Age ID"] == 3, node)
+
+_, _, r3 = build(buildings, [{"id": "fort_walls"}])
+check("Fort Walls without Revetments: left out, with a warning", not r3.get("building_upgrades")
+      and any("needs Revetments" in w for w in r3.get("warnings") or []), r3.get("warnings"))
 
 print("\n=== a civ with no Palisade Walls ===")
 _, _, r2 = build([b for b in buildings if b != PALISADE], [{"id": "revetments"}])

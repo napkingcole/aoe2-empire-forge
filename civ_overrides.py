@@ -14,6 +14,7 @@ keys so both functions are safe no-ops when called on them.
 """
 
 import math
+import re
 
 from genieutils.effect import Effect, EffectCommand
 from genieutils.tech import ResearchLocation, ResearchResourceCost, Tech
@@ -1607,39 +1608,108 @@ def _apply_building_upgrades(dat, slot: int, overrides: dict, civ_def: dict, civ
     from civ_schema import norm_building_upgrades
     from copy import deepcopy
     from added_lines import BUILDING_UPGRADES, AGE_TECHS, _RES, _costs, _hotkey, _occupied, _ANY_BUTTONS
-    from civ_appender import _append_effect, _append_tech, _make_tech, _grid_hotkeys, _tree_building_ids
+    from civ_appender import (_OWN_STRING_NAMES, _append_effect, _append_tech, _editor_sid, _make_tech,
+                              _grid_hotkeys, _tree_building_ids)
     warnings = civ_result.setdefault("warnings", [])
     done = civ_result.setdefault("building_upgrades", [])
     tree = _tree_building_ids(civ_def)                   # empty: every building
+    made: dict[str, int] = {}                            # id -> its tech, for one that comes after
+    taken: set[int] = set()                              # buttons these upgrades took (_occupied misses them)
     for e in norm_building_upgrades(overrides.get("building_upgrades")):
         spec = BUILDING_UPGRADES[e["id"]]
         units = dat.civs[slot].units
-        if tree and spec["from"] not in tree:
-            warnings.append(f"{spec['name']}: this civ has no {units[spec['from']].name}, so it was left out.")
+        first = spec.get("upgrades", (spec["from"],))[0]
+        if tree and first not in tree:
+            warnings.append(f"{spec['name']}: this civ has no {units[first].name}, so it was left out.")
             continue
-        used = _occupied(dat, slot, civ_def, spec["at"])
+        after = spec.get("after")
+        if after and after not in made:
+            warnings.append(f"{spec['tech']}: it needs {BUILDING_UPGRADES[after]['tech']}, so it was left out.")
+            continue
+        used = _occupied(dat, slot, civ_def, spec["at"]) | taken
         btn = next((b for b in _ANY_BUTTONS if b not in used and (b - 1) % 20 >= 5), None)
         if btn is None:
             warnings.append(f"{spec['tech']}: no free button at the Town Center, so it was left out.")
             continue
-        src = dat.effects[spec["effect"]]
-        cmds = [deepcopy(c) for c in src.effect_commands]
+        if "effect" in spec:
+            cmds = [deepcopy(c) for c in dat.effects[spec["effect"]].effect_commands]
+        else:
+            cmds = [EffectCommand(type=3, a=a, b=spec["to"], c=-1, d=0.0) for a in spec["upgrades"]]
         gates = spec.get("gates")
         if gates:
             cmds = _gates_to_fort_gates(dat, slot, gates, cmds, civ_result)
+        if spec.get("wall"):
+            _ready_wall(dat, slot, spec, civ_result)
+        g = spec.get("gate_hp")
+        if g:
+            # Up from what the step before set (Revetments' 500), as the game's
+            # own effect 580 raises the Palisade Gates: x HP on every part.
+            cmds += [EffectCommand(type=5, a=g["from"] + i, b=-1, c=0,
+                                   d=g["hp"] / units[g["from"] + i].hit_points) for i in range(g["parts"])]
         eff = _append_effect(dat, Effect(name=f"{spec['tech']} (civ {slot})", effect_commands=cmds))
-        tpl = dat.techs[spec["template"]]
-        name_sid = tpl.language_dll_name
+        if "template" in spec:
+            name_sid = dat.techs[spec["template"]].language_dll_name
+        else:
+            # No tech for it in the game: a name of our own, the way an added
+            # line's upgrade gets one.
+            name_sid = _editor_sid(dat)
+            _OWN_STRING_NAMES[name_sid] = spec["tech"]
+            civ_result.setdefault("bonus_results", {}).setdefault("extra_tech_strings", []).append({
+                "sid": name_sid, "name": spec["tech"], "label": f"Research {spec['tech']}",
+                "hover": f"Research <b>{spec['tech']}<b> (<cost>)\\n{spec['hover']}"})
         tech = _make_tech(spec["tech"], eff, slot, age_req=AGE_TECHS[e["age"]], location=spec["at"],
                           button=btn, research_time=e["time"], icon_id=dat.techs[194].icon_id,
                           lang_name=name_sid, lang_desc=name_sid + 1000, lang_help=name_sid + 21000,
                           hot_key_id=_hotkey(_grid_hotkeys(dat), spec["at"], btn, -1))
+        if after:
+            tech.required_techs = (AGE_TECHS[e["age"]], made[after], -1, -1, -1, -1)
+            tech.required_tech_count = 2
         tech.resource_costs = _costs({_RES[r]: a for r, a in e["cost"].items()})
         tid = _append_tech(dat, tech)
+        made[e["id"]] = tid
+        taken.add(btn)
         done.append({"id": e["id"], "tech": tid, "from": spec["from"], "to": spec["to"],
-                     "age": e["age"], "at": spec["at"]})
+                     "name": spec["name"], "age": e["age"], "at": spec["at"]})
         print(f"       {spec['tech']}: {spec['name']} at the Town Center (age {e['age']}), tech {tid}")
     return len(done)
+
+
+def _ready_wall(dat, slot: int, spec: dict, civ_result: dict) -> None:
+    """Fort Walls' wall (BUILDING_UPGRADES' note): this civ's Fort Wall takes
+    `wall`'s HP, armour and price, and a name of our own with the Fortified
+    Palisade Wall's tooltip — the game names it (21297) but has no tooltip
+    for it.  It already trains from the palisade's Villager slot."""
+    from civ_appender import (_OWN_STRING_NAMES, _creation_sid, _editor_sid, _extended_tooltip_sid,
+                              _help_sid)
+    from build_civ import rich_unit_tooltip
+    w, unit = spec["wall"], dat.civs[slot].units[spec["to"]]
+    unit.hit_points = w["hp"]
+    for a in unit.type_50.armours:
+        if a.class_ in w["armour"]:
+            a.amount = w["armour"][a.class_]
+    unit.type_50.displayed_melee_armour = w["armour"][4]
+    unit.creatable.displayed_pierce_armour = w["armour"][3]
+    res = {_RES_IDS[r]: a for r, a in w["cost"].items()}
+    for rc in unit.creatable.resource_costs:
+        if rc.type in res:
+            rc.amount = res.pop(rc.type)
+    sid = _editor_sid(dat)
+    _OWN_STRING_NAMES[sid] = spec["name"]
+    unit.language_dll_name, unit.language_dll_creation, unit.language_dll_help = (
+        sid, _creation_sid(sid), _help_sid(sid))
+    rich = rich_unit_tooltip(dat, spec["from"], spec["name"])
+    if rich:
+        rich = re.sub(r"(\(<cost>\)\\n).*?(<i>)", lambda m: m.group(1) + w["help"] + m.group(2), rich, count=1)
+    civ_result.setdefault("bonus_results", {}).setdefault("extra_unit_strings", []).append({
+        "sid": sid, "name": spec["name"], "desc_sid": _help_sid(sid),
+        "help_text": rich or format_unit_tooltip_help(unit, spec["name"]),
+        "ext_sid": _extended_tooltip_sid(sid),
+        "ext_text": rich or format_unit_extended_tooltip(unit, spec["name"]),
+    })
+    civ_result.setdefault("renamed_units", {})[spec["to"]] = sid
+
+
+_RES_IDS = {"food": 0, "wood": 1, "stone": 2, "gold": 3}
 
 
 def _gates_to_fort_gates(dat, slot: int, gates: dict, cmds: list, civ_result: dict) -> list:

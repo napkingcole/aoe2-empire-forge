@@ -732,7 +732,7 @@ ADDED_LINE_DESC_MAX = 300
 
 def norm_building_upgrades(raw) -> list:
     """[{id, age, cost: {...}, time}] — the game's own building upgrades a tree
-    "+" added (added_lines.BUILDING_UPGRADES: Revetments, #141).  An unknown
+    "+" added (added_lines.BUILDING_UPGRADES: Revetments, #141; Fort Walls).  An unknown
     id is dropped; age, cost and time fall back to the catalog's."""
     from added_lines import BUILDING_UPGRADES
     out, seen = [], set()
@@ -749,7 +749,8 @@ def norm_building_upgrades(raw) -> list:
         out.append({"id": e["id"], "age": age or spec["age"],
                     "cost": cost if cost is not None else dict(spec["cost"]),
                     "time": time or spec["time"]})
-    return out
+    order = list(BUILDING_UPGRADES)                       # one that comes after another builds after it
+    return sorted(out, key=lambda e: order.index(e["id"]))
 
 
 def norm_added_lines(raw) -> list:

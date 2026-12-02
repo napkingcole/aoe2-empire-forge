@@ -1622,9 +1622,13 @@ const _SIEGE_ONLY_BUILDINGS = new Set([82]);
 // Palisade Wall.  The node hangs under its building in the upgrade's age, as
 // the Fortified Wall hangs under the Stone Wall; its research (the Town
 // Center) is set on its panel.
+// Fort Walls comes after Revetments, its Fort Wall stacked under the
+// Fortified Palisade Wall as the Fortified Wall is under the Stone Wall.
 const _BUILDING_UPGRADES = {
     72: { id: 'revetments', to: 119, name: 'Fortified Palisade Wall', picture: 30, age: 2 },
+    119: { id: 'fort_walls', to: 2678, name: 'Fort Wall', picture: 30, age: 3, after: 'revetments' },
 };
+window._ttBuildingUpgrades = _BUILDING_UPGRADES;
 
 function _applyBuildingUpgrades(treeData) {
     // Every upgrade is drawn while editing, crossed out until switched on
@@ -1637,8 +1641,22 @@ function _applyBuildingUpgrades(treeData) {
         if (!bu && !_canEdit) continue;
         const age = bu ? bu.age : spec.age;
         const at = treeData.buildings.findIndex(b => b.node_id === from && b.use_type === 'Building');
-        if (at < 0 || (_canEdit && !_isSelected(treeData.buildings[at]))) continue;
+        if (at < 0) continue;
         const parent = treeData.buildings[at];
+        // Under an upgrade node, drawn whenever that is (crossed out with it).
+        if (!parent.bupgrade && _canEdit && !_isSelected(parent)) continue;
+        if (parent.bupgrade) {
+            treeData.buildings.splice(at + 1, 0, {
+                age_id: age, building_id: spec.to, building_in_new_column: null, stack_under: true,
+                building_upgraded_from_id: from, help_string_id: -1, id: `Building_${spec.to}_${spec.to}`,
+                link_id: from, link_node_type: 'BuildingNonTech', name: spec.name, name_string_id: -1,
+                node_id: spec.to, node_status: 'ResearchRequired', node_type: 'BuildingNonTech',
+                picture_index: spec.picture, row: Math.max((age - 1) * 2, parent.row + 1),
+                use_type: 'Building', grid: Array.from({ length: 8 }, () => [null]),
+                bupgrade: { id: spec.id, from, after: spec.after, off: !bu },
+            });
+            continue;
+        }
         // Its own column, right of the stack it hangs from: the Palisade Wall's
         // column already holds the gates and the stone walls in every age.
         let end = at + 1;
@@ -2142,7 +2160,9 @@ function civ(civName) {
         let previousBuildingInOwnColumn = true, previousNodeType = '';
         for (let building of treeData.buildings) {
             const thisBuildingWidth = building.grid[0].length * (element_height + PADDING_BETWEEN_COLUMNS);
-            if (building.building_in_new_column === true || previousBuildingInOwnColumn
+            if (building.stack_under) {             // a building upgrade under another (the Fort Wall)
+                width = Math.max(width, thisBuildingWidth);
+            } else if (building.building_in_new_column === true || previousBuildingInOwnColumn
                     || hasItemsInGrid(building) || previousRow > building.row
                     || previousNodeType !== building.node_type) {
                 startX += width + PADDING;

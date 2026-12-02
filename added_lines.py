@@ -53,11 +53,35 @@ AGE_TECHS = {1: 104, 2: 101, 3: 102, 4: 103}   # Dark (fires at the start) .. Im
 # with the same footprint, armour, build time and building animation.  The
 # Fort Gate's 3250 HP is set to 500 and its 40 stone to the Palisade Gate's
 # price; it has a name in the game (21298) but no button label or tooltip.
+#
+# Fort Walls comes after it (the user, 2026-12-01): the game's unused Fort Wall
+# (2678, palisades stacked three high) trains from the same Villager slot, so
+# the upgrade moves the button as Revetments' does.  There is no tech, effect
+# or tooltip for it in the DAT, so ours are our own.  Its numbers step up from
+# the Fortified Palisade Wall as City Walls (bonus 400) does from the
+# Fortified Wall: HP +60% (300 -> 480; 3000 -> 4800), armour +1/3 (2/5 -> 3/7;
+# 12 -> 16), and the Fort Gates +60% (500 -> 800).  Its price is City Walls'
+# 350 in food and wood, a piece costs 5 wood for walls built late, and its
+# research time is City Walls' (Fortified Wall's, 50 s).  Castle Age, so
+# it comes right after Revetments' Feudal (the user, 2026-12-01).
 BUILDING_UPGRADES: dict[str, dict] = {
     "revetments": {"from": 72, "to": 119, "template": 525, "effect": 580, "at": 109,
                    "name": "Fortified Palisade Wall", "tech": "Revetments",
                    "age": 2, "cost": {"food": 150, "wood": 100}, "time": 40,
-                   "gates": {"from": 789, "to": 2679, "parts": 16, "hp": 500, "name": "Fort Gate"}},
+                   "gates": {"from": 789, "to": 2679, "parts": 16, "hp": 500, "name": "Fort Gate"},
+                   "summary": "every Palisade Wall becomes a Fortified Palisade Wall (twice the HP), and "
+                              "every Palisade Gate a Fort Gate (500 HP, a Palisade Gate's price)"},
+    "fort_walls": {"from": 119, "to": 2678, "after": "revetments", "at": 109,
+                   "name": "Fort Wall", "tech": "Fort Walls",
+                   "age": 3, "cost": {"food": 200, "wood": 150}, "time": 50,
+                   "upgrades": (72, 119),
+                   "wall": {"hp": 480, "armour": {4: 3, 3: 7, 31: 3}, "cost": {"wood": 5},
+                            "help": "Wooden wall stacked three high: strong, and still built from wood."},
+                   "gate_hp": {"from": 2679, "parts": 16, "hp": 800},
+                   "hover": "Upgrades your Fortified Palisade Walls to Fort Walls, stacked three high "
+                            "(480 HP), and makes your Fort Gates stronger (800 HP).",
+                   "summary": "every Fortified Palisade Wall becomes a Fort Wall (480 HP, 3/7 armour, "
+                              "5 wood a piece), and every Fort Gate goes to 800 HP. Needs Revetments"},
 }
 _AGE_OF_TECH = {v: k for k, v in AGE_TECHS.items()}
 ELITE_UPGRADE_ICON = 105                         # the gold medal every elite UU tech uses
