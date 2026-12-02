@@ -523,6 +523,7 @@ SCENE_SLOTS = ("architecture", "wonder", "castle", "monastery_skin_building", "m
                "trade_cart_skin", "king_skin", "villager_skin")
 # #157: the unit each skin axis draws (civ_appender.UNIT_SKIN_AXES), by DAT civ index.
 _SKIN_SLOT_UNIT = {"trade_cart_skin": 128, "king_skin": 434, "villager_skin": 83}
+_VILLAGER_FEMALE, _PAIR_DX, _PAIR_DY = 293, -30, -8
 _CASTLE, _WONDER, _MONK, _MONASTERY = 82, 276, 125, 104
 # Buildings are stored at half the sprite's size: the scene shows them at about
 # a quarter, so half is still sharp on a 2x screen, and an animated one (the
@@ -534,9 +535,11 @@ SCENE_BUILDING_SCALE = 0.5
 # Units that move in the scene too: the rally flag waves (90 frames, one angle,
 # small enough to render at once rather than still-first), and the Monk and
 # the starting scout stand in their idle animations beside it.
-SCENE_MOVING = ("waypoint_flag", "monk_skin", "starting_scout")
+SCENE_MOVING = ("waypoint_flag", "monk_skin", "starting_scout", "trade_cart_skin", "king_skin", "villager_skin")
 # Scene art cached before a slot moved is a still: a new cache name for those.
-SCENE_CACHE_KIND = {"monk_skin": "scene-monk_skin-idle", "starting_scout": "scene-starting_scout-idle"}
+SCENE_CACHE_KIND = {"monk_skin": "scene-monk_skin-idle", "starting_scout": "scene-starting_scout-idle",
+                    "trade_cart_skin": "scene-trade_cart_skin-idle", "king_skin": "scene-king_skin-idle",
+                    "villager_skin": "scene-villager_skin-pair"}
 _SCENE_MIN_FRAME_MS = 66
 # A Town Center is four units (back, main, centre, front — the annexes); the
 # game also keeps the whole Castle Age one as a single "Preview" sprite, unit
@@ -616,6 +619,12 @@ def _scene_graphic(dat, slot: str, value: int) -> tuple:
         if uid >= len(units) or units[uid] is None:
             return None, ()
         gid = units[uid].standing_graphic[0]
+        if slot == "villager_skin":
+            # A pair (the user, 2026-12-02): the woman a step behind, to his left.
+            fem = units[_VILLAGER_FEMALE] if _VILLAGER_FEMALE < len(units) else None
+            if fem is not None:
+                under = tuple((g, ox + _PAIR_DX, oy + _PAIR_DY)
+                              for g, ox, oy in _layers(dat, fem.standing_graphic[0]))
     elif slot == "waypoint_flag":
         # A civ's rally flag: its resource 73, "Waypoint Sprite Graphic ID" (#87).
         if not 1 <= value < len(civs) or len(civs[value].resources) <= 73:

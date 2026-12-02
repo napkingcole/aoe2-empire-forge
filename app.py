@@ -1451,6 +1451,42 @@ def api_builder_validate_dat():
                               "set that below if your build looks wrong."})
 
 
+def _unit_skin_options(dat, roster) -> dict:
+    """#157: the Trade Cart, King and Villager looks this game has, each named
+    by the civs that wear it — or by the axis's own name (the Villager's
+    "Chronicles"), which leaves out the look every architecture has."""
+    from civ_appender import UNIT_SKIN_AXES, skin_axis_options
+
+    def civs_label(idxs):
+        nm = [roster[i]["name"] for i in idxs if i < len(roster) and roster[i].get("name")]
+        return ", ".join(nm[:3]) + (f" and {len(nm) - 3} more" if len(nm) > 3 else "")
+    out = {}
+    for a, spec in UNIT_SKIN_AXES.items():
+        opts = skin_axis_options(dat, a)
+        if spec.get("named"):
+            out[a] = [{"value": o["value"], "name": spec["named"], "label": spec["named"]}
+                      for o in opts if 1 not in o["civs"]]
+        else:
+            out[a] = [{"value": o["value"], "name": civs_label(o["civs"][:1]), "label": civs_label(o["civs"])}
+                      for o in opts]
+    return out
+
+
+@app.route("/api/builder/unit-skins")
+def api_builder_unit_skins():
+    """The identity scene's Trade Cart, King and Villager options, reading the
+    game file if it isn't yet: the meta answers without them when it's cold
+    (it must never wait on a parse), and the scene asks here after."""
+    from build_civ import civ_roster
+    dat_path = _resolve_dat_path(request.args.get("dat_path"))
+    if not dat_path:
+        return jsonify({})
+    try:
+        return jsonify(_unit_skin_options(_get_dat(dat_path), civ_roster(dat_path) or []))
+    except Exception as exc:                                      # noqa: BLE001
+        return jsonify({"error": str(exc)}), 500
+
+
 @app.route("/api/builder/meta")
 def api_builder_meta():
     # value = dat_index - 1 (KM 0-based convention; 0 = Britons).
@@ -1535,14 +1571,7 @@ def api_builder_meta():
                     continue
                 _claimed.add(_g)
                 monastery_options.append(_o)
-            from civ_appender import UNIT_SKIN_AXES, skin_axis_options
-
-            def _civs_label(idxs):
-                nm = [roster[i]["name"] for i in idxs if i < len(roster) and roster[i].get("name")]
-                return ", ".join(nm[:3]) + (f" and {len(nm) - 3} more" if len(nm) > 3 else "")
-            unit_skin_options = {a: [{"value": o["value"], "name": _civs_label(o["civs"][:1]),
-                                      "label": _civs_label(o["civs"])}
-                                     for o in skin_axis_options(_pd, a)] for a in UNIT_SKIN_AXES}
+            unit_skin_options = _unit_skin_options(_pd, roster)
         except Exception:                                        # noqa: BLE001
             arch_options, monk_options = _ARCH_OPTIONS, MONK_SKIN_OPTIONS
             monastery_options = MONASTERY_SKIN_OPTIONS

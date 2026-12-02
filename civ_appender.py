@@ -193,7 +193,10 @@ def monk_skin_units(dat: DatFile, value) -> list | None:
 UNIT_SKIN_AXES: dict[str, dict] = {
     "trade_cart_skin": {"label": "Trade Cart", "key": 128, "units": (128, 204)},
     "king_skin":       {"label": "King",       "key": 434, "units": (434,)},
-    "villager_skin":   {"label": "Villager",   "key": 83,  "class": 4},          # the villager class
+    # Every architecture shares one Villager; the other is the Chronicles
+    # civs', so the picker offers just that one, by that name (the user).
+    "villager_skin":   {"label": "Villager",   "key": 83,  "class": 4,           # the villager class
+                        "default_label": "Default", "named": "Chronicles"},
 }
 # A task's art, copied by position: every civ's villagers share one task layout.
 _TASK_ART = ("moving_graphic_id", "proceeding_graphic_id", "working_graphic_id", "carrying_graphic_id")

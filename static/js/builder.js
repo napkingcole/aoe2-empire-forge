@@ -445,11 +445,20 @@ function _buildingAgesText(v) {
 // The scene draws the Town Center as the civ has it in the Castle Age.
 const _TC_SCENE_SLOT = { 1: "architecture_dark", 2: "architecture_feudal", 3: "architecture", 4: "architecture_imperial" };
 
+// #157: the Villager, King and Trade Cart pickers, from the meta or the
+// unit-skins request.  The Villager's default is just "Default": every
+// architecture has the same one.
+function _populateUnitSkins(skins) {
+  window._metaUnitSkins = skins;
+  for (const k of ["villager_skin", "king_skin", "trade_cart_skin"])
+    populateSelect(SCENE_SLOTS[k].select, skins[k] || [], draft[k], SCENE_SLOTS[k].defaultLabel || DEFAULT_OPTION_LABEL);
+}
+
 function _unitSkinSlots() {
   const out = {};
-  for (const [key, label, select] of [["villager_skin", "Villager", "villager-select"],
-                                       ["king_skin", "King", "king-select"],
-                                       ["trade_cart_skin", "Trade Cart", "cart-select"]]) {
+  for (const [key, label, select, plain] of [["villager_skin", "Villager", "villager-select", true],
+                                              ["king_skin", "King", "king-select"],
+                                              ["trade_cart_skin", "Trade Cart", "cart-select"]]) {
     const opts = () => (window._metaUnitSkins || {})[key] || [];
     out[key] = {
       title:   `Select ${label}`,
@@ -462,7 +471,8 @@ function _unitSkinSlots() {
       caption: v => `${out[key].name(v)} ${label}`,
       defaultable: true,
       resolveDefault: () => { const c = _archRep(draft.architecture ?? DEFAULT_ARCHITECTURE); return c === null ? null : c + 1; },
-      defaultCaption: `Architecture Default ${label}`,
+      defaultCaption: plain ? `Default ${label}` : `Architecture Default ${label}`,
+      ...(plain ? { defaultLabel: "Default" } : {}),
     };
   }
   return out;
@@ -5857,8 +5867,14 @@ async function init() {
     populateSelect("monastery-select", meta.monastery_skins || [], draft.monastery_skin_building,
                    DEFAULT_OPTION_LABEL);
     populateSelect("flag-select", meta.waypoint_flags || [], draft.waypoint_flag, DEFAULT_OPTION_LABEL);
-    for (const k of ["villager_skin", "king_skin", "trade_cart_skin"])
-      populateSelect(SCENE_SLOTS[k].select, (meta.unit_skins || {})[k] || [], draft[k], DEFAULT_OPTION_LABEL);
+    _populateUnitSkins(meta.unit_skins || {});
+    // Cold, the meta answers without them (it never waits on the game file):
+    // ask for them on their own, which does.
+    if (!Object.keys(meta.unit_skins || {}).length) {
+      fetch(`/api/builder/unit-skins${_datQuery()}`).then(r => r.ok ? r.json() : {}).then(skins => {
+        if (skins && !skins.error && Object.keys(skins).length) { _populateUnitSkins(skins); renderScene(); }
+      }).catch(() => {});
+    }
     _drawFlagPreview();
 
     bindScene();
