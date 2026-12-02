@@ -2649,7 +2649,8 @@
     "multiplier": false
   },
   "356": {
-    "type": "desc",
+    "type": "hidden",
+    "_note": "Chosen in the tech tree since 2026-12-01 (#162): the Pasture is the Farm's variant there, with the Khitan Mill upgrades. Kept as a valid bonus id so civs saved before, and KM imports, still build; retired_cards moves it into the tree.",
     "entity": "pasture",
     "description": "Pastures",
     "lines": [
@@ -3610,9 +3611,9 @@
   "463": {
     "type": "dual",
     "heading": "-50%",
-    "stat": "Bombard Tower and Elite Cannon Galleon upgrades cost",
+    "stat": "Gunpowder technologies cost",
     "entity": "bombard_tower",
     "entity2": "cannon_galleon",
-    "description": "Gunpowder techs"
+    "description": "Bombard Tower, Elite Cannon Galleon"
   }
 }

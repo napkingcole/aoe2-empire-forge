@@ -306,22 +306,84 @@ def norm_stinger(kind: str, value, secs, word=None) -> dict | None:
     return out
 
 
-def aura_task_value(stat: str, value: float) -> tuple[float, bool]:
-    """(work_value_1, multiply flag) for an aura of +`value` (% or flat)."""
+# Whose units an aura reaches (#170): the task's target_diplomacy, named in
+# the UGC guide's xsAddAura constants — 1 "you", 2 "neutral and enemy".  The
+# game's own enemy auras: Zhuge Liang slows nearby enemies (speed x0.9, range
+# 10), and the Mounted Trebuchet's ground fire burns them (-120 HP a minute).
+# On enemies the amount is a reduction.
+AURA_WHO = {"own": 1, "enemy": 2}
+
+
+def aura_task_value(stat: str, value: float, enemy: bool = False) -> tuple[float, bool]:
+    """(work_value_1, multiply flag) for an aura of +`value` (% or flat), or
+    of -`value` on enemies.  A reduction is the raise's encoding turned round:
+    speed x(1 - p) as Zhuge Liang's 0.9; work rate -p; attack speed -p (the
+    reload x(1 + p)); a flat stat -value, regeneration as the ground fire's.
+    Only the speed one is the game's own; the rest are inferred."""
     p = value / 100
     if stat == "work_rate":
-        return p, True
+        return (-p if enemy else p), True
     if stat == "speed":
-        return 1 + p, True
+        return (1 - p if enemy else 1 + p), True
     if stat == "attack_speed":
-        return 1 - 1 / (1 + p), True
-    return float(value), False
+        return (-p if enemy else 1 - 1 / (1 + p)), True
+    return float(-value if enemy else value), False
+
+
+def _aura_enemy_ok(affects: str) -> bool:
+    """An enemy aura reaches whole classes or a villager job (the same unit
+    ids for every civ); a group of what this civ trains means nothing there."""
+    if affects.startswith("job:"):
+        return affects[4:] in JOBS
+    g = GROUPS.get(affects) or {}
+    return g.get("kind") == "unit" and bool(g.get("classes")) and not (
+        g.get("units") or g.get("trained_at") or g.get("uu") or g.get("buildings"))
 
 
 def aura_affects_options() -> list[dict]:
     """Who an aura can reach: every unit group, then each villager job."""
-    return ([{"id": g, "label": v["label"]} for g, v in GROUPS.items() if v["kind"] == "unit"]
-            + [{"id": f"job:{j}", "label": v["label"]} for j, v in JOBS.items()])
+    return ([{"id": g, "label": v["label"], "enemy": _aura_enemy_ok(g)} for g, v in GROUPS.items()
+             if v["kind"] == "unit"]
+            + [{"id": f"job:{j}", "label": v["label"], "enemy": True} for j, v in JOBS.items()])
+
+
+def norm_aura(raw) -> dict | None:
+    """{stat, value, affects, range[, who]} — one aura, as a card's effect or a
+    unique unit's trait holds it; None when it can't be built.  `who` is kept
+    only for enemies, so an aura saved before it reads the same."""
+    if not isinstance(raw, dict):
+        return None
+    stat, affects = raw.get("stat"), raw.get("affects")
+    if stat not in AURA_STATS or not isinstance(affects, str) or _aura_target(affects) is None:
+        return None
+    try:
+        value = float(raw.get("value"))
+    except (TypeError, ValueError):
+        return None
+    value = min(round(value), AURA_STATS[stat]["max"])
+    if value <= 0:
+        return None
+    enemy = raw.get("who") == "enemy"
+    if enemy and (not _aura_enemy_ok(affects) or (AURA_STATS[stat].get("pct") and value >= 100)):
+        return None                              # nothing to reach, or speed x0
+    lo, hi, default = AURA_RANGE
+    try:
+        rng = float(raw.get("range", default))
+    except (TypeError, ValueError):
+        rng = default
+    out = {"stat": stat, "value": int(value), "affects": affects, "range": int(max(lo, min(hi, round(rng))))}
+    if enemy:
+        out["who"] = "enemy"
+    return out
+
+
+def aura_text(a: dict) -> str:
+    st = AURA_STATS[a["stat"]]
+    amount = f"{_fmt_num(a['value'])}{'%' if st.get('pct') else ''}"
+    if a.get("who") == "enemy":
+        return (f"gives nearby enemy {_aura_affects_label(a['affects'])} -{amount} {st['label']} "
+                f"(range {a['range']})")
+    return f"gives nearby {_aura_affects_label(a['affects'])} +{amount} {st['label']} (range {a['range']})"
 
 
 def _aura_target(affects: str) -> dict | None:
@@ -367,6 +429,12 @@ ATTRS: dict[str, dict] = {
     "los":           {"label": "line of sight",    "ops": ("add",),       "fields": [1, 23],     "kinds": ("unit", "building", "job")},
     "speed":         {"label": "movement speed",   "ops": ("mul",),       "fields": [5],         "kinds": ("unit", "job")},
     "attack_speed":  {"label": "attack speed",     "ops": ("mul",),       "fields": [10], "faster": True, "kinds": ("unit", "building")},
+    # #148.  How long into the attack animation the hit lands or the shot
+    # leaves: attribute 41, Frame Delay, in frames of that unit's own
+    # animation (Archer 15, Cavalry Archer 35).  A percentage multiplies each
+    # unit's own frames, so one card fits every unit.  No game effect writes
+    # 41 — whether a multiply reaches it is for the game to show.
+    "attack_delay":  {"label": "attack delay",     "ops": ("mul",),       "fields": [41],        "kinds": ("unit",)},
     "train_speed":   {"label": "train speed",      "ops": ("mul",),       "fields": [101], "faster": True, "kinds": ("unit",)},
     "build_speed":   {"label": "build speed",      "ops": ("mul",),       "fields": [101], "faster": True, "kinds": ("building",)},
     "cost":          {"label": "cost",             "ops": ("mul",),       "fields": [103, 104, 105, 106], "kinds": ("unit", "building")},
@@ -454,6 +522,16 @@ ATTRS: dict[str, dict] = {
                       "fields": [], "kinds": ("unit",)},
     "slow":          {"label": "slows on hit", "ops": ("add",), "positive": True, "stinger": True,
                       "pct": True, "fields": [], "kinds": ("unit",)},
+    # #164.  Gathered resources go straight to the stockpile, as the Khmer
+    # farmers' do: Combat Level Flag 1 on the job's gather tasks — what the
+    # game's script writes for Khmer farmers (Effects.xs patchKhmerNoDropsite)
+    # and what the Villager's and Mule Cart's own pickup tasks ship with.  A
+    # task field no effect command reaches, so it is written onto this civ's
+    # units by the build (`dat_only`): from the start only, never a team
+    # bonus or a unique tech.  Other resources than farm food inferred; check
+    # in game.
+    "no_drop_off":   {"label": "no drop-off needed", "ops": ("set",), "novalue": True, "dat_only": True,
+                      "fields": [], "kinds": ("job",)},
     # ── Techs ── (EC_TECH_COST / EC_TECH_TIME; see tech_effect_commands)
     "tech_cost":     {"label": "cost",             "ops": ("mul", "add"),                        "kinds": ("tech",)},
     "research_speed":{"label": "research speed",   "ops": ("mul",), "faster": True,             "kinds": ("tech",)},
@@ -669,6 +747,9 @@ def pop_space_ok(u) -> bool:
 _BUILD_ACTION, _REPAIR_ACTION = 101, 106
 
 
+GATHER_ACTIONS = (5, 110)              # gather, and hunt / chop
+
+
 def _moves_resources(u) -> bool:
     return bool(u.bird) and any(t.resource_in >= 0 or t.resource_out >= 0 for t in u.bird.tasks)
 
@@ -696,6 +777,10 @@ _CAPABLE = {
     "attack_speed":  lambda u: bool(u.type_50) and u.type_50.reload_time > 0
                                and any(a.amount > 0 for a in u.type_50.attacks),
     "carry":         _moves_resources,
+    "attack_delay":  lambda u: bool(u.type_50) and (u.type_50.frame_delay or 0) > 0
+                               and any(a.amount > 0 for a in u.type_50.attacks),
+    "no_drop_off":   lambda u: bool(u.bird) and any(t.action_type in GATHER_ACTIONS and t.resource_in >= 0
+                                                    for t in u.bird.tasks),
     # A building generates all the time; a villager job only while gathering,
     # so Builders and Repairers have nothing to aim it at.
     "trickle":       lambda u: u.type == 80 or _moves_resources(u),
@@ -882,7 +967,8 @@ def catalog() -> dict:
                    for k, j in JOBS.items()],
         "attrs":  [{"id": k, "label": a["label"], "ops": list(a["ops"]),
                     "kinds": list(a["kinds"]), "novalue": bool(a.get("novalue")),
-                    "positive": bool(a.get("positive")), "pct": bool(a.get("pct"))}
+                    "positive": bool(a.get("positive")), "pct": bool(a.get("pct")),
+                    "dat_only": bool(a.get("dat_only"))}
                    for k, a in ATTRS.items()],
         "cost_resources": list(COST_RESOURCES),
         "damage_classes": [{"id": k, "name": v} for k, v in DAMAGE_CLASSES.items()],
@@ -950,6 +1036,9 @@ def _norm_card(raw) -> dict | None:
     # here while the wizard offered it, so the card did nothing).
     if when.get("steps"):
         effects = [e for e in effects if e["attr"] != "cost_set"]
+    if when:
+        # Written into the units, with no switch for a later age or building.
+        effects = [e for e in effects if not ATTRS[e["attr"]].get("dat_only")]
     if when.get("relics"):
         # Switched on, not stacked: an aura is the same at one relic as at four,
         # and so is an on-hit effect.
@@ -1128,16 +1217,10 @@ def _norm_effect(raw) -> dict | None:
             return None
         out["value"] = int(value) if value == int(value) else value
     if spec.get("aura"):
-        stat, affects = raw.get("stat"), raw.get("affects")
-        if stat not in AURA_STATS or not isinstance(affects, str) or _aura_target(affects) is None:
+        a = norm_aura({**raw, "value": out["value"]})
+        if a is None:
             return None
-        lo, hi, default = AURA_RANGE
-        try:
-            rng = float(raw.get("range", default))
-        except (TypeError, ValueError):
-            rng = default
-        rng = max(lo, min(hi, round(rng)))
-        out.update(value=min(out["value"], AURA_STATS[stat]["max"]), stat=stat, affects=affects, range=int(rng))
+        out.update(a)
     if spec.get("stinger"):
         hit = norm_stinger(raw["attr"], out["value"], raw.get("secs"), raw.get("kind"))
         if hit is None:
@@ -1287,10 +1370,7 @@ def effect_text(eff: dict, target: dict | None = None) -> str:
         return "/".join(f"{_fmt_num(abs(x))}{unit}" for x in vals)
 
     if eff["attr"] == "aura":
-        st = AURA_STATS[eff["stat"]]
-        amount = f"+{_fmt_num(v)}{'%' if st.get('pct') else ''}"
-        return (f"gives nearby {_aura_affects_label(eff['affects'])} {amount} {st['label']} "
-                f"(range {eff['range']})")
+        return aura_text({**eff, "value": v})
     if spec.get("stinger"):
         return stinger_text(eff["attr"], v, eff["secs"], eff.get("kind"))
     if eff["attr"] == "cost_set":
@@ -1817,6 +1897,8 @@ def _plain_commands(card: dict, line_of, resolve=None) -> list[EffectCommand]:
                 cmds.extend(EffectCommand(type=EC_ADD, a=uid, b=-1, c=_COMBAT_ABILITY, d=float(_STINGER_BIT))
                             for uid in resolve("stinger", (sel, eff))
                             if resolve("ability_bit", (uid, _STINGER_BIT, eff)))
+        elif spec.get("dat_only"):
+            continue                    # written onto the units by the build (dat_only_units)
         elif eff["attr"] == "trickle":
             # The buildings get a generate task scaled by a civ resource of its
             # own; this card adds its rate to that resource (an add, so two
@@ -1904,6 +1986,8 @@ def team_problem(card: dict) -> str | None:
         return "An aura is written onto this civ's own units and buildings, which allies don't have."
     if any(ATTRS[e["attr"]].get("stinger") for e in card["effects"]):
         return "An on-hit effect is written onto this civ's own units, which allies don't have."
+    if any(ATTRS[e["attr"]].get("dat_only") for e in card["effects"]):
+        return "No drop-off is written onto this civ's own villagers, which allies don't have."
     return None
 
 
@@ -1918,7 +2002,19 @@ def ut_problem(card: dict) -> str | None:
         return "Civilization bonuses can't go in a unique tech — they're tied to the start of the game or an age."
     if card.get("when"):
         return "Bonuses that wait for an age or a building can't go in a unique tech — researching it is the trigger."
+    if any(ATTRS[e["attr"]].get("dat_only") for e in card["effects"]):
+        return "No drop-off is there from the start: nothing in the game can switch it on when a tech is researched."
     return None
+
+
+def dat_only_units(card: dict, line_of, resolve=None) -> list[int]:
+    """The units a card's `dat_only` effects were written onto (the build's
+    resolver writes them) — no effect commands, so card_steps has none."""
+    if not resolve or not any(ATTRS[e["attr"]].get("dat_only") for e in card["effects"]):
+        return []
+    sel = _selectors(card, line_of, resolve)
+    return [u for e in card["effects"] if ATTRS[e["attr"]].get("dat_only")
+            for u in resolve(e["attr"], sel)]
 
 
 def card_key(card: dict) -> str:

@@ -223,7 +223,8 @@ function _cbEffectText(e, target) {
   let text;
   if (e.attr === "aura") {
     const st = _cbAuraStat(e.stat);
-    return `gives nearby ${_cbAuraAffectsLabel(e.affects)} +${_cbNum(v)}${st?.pct ? "%" : ""} ${st?.label || ""} (range ${e.range ?? _cbAuraRange().default})`;
+    const foe = e.who === "enemy";
+    return `gives nearby ${foe ? "enemy " : ""}${_cbAuraAffectsLabel(e.affects)} ${foe ? "-" : "+"}${_cbNum(v)}${st?.pct ? "%" : ""} ${st?.label || ""} (range ${e.range ?? _cbAuraRange().default})`;
   } else if (_cbIsStinger(e.attr)) {
     return _cbStingerText(e, v);
   } else if (e.attr === "cost_set") {
@@ -335,6 +336,17 @@ const _CB_CATS = {
 const _CB_NAVAL_GROUPS = new Set(["ships", "warships", "dock_units"]);
 const _CB_ECO_GROUPS   = new Set(["villagers", "economic", "drop_off", "farms", "trade"]);
 const _CB_COST_ATTRS   = new Set(["cost", "tech_cost", "free", "cost_set"]);
+// The cost category's arrow points the way the price goes: "↓ Cost" over a
+// card that raises it read as a discount (a Discord user, 2026-12-02).
+const _cbCatIcon = (cat, fx) => cat === "cost" && fx.length
+  && fx.every(e => (e.attr === "cost" || e.attr === "tech_cost") && _cbVals(e).every(v => v > 0))
+  ? "fa-arrow-up" : _CB_CATS[cat];
+// Where a smaller number is the better one, the sign is easy to get backwards.
+const _CB_LOWER_BETTER = {
+  cost: "Cost: a minus makes it cheaper (−20% is 20% off), a plus makes it cost more.",
+  tech_cost: "Cost: a minus makes it cheaper (−20% is 20% off), a plus makes it cost more.",
+  attack_delay: "Attack delay: a minus makes it shoot sooner, a plus later.",
+};
 const _CB_SPEED_ATTRS  = new Set(["speed", "attack_speed", "train_speed", "build_speed",
                                   "research_speed", "work_rate", "instant"]);
 const _CB_COMBAT_ATTRS = new Set(["hp", "melee_armor", "pierce_armor", "melee_attack", "pierce_attack", "bonus_damage",
@@ -421,7 +433,8 @@ function _cbHeadline(e, target) {
   if (e.attr === "trickle") return { heading: `+${_cbNum(v)}`, stat: `${e.resource || "food"} per minute` };
   if (e.attr === "aura") {
     const st = _cbAuraStat(e.stat);
-    return { heading: `+${_cbNum(v)}${st?.pct ? "%" : ""}`, stat: `${st?.label || ""} aura` };
+    const foe = e.who === "enemy";
+    return { heading: `${foe ? "-" : "+"}${_cbNum(v)}${st?.pct ? "%" : ""}`, stat: `${st?.label || ""} aura${foe ? " on enemies" : ""}` };
   }
   if (e.attr === "dot") return { heading: `+${_cbNum(v)}`, stat: `${e.kind || "poison"} damage over ${_cbNum(e.secs)}s` };
   if (e.attr === "slow") return { heading: `${_cbNum(v)}%`, stat: `slow on hit, ${_cbNum(e.secs)}s` };
@@ -533,7 +546,7 @@ function cbCardHtml(card, opts = {}) {
   const label = `${cat.charAt(0).toUpperCase()}${cat.slice(1)}`;
   return `<div class="${cls}" data-cat="${cat}" style="--cat-color:var(--cat-${cat})"
       data-tip-title="${cbEsc(`${label} · Custom bonus`)}" data-tip="${cbEsc(_cbTipText(card, opts.why))}" ${opts.attrs || ""}>
-    <div class="card-header"><div><i class="fa-solid ${_CB_CATS[cat]}"></i><span class="bonus-type">${label}</span></div>
+    <div class="card-header"><div><i class="fa-solid ${_cbCatIcon(cat, fx)}"></i><span class="bonus-type">${label}</span></div>
       <img class="cb-card-badge" src="/static/gold-seal.png" alt="Custom bonus"></div>
     <div class="card-body">
       ${icons}
@@ -929,7 +942,8 @@ function _cbRenderEffects() {
   // A replaced cost doesn't grow each age (the server drops it from such a card).
   // Nor does an aura come per relic: it is switched on, not stacked.
   const offered = _cbAttrsForAll(_cbWork.targets).filter(a => !(stepped && _CB_ONE_RESOURCE.has(a.id))
-                                                            && !(_cbWork.when?.relics && (a.id === "aura" || _cbIsStinger(a.id))));
+                                                            && !(_cbWork.when?.relics && (a.id === "aura" || _cbIsStinger(a.id)))
+                                                            && !(a.dat_only && _cbGated(_cbWork)));
   const kept = _cbWork.effects.map(e => e.attr)
     .filter(id => !offered.some(a => a.id === id)).map(_cbAttr).filter(Boolean);
   const attrs = [...offered, ...kept];
@@ -957,8 +971,12 @@ function _cbRenderEffects() {
         <input type="number" min="1" max="${st?.max ?? 100}" step="1" class="form-control form-control-sm cb-value" value="${e.value ?? ""}" placeholder="e.g. 15" aria-label="Amount">
         <select class="form-select form-select-sm cb-aura-stat" aria-label="Gives">${(_cbCatalog.aura_stats || []).map(s =>
           `<option value="${s.id}"${s.id === e.stat ? " selected" : ""}>${s.pct ? "% " : ""}${cbEsc(s.label)}</option>`).join("")}</select>
-        <select class="form-select form-select-sm cb-aura-affects" aria-label="To">${(_cbCatalog.aura_affects || []).map(o =>
-          `<option value="${o.id}"${o.id === e.affects ? " selected" : ""}>to ${cbEsc(o.label)}</option>`).join("")}</select>
+        <select class="form-select form-select-sm cb-aura-who" aria-label="Whose units">
+          <option value="own"${e.who === "enemy" ? "" : " selected"}>given to your</option>
+          <option value="enemy"${e.who === "enemy" ? " selected" : ""}>taken from enemy</option></select>
+        <select class="form-select form-select-sm cb-aura-affects" aria-label="To">${(_cbCatalog.aura_affects || [])
+          .filter(o => e.who !== "enemy" || o.enemy).map(o =>
+          `<option value="${o.id}"${o.id === e.affects ? " selected" : ""}>${cbEsc(o.label)}</option>`).join("")}</select>
         <label class="cb-aura-range small text-muted mb-0">range
           <input type="number" min="${rg.min}" max="${rg.max}" step="1" class="form-control form-control-sm cb-aura-range-val"
                  value="${e.range ?? rg.default}" aria-label="Range in tiles"></label>
@@ -1026,13 +1044,17 @@ function _cbRenderEffects() {
       ${resCtl}
       <button type="button" class="btn btn-sm btn-link text-danger cb-effect-remove" title="Remove effect"><i class="fa-solid fa-xmark"></i></button>
     </div>`;
-  }).join("") + (_cbWork.effects.some(e => e.attr === "bonus_damage")
+  }).join("") + (_cbWork.effects.some(e => _CB_LOWER_BETTER[e.attr])
+    ? `<div class="form-text mt-1">${cbEsc([...new Set(_cbWork.effects.map(e => _CB_LOWER_BETTER[e.attr]).filter(Boolean))]
+        .join(" "))}</div>`
+    : "") + (_cbWork.effects.some(e => e.attr === "bonus_damage")
     ? `<div class="form-text mt-1">Bonus damage counts against a class the target carries in its armour. A flat minus can
         take a unit below none at all: then it deals less damage to that class, as the Hand Cannoneer does against
         Condottieri. A percentage only raises it, and does nothing for a unit with no bonus against that class.</div>`
     : "") + (_cbWork.effects.some(e => e.attr === "aura")
     ? `<div class="form-text mt-1">An aura works while your units stand within range of what carries it, as the
-        Caravanserai speeds up nearby Trade Carts and the Georgian Fortified Church nearby Villagers. Your own units only.
+        Caravanserai speeds up nearby Trade Carts and the Georgian Fortified Church nearby Villagers. On enemies it
+        takes the amount away instead, as Zhuge Liang slows them, and reaches only whole unit types and villager jobs.
         It can wait for an age or a building, or go in a unique tech, but can't be a team bonus or grow per relic.</div>`
     : "") + (_cbWork.effects.some(e => _cbIsStinger(e.attr))
     ? `<div class="form-text mt-1">Each hit the unit lands does this to its target for a few seconds, as the Liao Dao's
@@ -1113,6 +1135,15 @@ function _cbRenderEffects() {
     row.querySelector(".cb-class")?.addEventListener("change", ev => { e.class = parseInt(ev.target.value, 10); _cbUpdatePreview(); });
     row.querySelector(".cb-aura-stat")?.addEventListener("change", ev => { e.stat = ev.target.value; _cbRenderEffects(); });
     row.querySelector(".cb-aura-affects")?.addEventListener("change", ev => { e.affects = ev.target.value; _cbUpdatePreview(); });
+    // On enemies only whole unit types and villager jobs (custom_bonus._aura_enemy_ok).
+    row.querySelector(".cb-aura-who")?.addEventListener("change", ev => {
+      if (ev.target.value === "enemy") {
+        e.who = "enemy";
+        const ok = (_cbCatalog.aura_affects || []).filter(o => o.enemy);
+        if (!ok.some(o => o.id === e.affects)) e.affects = ok[0]?.id;
+      } else delete e.who;
+      _cbRenderEffects();
+    });
     row.querySelector(".cb-dot-kind")?.addEventListener("change", ev => { e.kind = ev.target.value; _cbUpdatePreview(); });
     row.querySelector(".cb-stinger-secs")?.addEventListener("input", ev => {
       const n = parseInt(ev.target.value, 10);
@@ -1176,13 +1207,16 @@ function _cbRenderWhen() {
   const civ = _cbWork.targets[0]?.type === "civ";
   const mode = _cbWhenMode(w);
   const shields = ["ii", "iii", "iv"];
+  // Written into the units (no drop-off, #164): nothing can switch it on later.
+  const fixed = _cbWork.effects.some(e => _cbAttr(e.attr)?.dat_only)
+    ? "No drop-off is written into the villagers from the start — nothing in the game can switch it on later." : "";
   const modes = [
     ["always", civ ? "From the start" : "Always", "fa-infinity", ""],
-    ["age", "From an age", "fa-hourglass-start", ""],
+    ["age", "From an age", "fa-hourglass-start", fixed],
     ["steps", "Grows each age", "fa-stairs",
-     civ ? "Civilization bonuses are one-time grants or limits — pick an age instead." : ""],
+     civ ? "Civilization bonuses are one-time grants or limits — pick an age instead." : fixed],
     ["relics", "Per relic", "fa-gem",
-     civ ? "Civilization bonuses are one-time grants or limits — pick an age instead."
+     fixed || civ ? fixed || "Civilization bonuses are one-time grants or limits — pick an age instead."
          : _cbWork.effects.some(e => e.attr === "aura") ? "An aura is switched on, not stacked — it can't grow per relic."
          : _cbWork.effects.some(e => _cbIsStinger(e.attr)) ? "An on-hit effect is switched on, not stacked — it can't grow per relic." : ""],
   ];
@@ -1201,7 +1235,7 @@ function _cbRenderWhen() {
             `<option value="${n}"${w.relics === n ? " selected" : ""}>${n} relic${n > 1 ? "s" : ""}</option>`).join("")}
         </select>` : ""}
     </div>
-    ${mode === "relics" ? "" : `<div class="cb-when-row mt-2">
+    ${mode === "relics" || fixed ? "" : `<div class="cb-when-row mt-2">
       <label class="small text-muted mb-0" for="cb-when-building"><i class="fa-solid fa-hammer me-1"></i>Wait until built</label>
       <select id="cb-when-building" class="form-select form-select-sm cb-when-building">
         <option value="">No building</option>${(_cbCatalog.triggers || []).map(b =>
@@ -1419,7 +1453,8 @@ async function _cbSave() {
       // Without this every one-time resources card saved as gold.
       if (e.attr === "resources") out.resource = e.resource || "gold";
       if (e.attr === "bonus_damage") out.class = e.class;
-      if (e.attr === "aura") Object.assign(out, { stat: e.stat, affects: e.affects, range: e.range ?? _cbAuraRange().default });
+      if (e.attr === "aura") Object.assign(out, { stat: e.stat, affects: e.affects, range: e.range ?? _cbAuraRange().default,
+                                                  ...(e.who === "enemy" ? { who: "enemy" } : {}) });
       if (_cbIsStinger(e.attr)) Object.assign(out, { secs: e.secs ?? _cbStinger(e.attr)?.secs_default,
                                                      ...(e.attr === "dot" ? { kind: e.kind || "poison" } : {}) });
       return out;

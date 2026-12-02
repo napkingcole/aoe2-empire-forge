@@ -782,6 +782,7 @@ _FARM_NODE_ID = 50
 _CAMP_TECH_HOME = {
     202: 562, 203: 562, 221: 562,        # Double-Bit Axe → Bow Saw → Two-Man Saw
     14: 68,   13: 68,   12: 68,          # Horse Collar → Heavy Plow → Crop Rotation
+    1014: 68, 1013: 68, 1012: 68,        # ...a Pasture civ's (#162): Domestication → Transhumance
     55: 584,  182: 584, 278: 584, 279: 584,   # Gold / Stone Mining + shaft upgrades
 }
 # regional building id → what it replaces, where the Farm goes when it owns the
@@ -807,6 +808,28 @@ def _load_civ_json(civ_json_dir: Path, fname: str) -> dict | None:
             return json.load(f)
     except Exception:
         return None
+
+
+def _inject_pasture_nodes(data: dict, building_ids: set, civ_json_dir: Path) -> int:
+    """A Pasture civ (#162): the Khitans' Pasture node and their three Mill
+    upgrades, added when this file has none.  The Farm and its upgrades stay,
+    as the Khitans' own file keeps them, switched off by the tree."""
+    from civ_appender import PASTURE, PASTURE_TECHS
+    if PASTURE not in building_ids:
+        return 0
+    src = _load_civ_json(civ_json_dir, "KHITANS.json")
+    if src is None:
+        print("  WARNING: Pasture picked but KHITANS.json wasn't found; the F2 tech tree won't show it")
+        return 0
+    added = 0
+    for key, ids in (("civ_techs_buildings", {PASTURE}), ("civ_techs_units", set(PASTURE_TECHS.values()))):
+        mine = data.setdefault(key, [])
+        have = {n.get("Node ID") for n in mine if n.get("Use Type") in ("Building", "Tech")}
+        for n in src.get(key, []):
+            if n.get("Node ID") in ids - have and n.get("Use Type") in ("Building", "Tech"):
+                mine.append(dict(n))
+                added += 1
+    return added
 
 
 def _apply_regional_camp_swaps(data: dict, building_ids: set,
@@ -1168,9 +1191,13 @@ def _patch_per_civ_techtree(civ_json_path: Path, civ_def: dict,
                     changed += 1
         return changed
 
+    # The Pasture (#162) and its Mill upgrades, lifted from the Khitans' file
+    # before the status pass judges them by the tree.
+    changed_p = _inject_pasture_nodes(data, building_ids, civ_json_path.parent)
+
     # Before the status pass, so the retargeted nodes are judged as the new units.
     retargeted = _retarget_replaced_nodes(data, unit_ids, dat, slot, civ_json_path.parent)
-    changed  = retargeted + patch_nodes(data.get("civ_techs_buildings", []))
+    changed  = changed_p + retargeted + patch_nodes(data.get("civ_techs_buildings", []))
     changed += patch_nodes(data.get("civ_techs_units",     []))
 
     # Inject RegionalUnit nodes for opt-in units (Elephant Archer, Slinger,
@@ -1234,19 +1261,22 @@ def _patch_per_civ_techtree(civ_json_path: Path, civ_def: dict,
         data.setdefault("civ_techs_units", []).extend(added)
         changed += len(added)
 
-    # The game's own building upgrades (#141): Fortified Palisade Wall under the
-    # Palisade Wall, needing Revetments at the Town Center — the shape of the
-    # game's Fortified Wall nodes (155 under 117, tech 194 at the University).
+    # The building upgrades (#141): Fortified Palisade Wall under the Palisade
+    # Wall, needing Revetments at the Town Center, and the Fort Wall under it,
+    # needing Fort Walls — the shape of the game's Fortified Wall nodes (155
+    # under 117, tech 194 at the University).
     for bu in (civ_result or {}).get("building_upgrades") or []:
         if dat is None:
             break
         to, tech = dat.civs[slot].units[bu["to"]], dat.techs[bu["tech"]]
         data.setdefault("civ_techs_buildings", []).append({
-            "Name": "Fortified Palisade Wall", "Node Type": "BuildingNonTech",
+            "Name": bu.get("name", "Fortified Palisade Wall"), "Node Type": "BuildingNonTech",
             "Link Node Type": "BuildingNonTech", "Draw Node Type": "Building", "Use Type": "Building",
             "Node Status": "ResearchRequired", "Name String ID": to.language_dll_name,
             "Age ID": bu["age"], "Building ID": bu["to"], "Building in new column": False,
-            "Building upgraded from ID": bu["from"], "Help String ID": to.language_dll_name + 21000,
+            # The F2 tooltip is name+100000 (the game shows its +21000 hover
+            # from it), as the game's own nodes: 155 Fortified Wall = 105204.
+            "Building upgraded from ID": bu["from"], "Help String ID": to.language_dll_name + 100000,
             "Link ID": bu["from"], "Node ID": bu["to"], "Picture Index": to.icon_id,
             "Prerequisite IDs": [bu["tech"], 0, 0, 0, 0],
             "Prerequisite Types": ["Tech", "None", "None", "None", "None"]})
@@ -1254,7 +1284,7 @@ def _patch_per_civ_techtree(civ_json_path: Path, civ_def: dict,
             "Name": tech.name, "Node Type": "Research", "Link Node Type": "BuildingTech",
             "Draw Node Type": "UnitTech", "Use Type": "Tech", "Node Status": "ResearchedCompleted",
             "Name String ID": tech.language_dll_name, "Age ID": bu["age"], "Building ID": bu["at"],
-            "Help String ID": tech.language_dll_help, "Node ID": bu["tech"], "Picture Index": tech.icon_id})
+            "Help String ID": tech.language_dll_name + 100000, "Node ID": bu["tech"], "Picture Index": tech.icon_id})
         changed += 2
 
     print(f"  CivTechTrees/{civ_json_path.name}: {changed} nodes updated")

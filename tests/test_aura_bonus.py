@@ -61,6 +61,19 @@ grow = card([AURA, {"attr": "hp", "op": "add", "steps": {"0": 10, "102": 20}}], 
 check("on a growing card it comes with the first step",
       grow and any(e["attr"] == "aura" and "steps" not in e for e in grow["effects"]), grow)
 
+print("\n=== on enemies (#170) ===")
+ENEMY = {**AURA, "who": "enemy", "stat": "speed", "value": 10, "affects": "cavalry", "range": 10}
+e = card([ENEMY])
+check("kept, with who", e and e["effects"][0] == ENEMY, e and e["effects"])
+check("its text", e and cb.card_text(e) == "Town Center: gives nearby enemy Cavalry -10% movement speed (range 10)",
+      e and cb.card_text(e))
+check("an aura saved before keeps its shape (no who)", "who" not in c["effects"][0])
+check("an enemy aura can't reach a group of what this civ trains", card([{**ENEMY, "affects": "barracks_units"}]) is None)
+check("...nor take 100% of a percentage", card([{**ENEMY, "value": 100}]) is None)
+check("...but a villager job, yes", card([{**ENEMY, "affects": "job:farmer", "stat": "work_rate"}]) is not None)
+opts = {o["id"]: o["enemy"] for o in cb.aura_affects_options()}
+check("the options say which reach enemies", opts["cavalry"] and not opts["barracks_units"] and opts["job:farmer"], opts)
+
 print("\n=== values, as the game writes them ===")
 v = cb.aura_task_value
 check("speed +20% -> 1.2 multiply (Caravanserai)", v("speed", 20) == (1.2, True))
@@ -68,6 +81,10 @@ check("work rate +15% -> 0.15 multiply (Thracian Castle)", v("work_rate", 15) ==
 check("attack speed +10% -> 1-1/1.1 multiply (Cao Cao, campaign)",
       math.isclose(v("attack_speed", 10)[0], 0.0909091, abs_tol=1e-6) and v("attack_speed", 10)[1])
 check("regeneration 30 HP/min -> 30 (Stronghold)", v("regen", 30) == (30.0, False))
+check("enemy speed -10% -> 0.9 multiply (Zhuge Liang)", v("speed", 10, True) == (0.9, True))
+check("enemy regeneration 120 -> -120 (the Mounted Trebuchet's ground fire)", v("regen", 120, True) == (-120.0, False))
+check("enemy attack -2 -> -2 flat", v("attack", 2, True) == (-2.0, False))
+check("enemy work rate -20% -> -0.2 multiply", v("work_rate", 20, True) == (-0.2, True))
 
 from dat_reader import find_game_dat, load_dat     # noqa: E402
 
@@ -117,14 +134,14 @@ mine = auras(109, SLOT)
 check("the Town Center's own dormant auras (+15 HP/min) are gone from this civ's copy",
       not any(int(t.search_wait_time) == 109 and t.work_value_1 == 15.0 for t in mine), len(mine))
 wr = [t for t in mine if int(t.search_wait_time) == 13]
-check("one work-rate task, on the Villager class, 0.15, range 8, multiply + shown, own units",
+check("one work-rate task, on the Villager class, 0.15, range 8, multiply + circular + shown (39), own units",
       [(t.class_id, t.unit_id, round(t.work_value_1, 4), t.work_range, t.combat_level_flag, t.target_diplomacy)
-       for t in wr] == [(4, -1, 0.15, 8.0, 5, 1)],
+       for t in wr] == [(4, -1, 0.15, 8.0, 39, 1)],
       [(t.class_id, t.unit_id, t.work_value_1, t.work_range, t.combat_level_flag, t.target_diplomacy) for t in wr])
 mil_classes = set(cb.GROUPS["military"].get("classes", ()))
 rg = {t.class_id for t in mine if int(t.search_wait_time) == 109 and t.class_id >= 0}
 check("the second card kept the first's: a regen task per military class, 20 HP/min, no multiply",
-      rg == mil_classes and all(t.work_value_1 == 20.0 and t.combat_level_flag == 4
+      rg == mil_classes and all(t.work_value_1 == 20.0 and t.combat_level_flag == 38
                                 for t in mine if int(t.search_wait_time) == 109), (sorted(rg), sorted(mil_classes)))
 ids = [t.id for t in tc.bird.tasks]
 check("task ids stay sequential", ids == list(range(len(ids))), ids)
@@ -161,6 +178,49 @@ bits = sorted(cmd.d for t in techs for cmd in dat.effects[t.effect_id].effect_co
               if int(cmd.a) == 79 and int(cmd.c) == 63 and cmd.type == 4)
 check("a Watch Tower with both cards: ADD 32 (aura) only — towers fire one after another, no volley bit",
       bits == [32.0], bits)
+
+print("\n=== an enemy aura in the build ===")
+dat = load_dat(str(dat_path))
+build(SLOT, [card([ENEMY])])
+got = {(t.class_id, round(t.work_value_1, 4), t.target_diplomacy, t.combat_level_flag, int(t.search_wait_time))
+       for t in auras(109, SLOT)}
+cav = cb.GROUPS["cavalry"]["classes"]
+check("Town Center: every cavalry class, speed x0.9, neutral and enemy (2)",
+      got == {(k, 0.9, 2, 39, 5) for k in cav}, got)
+
+print("\n=== the unique unit's aura (#167) ===")
+import json                                                    # noqa: E402
+from civ_schema import FORMAT_KEY, to_draft                    # noqa: E402
+from civ_overrides import apply_civ_with_overrides            # noqa: E402
+from retired_cards import TREE_VERSION                          # noqa: E402
+from wizard_build import _draft_to_civ_def                      # noqa: E402
+civ_file = Path(__file__).resolve().parent.parent / "my_civs" / "19_Cannoneers.json"
+units_, buildings_, techs_ = json.loads(civ_file.read_text(encoding="utf-8"))["tree"]
+RAJPUT = {"stat": "speed", "value": 10, "affects": "camels", "range": 6}
+draft = to_draft({
+    "format": FORMAT_KEY, "alias": "Auras", "tree_version": TREE_VERSION, "architecture": 2, "language": 0,
+    "bonuses": [], "team_bonuses": [], "custom_bonuses": [],
+    "unique_unit": {"km_idx": 11, "advanced_flags": {"aura": RAJPUT}},
+    "castle_ut": {"mode": "vanilla", "effects": [{"id": 3, "multiplier": 1}]},
+    "imperial_ut": {"mode": "vanilla", "effects": [{"id": 12, "multiplier": 1}]},
+    "tree": {"units": units_, "buildings": buildings_, "techs": techs_}})
+dat = load_dat(str(dat_path))
+with contextlib.redirect_stdout(io.StringIO()):
+    r, uu = apply_civ_with_overrides(dat, _draft_to_civ_def(draft), 1, draft)
+camel_cls = set(cb.GROUPS["camels"].get("classes") or [])
+for uid in dict.fromkeys((uu["unit_id"], uu["elite_id"])):
+    u = dat.civs[1].units[uid]
+    mine = [t for t in u.bird.tasks if t.action_type == 155]
+    check(f"unit {uid}: aura tasks at camels, speed x1.1, your units, range 6",
+          mine and all(round(t.work_value_1, 4) == 1.1 and t.target_diplomacy == 1 and t.work_range == 6
+                       for t in mine), [(t.class_id, t.unit_id, round(t.work_value_1, 3)) for t in mine])
+    check(f"unit {uid}: switched on (bit 32) in its data", int(u.type_50.break_off_combat) & 32)
+    check(f"unit {uid}: one task per aim, not doubled",
+          len(mine) == len({(t.class_id, t.unit_id) for t in mine}), len(mine))
+check("another civ's unit is untouched",
+      not int(dat.civs[2].units[uu["unit_id"]].type_50.break_off_combat or 0) & 32
+      or dat.civs[2].units[uu["unit_id"]].type_50.break_off_combat
+      == load_dat(str(dat_path)).civs[2].units[uu["unit_id"]].type_50.break_off_combat)
 
 print()
 print("FAIL" if failures else "PASS", f"({failures} failure(s))")

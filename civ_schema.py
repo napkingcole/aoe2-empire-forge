@@ -249,6 +249,10 @@ def to_draft(schema: dict) -> dict:
         # DAT civ index whose Monastery is copied (civ_appender.MONASTERY_SKIN_OPTIONS).
         "monastery_skin_building": s.get("monastery_skin_building"),
         "waypoint_flag":           s.get("waypoint_flag"),
+        # DAT civ indexes whose Trade Cart / King / Villager are copied (#157; civ_appender.UNIT_SKIN_AXES).
+        "trade_cart_skin":        s.get("trade_cart_skin"),
+        "king_skin":              s.get("king_skin"),
+        "villager_skin":          s.get("villager_skin"),
         "building_ages":           norm_building_ages(s.get("building_ages")),       # #146
 
         "second_uu":              norm_second_uu(s.get("second_uu")),
@@ -371,6 +375,10 @@ def from_draft(draft: dict) -> dict:
         "monk_skin":               draft.get("monk_skin"),
         "monastery_skin_building": draft.get("monastery_skin_building"),
         "waypoint_flag":           draft.get("waypoint_flag"),
+        # DAT civ indexes whose Trade Cart / King / Villager are copied (#157; civ_appender.UNIT_SKIN_AXES).
+        "trade_cart_skin":        draft.get("trade_cart_skin"),
+        "king_skin":              draft.get("king_skin"),
+        "villager_skin":          draft.get("villager_skin"),
         "building_ages":           norm_building_ages(draft.get("building_ages")),   # #146
 
         "unit_edits":              norm_unit_edits(draft.get("unit_edits")),
@@ -511,6 +519,7 @@ _UNIT_EDIT_FIELDS: dict[str, tuple[type, float, float]] = {
     "charge_pool": (float, 1, 1000),
     "charge_rate": (float, 0.01, 100),
     "defense_recharge": (float, 0.5, 600),
+    "defense_stored": (int, 1, 100),          # the most a dodge holds (#158)
     "speed":  (float, 0,   10),
     "los":    (float, 0,   100),
     "train":  (int,   1,   _SHORT),
@@ -518,6 +527,40 @@ _UNIT_EDIT_FIELDS: dict[str, tuple[type, float, float]] = {
     "pop":    (float, 0,   100),
 }
 _RESOURCES = ("food", "wood", "stone", "gold")
+
+# Stats a unit gains on reaching each age (#160): "+X per age reached", as the
+# game's own Scout and Camel Scout grow (tech 20 "Auto upgrade Scout Feudal
+# Age" adds attack, speed and line of sight).  Written by
+# civ_overrides.write_age_gains.
+AGE_GAIN_FIELDS: dict[str, tuple[type, float, float]] = {
+    "hp": (int, 1, 1000), "attack": (int, 1, 50), "melee": (int, 1, 20), "pierce": (int, 1, 20),
+    "range": (int, 1, 5), "los": (int, 1, 10),
+}
+
+
+# Resources a building takes in (#165): the villager jobs whose drop-off
+# list (unit.bird.drop_sites) it joins — how the game's own Folwark, Mule Cart
+# and Settlement are drop-offs.  civ_overrides.write_drop_off.
+DROP_OFF_JOBS: dict[str, tuple[str, ...]] = {
+    "food": ("farmer", "forager", "hunter", "shepherd", "herder", "fisherman"),
+    "wood": ("lumberjack",),
+    "gold": ("gold_miner", "pearler"),
+    "stone": ("stone_miner",),
+}
+
+
+def norm_age_gains(raw) -> dict:
+    """{stat: amount} gained at each of Feudal, Castle and Imperial; empty or
+    unreadable stats are dropped."""
+    if not isinstance(raw, dict):
+        return {}
+    return {f: v for f, (kind, lo, hi) in AGE_GAIN_FIELDS.items()
+            if raw.get(f) is not None and (v := _num(raw[f], kind, 0, hi)) and v >= lo}
+
+
+def _civ_name(v) -> str:
+    """A civ's name as a look names it (a skin's, an appearance's), or ""."""
+    return "".join(c for c in v if c.isprintable()).strip()[:40] if isinstance(v, str) else ""
 
 
 def _num(v, kind, lo, hi):
@@ -638,6 +681,9 @@ def norm_unit_edits(raw) -> dict:
         # Or another unit's look on it (the Crusader Knight on the Knight).
         if e.get("appearance") is not None and (look := _num(e["appearance"], int, 0, _SHORT)) is not None:
             clean["appearance"] = look
+            # ...as one civ's version of that unit (#159: the Gastraphetoros).
+            if wc := _civ_name(e.get("appearance_civ")):
+                clean["appearance_civ"] = wc
         if e.get("no_convert") is True:
             clean["no_convert"] = True            # can't be converted (#139)
         # Its line also trains at these buildings (on the line's first unit;
@@ -661,6 +707,11 @@ def norm_unit_edits(raw) -> dict:
             # unticked ("Show as a civ bonus in-game"); only the opt-out is kept.
             if e.get("show_bonus") is False:
                 clean["show_bonus"] = False
+        if isinstance(e.get("drop_off"), list):
+            if drop := [r for r in DROP_OFF_JOBS if r in e["drop_off"]]:
+                clean["drop_off"] = drop          # a building takes these in (#165)
+        if gains := norm_age_gains(e.get("age_gains")):
+            clean["age_gains"] = gains
         if bonus := norm_class_map(e.get("bonus")):
             clean["bonus"] = bonus
         if armour := norm_armour_map(e.get("armour")):
@@ -723,7 +774,7 @@ ADDED_LINE_DESC_MAX = 300
 
 def norm_building_upgrades(raw) -> list:
     """[{id, age, cost: {...}, time}] — the game's own building upgrades a tree
-    "+" added (added_lines.BUILDING_UPGRADES: Revetments, #141).  An unknown
+    "+" added (added_lines.BUILDING_UPGRADES: Revetments, #141; Fort Walls).  An unknown
     id is dropped; age, cost and time fall back to the catalog's."""
     from added_lines import BUILDING_UPGRADES
     out, seen = [], set()
@@ -740,7 +791,8 @@ def norm_building_upgrades(raw) -> list:
         out.append({"id": e["id"], "age": age or spec["age"],
                     "cost": cost if cost is not None else dict(spec["cost"]),
                     "time": time or spec["time"]})
-    return out
+    order = list(BUILDING_UPGRADES)                       # one that comes after another builds after it
+    return sorted(out, key=lambda e: order.index(e["id"]))
 
 
 def norm_added_lines(raw) -> list:
@@ -784,6 +836,8 @@ def norm_added_lines(raw) -> list:
                 tier["base"] = int(own)
             if t.get("appearance") is not None and (wear := _id_key(t["appearance"])) is not None:
                 tier["appearance"] = int(wear)           # this tier's own look (else the line's)
+                if wc := _civ_name(t.get("appearance_civ")):
+                    tier["appearance_civ"] = wc          # one civ's version of it (#159)
             # A Monk tier's look: a Monk skin (civ_appender.MONK_SKIN_OPTIONS
             # value — a civ index or a scenario priest's unit id), #139.
             if t.get("monk_skin") is not None and (ms := _num(t["monk_skin"], int, 1, _SHORT)) is not None:
@@ -820,6 +874,8 @@ def norm_added_lines(raw) -> list:
             out[-1]["replaces"] = int(rep)
         if skin:
             out[-1]["skin"] = skin
+        if look is not None and (wc := _civ_name(line.get("appearance_civ"))):
+            out[-1]["appearance_civ"] = wc               # one civ's version of the look (#159)
         # A Monastery line counts as Monks for HP, speed and armour unless
         # unticked (#154); only the opt-out is saved.
         if line.get("as_monk") is False:

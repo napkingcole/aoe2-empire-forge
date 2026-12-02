@@ -53,11 +53,35 @@ AGE_TECHS = {1: 104, 2: 101, 3: 102, 4: 103}   # Dark (fires at the start) .. Im
 # with the same footprint, armour, build time and building animation.  The
 # Fort Gate's 3250 HP is set to 500 and its 40 stone to the Palisade Gate's
 # price; it has a name in the game (21298) but no button label or tooltip.
+#
+# Fort Walls comes after it (the user, 2026-12-01): the game's unused Fort Wall
+# (2678, palisades stacked three high) trains from the same Villager slot, so
+# the upgrade moves the button as Revetments' does.  There is no tech, effect
+# or tooltip for it in the DAT, so ours are our own.  Its numbers step up from
+# the Fortified Palisade Wall as City Walls (bonus 400) does from the
+# Fortified Wall: HP +60% (300 -> 480; 3000 -> 4800), armour +1/3 (2/5 -> 3/7;
+# 12 -> 16), and the Fort Gates +60% (500 -> 800).  Its price is City Walls'
+# 350 in food and wood, a piece costs 5 wood for walls built late, and its
+# research time is City Walls' (Fortified Wall's, 50 s).  Castle Age, so
+# it comes right after Revetments' Feudal (the user, 2026-12-01).
 BUILDING_UPGRADES: dict[str, dict] = {
     "revetments": {"from": 72, "to": 119, "template": 525, "effect": 580, "at": 109,
                    "name": "Fortified Palisade Wall", "tech": "Revetments",
                    "age": 2, "cost": {"food": 150, "wood": 100}, "time": 40,
-                   "gates": {"from": 789, "to": 2679, "parts": 16, "hp": 500, "name": "Fort Gate"}},
+                   "gates": {"from": 789, "to": 2679, "parts": 16, "hp": 500, "name": "Fort Gate"},
+                   "summary": "every Palisade Wall becomes a Fortified Palisade Wall (twice the HP), and "
+                              "every Palisade Gate a Fort Gate (500 HP, a Palisade Gate's price)"},
+    "fort_walls": {"from": 119, "to": 2678, "after": "revetments", "at": 109,
+                   "name": "Fort Wall", "tech": "Fort Walls",
+                   "age": 3, "cost": {"food": 200, "wood": 150}, "time": 50,
+                   "upgrades": (72, 119),
+                   "wall": {"hp": 480, "armour": {4: 3, 3: 7, 31: 3}, "cost": {"wood": 5},
+                            "help": "Wooden wall stacked three high: strong, and still built from wood."},
+                   "gate_hp": {"from": 2679, "parts": 16, "hp": 800},
+                   "hover": "Upgrades your Fortified Palisade Walls to Fort Walls, stacked three high "
+                            "(480 HP), and makes your Fort Gates stronger (800 HP).",
+                   "summary": "every Fortified Palisade Wall becomes a Fort Wall (480 HP, 3/7 armour, "
+                              "5 wood a piece), and every Fort Gate goes to 800 HP. Needs Revetments"},
 }
 _AGE_OF_TECH = {v: k for k, v in AGE_TECHS.items()}
 ELITE_UPGRADE_ICON = 105                         # the gold medal every elite UU tech uses
@@ -709,7 +733,7 @@ def _upgrade_icon(dat, unit_icon: int, role_tech: int | None) -> int:
 
 def _write_edits(u, e: dict, graphics=None) -> None:
     from civ_overrides import write_armours, write_bonus_attacks, write_unit_cost, write_unit_stats
-    stats = {k: v for k, v in e.items() if k not in ("cost", "bonus", "armour", "name", "form")}
+    stats = {k: v for k, v in e.items() if k not in ("cost", "bonus", "armour", "name", "form", "age_gains")}
     if stats:
         write_unit_stats(u, stats, graphics)
     if "cost" in e:
@@ -731,7 +755,7 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
     built: {id, building, role, units, techs, names, sids, tech_sids, ages,
     button, strings: (extra_unit_strings, extra_tech_strings)}."""
     from civ_appender import (_OWN_STRING_NAMES, _append_effect, _append_tech, _display_name,
-                              _editor_sid, _every_civ, _make_tech, appearance_ok, copy_unit_look,
+                              _editor_sid, _every_civ, _make_tech, appearance_ok, copy_unit_look, look_units,
                               copy_monk_look, copy_unit_skin, look_elite, monk_skin_units,
                               skin_source_civ, unit_label)
     from civ_overrides import (carry_to_form, form_look, form_partner, link_relic_pair, read_unit_stats,
@@ -990,6 +1014,7 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
             defaults += default_names(tiers[start]["name"] or game_name(bases[start]), length)
         names = [t["name"] or d for t, d in zip(tiers, defaults)]
         look = line.get("appearance")
+        look_civ = line.get("appearance_civ")             # one civ's version of the look (#159)
         look_last = look_elite(dat, look) if look is not None else None
         desc = (line.get("description") or "").replace("\\", " ").replace('"', '\\"')
         if hk_train is None:
@@ -1014,6 +1039,10 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
             u.creatable.hero_mode = 0
             before = read_unit_stats(u, dat.graphics)
             _write_edits(u, edits, dat.graphics)
+            if edits.get("age_gains"):                       # +X per age reached (#160)
+                from civ_overrides import write_age_gains
+                write_age_gains(dat, civ_index, [uid] + ([form_of[uid]] if uid in form_of else []),
+                                edits["age_gains"], f"added unit {uid}")
             fid = form_of.get(uid)
             fu = target[fid] if fid is not None else None
             if fu is not None:
@@ -1052,13 +1081,18 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
                 if fu is not None and "attack_delay" in (edits.get("form") or {}):
                     write_attack_delay(fu, dat.graphics, edits["form"]["attack_delay"])
             wear = tier.get("appearance")                 # this tier's own look, else the line's
+            wear_civ = tier.get("appearance_civ")
             if wear is None and n < k0:                   # a tier of another unit wears its own
                 wear = look_last if (n == k0 - 1 and look_last is not None) else look
-            if wear is not None:
-                if appearance_ok(template[wear], u):
-                    copy_unit_look(template[wear], u, dat.graphics)
-                    if fu is not None and appearance_ok(template[form_look(template, wear)], fu):
-                        copy_unit_look(template[form_look(template, wear)], fu, dat.graphics)
+                wear_civ = look_civ
+            lu = look_units(dat, wear_civ) if wear is not None else None
+            if wear is not None and lu is None:
+                warnings.append(f"{names[n]}: no {wear_civ} civ in this game to take its look from — kept its own")
+            elif wear is not None:
+                if appearance_ok(lu[wear], u):
+                    copy_unit_look(lu[wear], u, dat.graphics)
+                    if fu is not None and appearance_ok(lu[form_look(lu, wear)], fu):
+                        copy_unit_look(lu[form_look(lu, wear)], fu, dat.graphics)
                 else:
                     warnings.append(f"{names[n]}: {unit_label(dat, 0, wear)}'s look doesn't fit "
                                     "(not the same kind and size) — kept its own")
@@ -1122,6 +1156,13 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
                 EffectCommand(type=EC_ENABLE, a=ids[0], b=1, c=-1, d=0.0)]))
             avail_tech = _make_tech(f"{names[0]} (available)", avail, civ_index,
                                     age_req=AGE_TECHS.get(tiers[0]["age"], -1))
+            # "Also needs" (#161), as a tree unit's (#144): the line waits for
+            # that tech too.  Our own tech, so no private copy is needed.
+            need = (tiers[0].get("edits") or {}).get("needs")
+            if need is not None and 0 <= need < len(dat.techs):
+                from civ_overrides import _with_need
+                _with_need(dat, civ_index, avail_tech, need)
+                print(f"       {names[0]}: waits for {dat.techs[need].name} ({need})")
             techs = [_append_tech(dat, avail_tech)]
         else:
             techs = []

@@ -101,6 +101,16 @@
           <button type="button" class="scene-slot scene-slot--unit scene-slot--scout" data-slot="starting_scout">
             <img id="scene-img-starting_scout" src="" alt="Starting scout">
           </button>
+          {# #157: looks separate from architecture, as the Monk's (civ_appender.UNIT_SKIN_AXES) #}
+          <button type="button" class="scene-slot scene-slot--unit scene-slot--villager" data-slot="villager_skin">
+            <img id="scene-img-villager_skin" src="" alt="Villager">
+          </button>
+          <button type="button" class="scene-slot scene-slot--unit scene-slot--king" data-slot="king_skin">
+            <img id="scene-img-king_skin" src="" alt="King">
+          </button>
+          <button type="button" class="scene-slot scene-slot--unit scene-slot--cart" data-slot="trade_cart_skin">
+            <img id="scene-img-trade_cart_skin" src="" alt="Trade Cart">
+          </button>
         </div>
         <div class="scene-caption" id="scene-caption"></div>
       </div>
@@ -174,6 +184,27 @@
           <select id="monk-select" class="form-select" data-slot="monk_skin"
                   title="Monk appearance is separate from architecture — Britons and Teutons build differently but share a Monk.">
             <option value="-1">Default</option>
+          </select>
+        </div>
+        <div class="scene-control">
+          <label for="villager-select">Villager</label>
+          <select id="villager-select" class="form-select" data-slot="villager_skin"
+                  title="Every villager, at every job. Its look is separate from architecture.">
+            <option value="-1">Default</option>
+          </select>
+        </div>
+        <div class="scene-control">
+          <label for="king-select">King</label>
+          <select id="king-select" class="form-select" data-slot="king_skin"
+                  title="The King in Regicide. Its look is separate from architecture.">
+            <option value="-1">— Architecture Default —</option>
+          </select>
+        </div>
+        <div class="scene-control">
+          <label for="cart-select">Trade Cart</label>
+          <select id="cart-select" class="form-select" data-slot="trade_cart_skin"
+                  title="Empty and loaded. Its look is separate from architecture.">
+            <option value="-1">— Architecture Default —</option>
           </select>
         </div>
         <div class="scene-control">
@@ -822,6 +853,57 @@
             </div>
           </div>
 
+          {# Aura (#167, #170): nearby units get a stat while in range — the
+             card aura's tasks (custom_bonus.norm_aura), on your units or the
+             enemy's.  Options from the custom-bonus catalog. #}
+          <div class="col-12">
+            <div class="form-check">
+              <input class="form-check-input ua-check" type="checkbox" id="ua-aura">
+              <label class="form-check-label small fw-semibold" for="ua-aura">
+                Aura
+              </label>
+              <div class="form-text mt-0">Nearby units gain (or, on enemies, lose) a stat while they stand in range, as the KM Rajput's faster camel riders or Zhuge Liang slowing his enemies.</div>
+            </div>
+            <div class="ua-aura-inputs d-none ms-4 mt-2">
+              <div class="d-flex gap-2 align-items-center flex-wrap">
+                <select id="ua-aura-who" class="form-select form-select-sm" style="width:auto;" aria-label="Whose units">
+                  <option value="own">Your nearby</option>
+                  <option value="enemy">Enemy nearby</option>
+                </select>
+                <select id="ua-aura-affects" class="form-select form-select-sm" style="width:auto;" aria-label="Units it reaches"></select>
+                <span class="small text-muted ua-aura-sign">+</span>
+                <input type="text" id="ua-aura-value" class="form-control form-control-sm"
+                       style="width:60px;" pattern="[1-9][0-9]*" inputmode="numeric" placeholder="10" autocomplete="off" aria-label="Amount">
+                <select id="ua-aura-stat" class="form-select form-select-sm" style="width:auto;" aria-label="Stat"></select>
+                <span class="small text-muted">range</span>
+                <input type="text" id="ua-aura-range" class="form-control form-control-sm"
+                       style="width:50px;" pattern="[1-9][0-9]*" inputmode="numeric" placeholder="8" autocomplete="off" aria-label="Range">
+              </div>
+              <div class="form-text mt-1 ua-aura-note"></div>
+            </div>
+          </div>
+
+          {# +X per age reached (#160): civ_overrides.write_age_gains. #}
+          <div class="col-12">
+            <div class="form-check">
+              <input class="form-check-input ua-check" type="checkbox" id="ua-gains">
+              <label class="form-check-label small fw-semibold" for="ua-gains">
+                Grows Each Age
+              </label>
+              <div class="form-text mt-0">Gains these on reaching the Feudal, Castle and Imperial Age, as the Scout Cavalry and Camel Scout grow. Three ages at +10 HP is +30 HP.</div>
+            </div>
+            <div class="ua-gains-inputs d-none ms-4 mt-2">
+              <div class="d-flex gap-2 align-items-center flex-wrap">
+                {% for f, nm in [("hp","HP"),("attack","attack"),("melee","melee armor"),("pierce","pierce armor"),("range","range"),("los","line of sight")] %}
+                <span class="small text-muted">+</span>
+                <input type="text" id="ua-gain-{{ f }}" data-gain="{{ f }}" class="form-control form-control-sm ua-gain"
+                       style="width:52px;" pattern="[0-9]*" inputmode="numeric" placeholder="0" autocomplete="off" aria-label="{{ nm }} per age">
+                <span class="small text-muted me-2">{{ nm }}</span>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+
           {# Bonus Damage Resistance #}
           <div class="col-12">
             <div class="form-check">
@@ -891,9 +973,15 @@
                   <input type="text" id="ua-defense-secs" class="form-control form-control-sm"
                          pattern="[0-9]*\.?[0-9]*" inputmode="decimal" placeholder="40" autocomplete="off">
                 </div>
+                <div style="width:110px;">
+                  <label class="form-label mb-1" for="ua-defense-stored" style="font-size:.72rem; color:var(--accent-3);">Stored (max)</label>
+                  <input type="text" id="ua-defense-stored" class="form-control form-control-sm"
+                         pattern="[0-9]*" inputmode="numeric" placeholder="1" autocomplete="off">
+                </div>
               </div>
               <div class="form-text mt-1"><em>One melee hit</em>: the next melee attack does no damage, as the Iron Pagoda's (every 40 s; 30 s Elite).
-                <em>Projectiles</em>: dodges one, storing up to 5, as the Shrivamsha Rider (one back every 4 s).</div>
+                <em>Projectiles</em>: dodges one, storing up to 5, as the Shrivamsha Rider (one back every 4 s).
+                <em>Stored</em>: how many it can use in a row before it has to recharge.</div>
             </div>
           </div>
 

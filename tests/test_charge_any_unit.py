@@ -38,6 +38,9 @@ check("a charge attack, as typed", e.get("74") == {"charge_pool": 15, "charge_ra
 check("a dodge, as typed", e.get("4") == {"defense_charge": "ranged", "defense_recharge": 6}, e.get("4"))
 check("one charge per unit: a dodge wins over a charge attack", e.get("38") == {"defense_charge": "melee"}, e.get("38"))
 check("an unknown dodge is dropped", "7" not in e, e.get("7"))
+check("charges stored: a whole number, 1 to 100 (#158)",
+      norm_unit_edits({"4": {"defense_charge": "ranged", "defense_stored": 2.6}}).get("4", {}).get("defense_stored") == 3
+      and norm_unit_edits({"4": {"defense_charge": "ranged", "defense_stored": 900}}).get("4", {}).get("defense_stored") == 100)
 
 from dat_reader import find_game_dat, load_dat              # noqa: E402
 
@@ -60,7 +63,7 @@ draft = to_draft({
     "tree": {"units": units + [MILITIA, ARCHER, KNIGHT], "buildings": buildings, "techs": techs},
     "unit_edits": {str(MILITIA): {"charge_pool": 15, "charge_rate": 0.5},
                    str(ARCHER): {"defense_charge": "ranged", "defense_recharge": 6},
-                   str(KNIGHT): {"defense_charge": "melee"}},
+                   str(KNIGHT): {"defense_charge": "melee", "defense_stored": 3}},
     "added_lines": [{"id": 1, "building": 12, "base": MILITIA, "tiers": [{"age": 2, "edits": {"charge_pool": 8}}]}],
 })
 dat = load_dat(str(dat_path))
@@ -79,8 +82,8 @@ check("Militia: a charge attack of +15, 0.5 back a second (type 1, spent attacki
       charge(MILITIA) == (1, 1, 15.0, 0.5), charge(MILITIA))
 check("Archer: dodges 5 projectiles, one back every 6 s (type 4, passive)",
       charge(ARCHER) == (4, 0, 5.0, round(1 / 6, 4)), charge(ARCHER))
-check("Knight: ignores one melee hit, back every 40 s (the Iron Pagoda's)",
-      charge(KNIGHT) == (5, 0, 1.0, 0.025), charge(KNIGHT))
+check("Knight: ignores melee hits, 3 stored (#158), one back every 40 s",
+      charge(KNIGHT) == (5, 0, 3.0, 0.025), charge(KNIGHT))
 check("another civ's Militia is untouched", dat.civs[2].units[MILITIA].creatable.charge_type == 0)
 line = (r.get("added_lines") or [None])[0]
 check("an added tier takes one too", line is not None and charge(line["units"][0])[:3] == (1, 1, 8.0),

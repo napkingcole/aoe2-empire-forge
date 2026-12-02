@@ -105,7 +105,10 @@ _ARCH_REP_CIVS = [3, 1, 5, 8, 15, 7, 20, 22, 25, 28, 33, 21, 11]
 # 12 = South American (Inca), 13 = Nordic (Vikings).  icon_set 13 is NEW in
 # Viking Sagas — before it the Vikings were Central European (icon_set 1).
 _ARCH_BUILDING_CLASSES = frozenset({3, 52, 27, 39})   # Building, Wall, Gate, Tower
-_ARCH_MOBILE_CLASSES   = frozenset({59, 18, 43, 19, 22})
+# King/Cart/Merchant, Monk, Monk with Relic, Trade Cart, warship, and the Trade
+# Cog (2) and Transport Ship (20): both have the warships' per-architecture art
+# and were missed until 2026-12-01 (every custom civ sailed the Britons').
+_ARCH_MOBILE_CLASSES   = frozenset({59, 18, 43, 19, 22, 2, 20})
 # Units the class filters miss but that still carry regional art.  Unit 134
 # (MONKX_D) is the dead Monk's corpse, left by both the Monk (125) and the Monk
 # carrying a relic (286, class 43, swept in by class): its class (11) is shared
@@ -177,6 +180,74 @@ def monk_skin_units(dat: DatFile, value) -> list | None:
         units = _original_civ(dat, value).units
         return [units[i] if i < len(units) else None for i in _MONK_SKIN_UNITS]
     return None
+
+# ── Unit skins: Trade Cart, King, Villager (#157) ────────────────────────────
+# More units whose look is a civ's, separate from architecture as the Monk's
+# is: the architecture's by default (_copy_architecture already gives the
+# civ that), or one civ's when picked.  value = the DAT civ index whose
+# units are copied, as shipped (_original_civ).  The options are the looks
+# this game has, by the axis's `key` unit (skin_axis_options): the Trade Cart
+# has five, the King ten, the Villager two (the Chronicles civs' is the other).
+# `units` carry the look with their corpses; the Villager is every unit of its
+# class (each job is a unit, and their tasks hold the carrying and working art).
+UNIT_SKIN_AXES: dict[str, dict] = {
+    "trade_cart_skin": {"label": "Trade Cart", "key": 128, "units": (128, 204)},
+    "king_skin":       {"label": "King",       "key": 434, "units": (434,)},
+    # Every architecture shares one Villager; the other is the Chronicles
+    # civs', so the picker offers just that one, by that name (the user).
+    "villager_skin":   {"label": "Villager",   "key": 83,  "class": 4,           # the villager class
+                        "default_label": "Default", "named": "Chronicles"},
+}
+# A task's art, copied by position: every civ's villagers share one task layout.
+_TASK_ART = ("moving_graphic_id", "proceeding_graphic_id", "working_graphic_id", "carrying_graphic_id")
+
+
+def skin_axis_units(units, axis: str) -> list[int]:
+    """The units an axis dresses, and the corpses they leave."""
+    spec = UNIT_SKIN_AXES[axis]
+    ids = list(spec.get("units", ()))
+    if "class" in spec:
+        ids = [i for i, u in enumerate(units) if u is not None and u.class_ == spec["class"]]
+    out = []
+    for i in ids:
+        u = units[i] if 0 <= i < len(units) else None
+        if u is None:
+            continue
+        out.append(i)
+        if u.dead_unit_id >= 0 and u.dead_unit_id not in out:
+            out.append(u.dead_unit_id)
+    return out
+
+
+def skin_axis_options(dat: DatFile, axis: str) -> list[dict]:
+    """[{value: civ index, civs: [civ index, ...]}] — one per look the game
+    has, the first civ that wears it standing for the rest."""
+    key = UNIT_SKIN_AXES[axis]["key"]
+    groups: dict = {}
+    for i in range(1, len(dat.civs)):
+        units = _original_civ(dat, i).units
+        u = units[key] if key < len(units) else None
+        if u is not None:
+            groups.setdefault(tuple(u.standing_graphic), []).append(i)
+    return [{"value": civs[0], "civs": civs} for civs in groups.values()]
+
+
+def copy_skin_axis(src_civ, dst_civ, axis: str) -> int:
+    """One civ's look of an axis onto another: _UNIT_SKIN_FIELDS, and each
+    task's art by position.  Sounds stay (the voice axis owns them).
+    Returns the units dressed."""
+    n = 0
+    for i in skin_axis_units(src_civ.units, axis):
+        src = src_civ.units[i]
+        dst = dst_civ.units[i] if i < len(dst_civ.units) else None
+        if dst is None:
+            continue
+        copy_unit_skin(src, dst)
+        dst.undead_graphic = src.undead_graphic
+        copy_task_art(src, dst)
+        n += 1
+    return n
+
 
 # ── Monastery skin ────────────────────────────────────────────────────────────
 # The Monastery is its own axis too: its art is per civ, not per architecture
@@ -1388,8 +1459,14 @@ UNSUPPORTED_UNIQUE_BUILDINGS = {
     1665,  # Donjon           — Sicilians
     1754,  # Caravanserai     — Hindustanis, Persians
     1806,  # Fortified Church — Armenians, Georgians
-    1889,  # Pasture          — Khitans
 }
+# The Pasture (#162) is the Farm's variant in the tree: a tree holding it
+# builds bonus 356 (get_civ_bonuses), with the Khitan Mill upgrades in place of
+# the farm ones.  Card 356 itself is hidden and moves into the tree
+# (retired_cards), as the Folwark's 280 did.
+PASTURE, FARM = 1889, 50
+PASTURE_TECHS = {14: 1014, 13: 1013, 12: 1012}     # Horse Collar .. Crop Rotation -> the Khitans'
+
 
 
 def _append_effect(dat: DatFile, effect: Effect) -> int:
@@ -3576,6 +3653,17 @@ def skin_source_civ(dat: DatFile, civ_name: str):
     return next((c for c in [*_original_civs(dat).values(), *dat.civs] if c.name == civ_name), None)
 
 
+def look_units(dat: DatFile, civ_name: str | None):
+    """Where a look's units come from: a civ's own versions when the look
+    names one (`appearance_civ`, #159: the Athenians' Hand Cannoneer is the
+    Gastraphetoros), else the game's plain ones.  None for a civ this game
+    doesn't have."""
+    if not civ_name:
+        return dat.civs[0].units
+    src = skin_source_civ(dat, civ_name)
+    return src.units if src is not None else None
+
+
 # The Chronicles civs draw their own version of many shared units under the
 # same name (their Battering Ram, Skirmisher, Scout...), art no architecture
 # set gives.  Other same-name versions are architecture's: every civ's ships.
@@ -3599,11 +3687,14 @@ def unit_skins(dat: DatFile, uid: int) -> list[dict]:
     # A villager changes unit with every job, and the skin dresses only this one.
     if base is None or base.class_ == 4:
         return []
+    # The ships follow architecture under one name (#157): every set's is a
+    # look, the Britons' too, so any civ can sail any of them.
+    every = base.class_ in _EVERY_LOOK_CLASSES
     out: dict = {}                                   # look -> its entry, first civ first
     for i in range(1, len(dat.civs)):
         c = _original_civ(dat, i)
         u = c.units[uid] if uid < len(c.units) else None
-        if u is None or u.standing_graphic == base.standing_graphic:
+        if u is None or (u.standing_graphic == base.standing_graphic and not every):
             continue
         nm = shown(u)
         if not nm:
@@ -3615,7 +3706,24 @@ def unit_skins(dat: DatFile, uid: int) -> list[dict]:
     # Under the same name, only art the Chronicles civs alone wear: theirs, not
     # an architecture set's they borrow (their Galleon is the Goths').
     return [{k: v for k, v in e.items() if k != "_same"} for e in out.values()
-            if not e["_same"] or set(e["civs"]) <= _CHRONICLES_CIVS]
+            if not e["_same"] or every or set(e["civs"]) <= _CHRONICLES_CIVS]
+
+
+# Units whose every civ version is a Look, not only the renamed ones (#157):
+# the Trade Cog, Transport Ship and Fishing Ship.
+_EVERY_LOOK_CLASSES = frozenset({2, 20, 21})
+
+
+def copy_task_art(src, dst) -> None:
+    """Each task's art, by position, when both units have the same tasks (a
+    civ's version of a unit does: the Chronicles Fishing Ship fishes in its
+    own art)."""
+    if src.bird is None or dst.bird is None or \
+            [t.action_type for t in src.bird.tasks] != [t.action_type for t in dst.bird.tasks]:
+        return
+    for st, dt in zip(src.bird.tasks, dst.bird.tasks):
+        for f in _TASK_ART:
+            setattr(dt, f, getattr(st, f))
 
 
 def _apply_unit_skin(dat: DatFile, civ_index: int, spec: dict,
@@ -4191,11 +4299,55 @@ def _upgrade_line(neighbours: dict[int, set[int]], unit_id: int) -> set[int]:
 # (checked 2026-10-24; re-checked per build below).
 # Aura tasks (#103): the Caravanserai's is the template (action 155); the
 # fields that make one aura are set per card.  combat_level_flag bits: 1 =
-# multiply, 4 = show the range; target_diplomacy 1 = your own units.
+# multiply, 2 = circular, 4 = show the range, 32 = the advanced range
+# indicator (UGC xsAddAura constants); target_diplomacy 1 = your own units.
+# Ours are 2+4+32 as the Three Kingdoms heroes' (39 with multiply): without 2
+# the range is the Caravanserai's square box, and it reads "Caravanserai" in
+# game (qa_32, 2026-12-02).
 _AURA_ACTION = 155
 _CARAVANSERAI = 1754
-_AURA_MULTIPLY, _AURA_SHOWN = 1, 4
-_AURA_YOURS = 1
+_AURA_MULTIPLY, _AURA_SHOWN = 1, 2 | 4 | 32
+
+
+def aura_aims(target: dict, line_of, resolve) -> list[tuple[int, int]]:
+    """(class, unit) pairs an aura's tasks aim at: the affected group's
+    classes, then its units."""
+    import custom_bonus
+    aff_classes, aff_ids = custom_bonus._target_selectors(target, line_of, resolve)
+    return [(c, -1) for c in aff_classes] + [(-1, u) for u in sorted(aff_ids)]
+
+
+def add_aura_tasks(unit, template, aura: dict, aims) -> None:
+    """Append one aura task per aim to `unit` (custom_bonus.norm_aura's
+    shape): its stat, amount, range and whose units it reaches.  Doesn't
+    touch the switch (Combat Ability bit 32)."""
+    import custom_bonus
+    enemy = aura.get("who") == "enemy"
+    value, mult = custom_bonus.aura_task_value(aura["stat"], float(aura["value"]), enemy)
+    tasks = unit.bird.tasks
+    for cls, uid in aims:
+        t = deepcopy(template)
+        t.id = len(tasks)
+        t.class_id, t.unit_id = cls, uid
+        t.work_value_1 = value
+        t.work_value_2 = 1.0                              # one unit in range turns it on
+        t.work_range = float(aura["range"])
+        t.search_wait_time = float(custom_bonus.AURA_STATS[aura["stat"]]["attr"])
+        t.combat_level_flag = _AURA_SHOWN | (_AURA_MULTIPLY if mult else 0)
+        t.target_diplomacy = custom_bonus.AURA_WHO["enemy" if enemy else "own"]
+        tasks.append(t)
+
+
+def drop_dormant_auras(unit) -> None:
+    """Sources often carry auras the game keeps switched off — the Town
+    Center's +15 HP/min, a Chu Ko Nu's hero aura.  Bit 32 wakes all of them,
+    so a unit that lacks it drops them before ours go on."""
+    import custom_bonus
+    if int(unit.type_50.break_off_combat or 0) & custom_bonus._AURA_BIT:
+        return
+    unit.bird.tasks[:] = [t for t in unit.bird.tasks if t.action_type != _AURA_ACTION]
+    for k, t in enumerate(unit.bird.tasks):
+        t.id = k
 
 
 def _aura_template(dat: DatFile):
@@ -4544,7 +4696,7 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
         ids |= {i for i, u in enumerate(units) if u is not None and u.class_ in classes}
         ids = sorted(i for i in ids if i < n_units and units[i] is not None
                      and units[i].bird is not None and units[i].type_50 is not None)
-        key = (civ_index, tuple(ids), eff["stat"], eff["affects"], eff["range"], eff["value"])
+        key = (civ_index, tuple(ids), eff["stat"], eff["affects"], eff["range"], eff["value"], eff.get("who"))
         if key in reg:
             return reg[key]
         template = _aura_template(dat)
@@ -4553,9 +4705,7 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
             print("       WARNING: aura: no aura task in this game to copy — skipped")
             reg[key] = []
             return []
-        aff_classes, aff_ids = custom_bonus._target_selectors(target, line_of, resolve)
-        aims = [(c, -1) for c in aff_classes] + [(-1, u) for u in sorted(aff_ids)]
-        value, mult = custom_bonus.aura_task_value(eff["stat"], float(eff["value"]))
+        aims = aura_aims(target, line_of, resolve)
         out = []
         cleared = getattr(dat, "_ef_aura_cleared", None)
         if cleared is None:
@@ -4573,17 +4723,7 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
                 for k, t in enumerate(tasks):
                     t.id = k
             cleared.add((civ_index, uid))
-            for cls, unit in aims:
-                t = deepcopy(template)
-                t.id = len(tasks)
-                t.class_id, t.unit_id = cls, unit
-                t.work_value_1 = value
-                t.work_value_2 = 1.0                              # one unit in range turns it on
-                t.work_range = float(eff["range"])
-                t.search_wait_time = float(custom_bonus.AURA_STATS[eff["stat"]]["attr"])
-                t.combat_level_flag = _AURA_SHOWN | (_AURA_MULTIPLY if mult else 0)
-                t.target_diplomacy = _AURA_YOURS
-                tasks.append(t)
+            add_aura_tasks(units[uid], template, eff, aims)
             ca = int(units[uid].type_50.break_off_combat or 0) | custom_bonus._AURA_BIT
             out.append((uid, ca))
         reg[key] = out
@@ -4594,6 +4734,22 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
     # units for the card to switch on (bit 128).  As with auras, a unit with
     # the bit off has any task the bit would wake dropped first — none ship
     # that way, but a dormant one would come on with ours.
+    # No drop-off (#164): Combat Level Flag 1 on this civ's gather tasks, as
+    # the game's script writes the Khmer farmers' (patchKhmerNoDropsite).
+    def no_drop_off(selectors):
+        ids = {a for a, _ in selectors if a >= 0}
+        classes = {b for a, b in selectors if a < 0 and b >= 0}
+        ids |= {i for i, u in enumerate(units) if u is not None and u.class_ in classes}
+        out = []
+        for uid in sorted(i for i in ids if i < n_units and units[i] is not None and units[i].bird):
+            tasks = [t for t in units[uid].bird.tasks
+                     if t.action_type in custom_bonus.GATHER_ACTIONS and t.resource_in >= 0]
+            for t in tasks:
+                t.combat_level_flag = 1
+            if tasks:
+                out.append(uid)
+        return out
+
     def stinger_sources(selectors, eff):
         reg = getattr(dat, "_ef_stingers", None)
         if reg is None:
@@ -4655,6 +4811,8 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
             return [] if team else aura_sources(*arg)
         if kind == "stinger":
             return [] if team else stinger_sources(*arg)
+        if kind == "no_drop_off":
+            return [] if team else no_drop_off(arg)
         if kind == "has_building":
             marker = marker_of(arg)
             return not tree_buildings or any(marker is not None and marker_of(b) == marker
@@ -4759,6 +4917,12 @@ def _apply_custom_bonuses(dat: DatFile, civ_index: int, civ_def: dict,
             _msg = _cost_slot_warning(text, resolve.problems[n_problems:])
             print(f"  WARNING: {_msg}")
             warnings.append(_msg)
+        wrote = custom_bonus.dat_only_units(card, line_of, resolve)
+        if not steps and wrote:
+            # Written onto this civ's units (no drop-off), nothing to research.
+            applied += 1
+            print(f"       Custom bonus: {text} (written onto {len(wrote)} units)")
+            continue
         if not steps:
             if not cost_skipped:          # already said why: one warning per card
                 _msg = _empty_card_message("Custom bonus", card)
@@ -6413,7 +6577,8 @@ def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
         _HORSE_COLLAR    = 14
         _HEAVY_PLOW      = 13
         _CROP_ROTATION   = 12
-        # …and what replaces them at the same Mill button for a Pasture civ.
+        # …and what replaces them at the same Mill button for a Pasture civ
+        # (the game names them Domestication, Pastoralism and Transhumance).
         _LIVESTOCK_HUSBANDRY = 1014   # Feudal
         _ENCLOSURES          = 1013   # Castle
         _GRAZING_GRASSLANDS  = 1012   # Imperial
@@ -6422,10 +6587,14 @@ def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
         tt_eff.effect_commands.append(
             EffectCommand(type=EC_ENABLE, a=_PASTURE, b=1, c=-1, d=0.0)
         )
+        # From the tree (#162) the node sweep has already switched these off;
+        # a second copy only spends the ~189-command budget.
+        have = {int(c.d) for c in tt_eff.effect_commands if c.type == 102}
         for tid in [_FARM_MAKE_AVAIL, _HORSE_COLLAR, _HEAVY_PLOW, _CROP_ROTATION]:
-            tt_eff.effect_commands.append(
-                EffectCommand(type=102, a=-1, b=-1, c=-1, d=float(tid))
-            )
+            if tid not in have:
+                tt_eff.effect_commands.append(
+                    EffectCommand(type=102, a=-1, b=-1, c=-1, d=float(tid))
+                )
         # Disabling the Mill line without granting its replacement left the civ
         # with no Mill economy upgrades at all.  The Khitan substitutes ship as
         # Livestock Husbandry (Feudal) → Enclosures (Castle) → Grazing Grasslands
@@ -6542,6 +6711,9 @@ def get_civ_bonuses(civ_def: dict) -> list:
             if bid not in have and not dupes & have and units.intersection(spec["units"]) \
                     and bid not in _UNLOCK_UNIT_BONUSES:
                 entries.append([bid, 1])
+    if PASTURE in _tree_building_ids(civ_def) and not any(
+            isinstance(e, (list, tuple)) and e and e[0] == 356 for e in entries):
+        entries.append([356, 1])                     # Pastures, from the tree (#162)
     return entries
 
 def get_team_bonuses(civ_def: dict) -> list:
@@ -7795,6 +7967,8 @@ def _copy_architecture(src_civ, dst_civ) -> None:
                 dst.dead_fish.walking_graphic = src.dead_fish.walking_graphic
             if src.type_50 is not None and dst.type_50 is not None:
                 dst.type_50.attack_graphic = src.type_50.attack_graphic
+            if src.creatable is not None and dst.creatable is not None:
+                dst.creatable.garrison_graphic = src.creatable.garrison_graphic   # a loaded Transport Ship
             if src.bird is not None and dst.bird is not None:
                 if cls == 19:
                     for st, dt in zip(src.bird.tasks, dst.bird.tasks):
@@ -8110,18 +8284,27 @@ def copy_monk_look(src, dst) -> None:
 # between same-kind units in a full diff (Knight/Lancelot, Archer/Einar,
 # Militia/Wallace, Cavalry Archer/Genghis Khan), plus the selection box.  Not
 # copied: sounds (the voice axis, assign_all_languages), the collision box,
-# projectile and every stat.
-APPEARANCE_KINDS = (6, 0, 12, 36)    # infantry, foot archers, cavalry, cavalry archers
+# projectile and every stat — except a look from the other ranged kind (an
+# archer dressed as a gunner fires a bullet, #159).
+# Kind -> the kinds whose looks it may wear.  The ranged kinds share (#159, the
+# user's call 2026-12-01: a Hand Cannoneer line may look like any ranged unit);
+# the selection box below still keeps a foot archer off a horse.
+_APPEARANCE_GROUPS = {6: (6,), 12: (12,), 0: (0, 44, 36, 23), 44: (0, 44, 36, 23),
+                      36: (0, 44, 36, 23), 23: (0, 44, 36, 23)}
+APPEARANCE_KINDS = tuple(_APPEARANCE_GROUPS)   # infantry, cavalry, archers, gunners, cav archers, mounted gunners
 APPEARANCE_SIZE_SLACK = 0.05         # selection box: a Knight can't wear an elephant
 
 
 def appearance_ok(src, dst) -> bool:
-    """May `dst` (a UU) wear `src`'s look?  The same kind, one of
-    APPEARANCE_KINDS, and art of the same size, so it fits the hitbox it is
-    drawn over.  Size is the selection box (outline): an elephant's collision
-    radius is a horse's 0.25, but its box is 0.6 to a horse's 0.4."""
-    return bool(src is not None and dst is not None and src.id != dst.id
-                and src.class_ == dst.class_ and dst.class_ in APPEARANCE_KINDS
+    """May `dst` (a UU) wear `src`'s look?  A kind it may wear
+    (_APPEARANCE_GROUPS: any ranged look on any ranged unit) and art of the
+    same size, so it fits the hitbox it is drawn over.  Size is the selection
+    box (outline): an elephant's collision radius is a horse's 0.25, but its
+    box is 0.6 to a horse's 0.4.  `src` may be another civ's version of `dst`'s
+    own unit (the Athenians' Hand Cannoneer, the Gastraphetoros), so a look is
+    refused for being the same unit only when it is the same object."""
+    return bool(src is not None and dst is not None and src is not dst
+                and src.class_ in _APPEARANCE_GROUPS.get(dst.class_, ())
                 and abs(src.outline_size_x - dst.outline_size_x) <= APPEARANCE_SIZE_SLACK + 1e-6
                 and src.dead_fish is not None and src.type_50 is not None
                 and src.dead_fish.walking_graphic >= 0 and src.type_50.attack_graphic >= 0)
@@ -8216,6 +8399,12 @@ def copy_unit_look(src, dst, graphics=None) -> None:
     dst.type_50.attack_graphic_2  = src.type_50.attack_graphic_2
     # Where an archer's arrow leaves the sprite: the bow is drawn elsewhere.
     dst.type_50.graphic_displacement = src.type_50.graphic_displacement
+    # A bow fires arrows and a gun bullets: across the two ranged kinds the
+    # missile goes with the look (#159; within one kind it stays the unit's own).
+    if (src.class_ in (44, 23)) != (dst.class_ in (44, 23)) and src.class_ in _APPEARANCE_GROUPS[0]:
+        dst.type_50.projectile_unit_id = src.type_50.projectile_unit_id
+        if src.creatable is not None and dst.creatable is not None:
+            dst.creatable.secondary_projectile_unit = src.creatable.secondary_projectile_unit
     if src.creatable is not None and dst.creatable is not None:
         dst.creatable.idle_attack_graphic = src.creatable.idle_attack_graphic
         # A second attack (the Fire Archer's volley at buildings is a charge
@@ -8528,6 +8717,18 @@ def apply_civ(dat: DatFile, civ_def: dict, target_slot: int | None = None) -> di
         else:
             print(f"       Monk skin: architecture default ({arch_src_civ.name!r})")
         _match_monk_voice(dat, dat.civs[civ_index], _monk_from, _voice_idx)
+
+    # Trade Cart, King, Villager (#157): one civ's look, picked; unset is the
+    # architecture's, which _copy_architecture already gave.
+    for _axis, _spec in UNIT_SKIN_AXES.items():
+        _src = civ_def.get(_axis)
+        if not isinstance(_src, int) or _src < 0:
+            continue
+        if not 0 < _src < len(dat.civs):
+            print(f"       WARNING: {_spec['label']} look {_src} isn't in this game — the architecture's instead")
+            continue
+        _n = copy_skin_axis(_original_civ(dat, _src), dat.civs[civ_index], _axis)
+        print(f"       {_spec['label']} look: {_original_civ(dat, _src).name!r}'s ({_n} units)")
 
     # Monastery: independent of architecture too (MONASTERY_SKIN_OPTIONS).
     _monastery_from = monastery_src_civ if monastery_src_civ is not None else arch_src_civ

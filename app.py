@@ -234,6 +234,16 @@ def _run_update_check():
 # the one-time "what's new" modal. Add the newest version at the top.
 CHANGELOG: dict[str, list[str]] = {
     "2.8.0": [
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Fort Walls</strong> after Revetments: Fortified Palisade Walls become the game's unused Fort Wall in the Castle Age (480 HP, 5 wood a piece) and Fort Gates rise to 800 HP. Revetments now sits in the tree under the Palisade Wall, crossed out until you switch it on",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Pastures</strong> in the tech tree, beside the Farm, with the Khitans' Mill upgrades",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Drop-off buildings.</strong> Let villagers drop resources at any building from its tree panel, as the Thracians drop at Castles and towers. A card can also free a villager job from dropping off at all, as Khmer farmers are",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Auras on enemies</strong>, as Zhuge Liang slows them: a card or the unique unit's new <strong>Aura</strong> trait lowers nearby enemies' attack, armour, speed or work rate",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Grows each age</strong>: a unit gains HP, attack, armour, range or line of sight on reaching each age, as the Scout does. On tree units, added lines and the unique unit",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Attack delay as a card</strong>, a civ bonus, team bonus or unique tech: archers draw and loose sooner, or later",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Trade Cart, King and Villager looks</strong> in the Appearance scene, apart from the architecture, as the Monk's is (the Villager: Default or Chronicles). The Trade Cog, Transport Ship and Fishing Ship take any civ's look in the tree",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>A look can be one civ's version of a unit</strong> (the Athenians' Hand Cannoneer is the Gastraphetoros), and any ranged unit can wear another ranged unit's look. Added lines can wait for a tech, as the Hand Cannoneer waits for Chemistry; a dodge can store more than one charge",
+        "<strong class=\"color-accent-2\">IMPROVED:</strong> A cost card points its arrow the way the price goes, and says under the amount that a minus makes it cheaper",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> Auras show a round range like the game's heroes, not the Caravanserai's square; the Trade Cog and Transport Ship follow the architecture; the Gunpowder technologies card has its right name",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Also train at.</strong> Train a unit at more than one building, the way Anarchy puts Huskarls in the Barracks: your added lines and the tech tree's own units. Both buttons are the same unit, marked with a chain on the tree; an added line's upgrades are researched at either building, like the Elite Konnik at the Castle and the Krepost",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Monastery units count as Monks</strong>, like the Warrior Priest: a line trained at the Monastery takes the Monks' HP, speed and armour upgrades and Monk bonuses, unless you untick it",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Each tier of an added line picks its own unit</strong>: a Norse Warrior, then the game's Berserk, then its Elite. <strong>Reset this line</strong> undoes every change to a tree line",
@@ -988,6 +998,8 @@ def _run_build_job(job_id, sd, dat_path, civs_meta, ordered, replace_map, mod_na
                 "imp_ut_tech_id":    result.get("imp_ut_tech_id"),
                 # "+ Add Unit" lines: their AI role (added_lines.patch_unitline_roles).
                 "added_lines":       result.get("added_lines") or [],
+                # Drop-off buildings, for dropsites.json (civ_overrides.patch_dropsites).
+                "drop_offs":         result.get("drop_offs") or [],
                 "uu_name_sid":   uu_info["dll_name"] if uu_info else None,
                 "uu_desc_sid":   uu_info["dll_help"] if uu_info else None,
             }
@@ -1451,6 +1463,42 @@ def api_builder_validate_dat():
                               "set that below if your build looks wrong."})
 
 
+def _unit_skin_options(dat, roster) -> dict:
+    """#157: the Trade Cart, King and Villager looks this game has, each named
+    by the civs that wear it — or by the axis's own name (the Villager's
+    "Chronicles"), which leaves out the look every architecture has."""
+    from civ_appender import UNIT_SKIN_AXES, skin_axis_options
+
+    def civs_label(idxs):
+        nm = [roster[i]["name"] for i in idxs if i < len(roster) and roster[i].get("name")]
+        return ", ".join(nm[:3]) + (f" and {len(nm) - 3} more" if len(nm) > 3 else "")
+    out = {}
+    for a, spec in UNIT_SKIN_AXES.items():
+        opts = skin_axis_options(dat, a)
+        if spec.get("named"):
+            out[a] = [{"value": o["value"], "name": spec["named"], "label": spec["named"]}
+                      for o in opts if 1 not in o["civs"]]
+        else:
+            out[a] = [{"value": o["value"], "name": civs_label(o["civs"][:1]), "label": civs_label(o["civs"])}
+                      for o in opts]
+    return out
+
+
+@app.route("/api/builder/unit-skins")
+def api_builder_unit_skins():
+    """The identity scene's Trade Cart, King and Villager options, reading the
+    game file if it isn't yet: the meta answers without them when it's cold
+    (it must never wait on a parse), and the scene asks here after."""
+    from build_civ import civ_roster
+    dat_path = _resolve_dat_path(request.args.get("dat_path"))
+    if not dat_path:
+        return jsonify({})
+    try:
+        return jsonify(_unit_skin_options(_get_dat(dat_path), civ_roster(dat_path) or []))
+    except Exception as exc:                                      # noqa: BLE001
+        return jsonify({"error": str(exc)}), 500
+
+
 @app.route("/api/builder/meta")
 def api_builder_meta():
     # value = dat_index - 1 (KM 0-based convention; 0 = Britons).
@@ -1484,6 +1532,9 @@ def api_builder_meta():
     arch_options = _ARCH_OPTIONS
     monk_options = MONK_SKIN_OPTIONS
     monastery_options = MONASTERY_SKIN_OPTIONS
+    # #157: needs the DAT (looks are read from it), so empty when it's cold —
+    # the pickers then offer only the architecture's.
+    unit_skin_options: dict = {}
     # Use the DAT only if it is ALREADY parsed.  This route is awaited by the
     # wizard's init() before anything renders, so it must never be the thing
     # that triggers a parse: doing so made a cold start sit on "Loading..." for
@@ -1532,6 +1583,7 @@ def api_builder_meta():
                     continue
                 _claimed.add(_g)
                 monastery_options.append(_o)
+            unit_skin_options = _unit_skin_options(_pd, roster)
         except Exception:                                        # noqa: BLE001
             arch_options, monk_options = _ARCH_OPTIONS, MONK_SKIN_OPTIONS
             monastery_options = MONASTERY_SKIN_OPTIONS
@@ -1583,6 +1635,9 @@ def api_builder_meta():
         "voices": voice_options,
         "starting_scouts": _SCOUT_OPTIONS,
         "monk_skins": monk_options,
+        # #157: the Trade Cart, King and Villager looks this game has, each
+        # named by the civs that wear it.
+        "unit_skins": unit_skin_options,
         "monastery_skins": monastery_options,
         "waypoint_flags": flag_options,
         # Goes on every preview and scene-art URL, so a browser never shows art
@@ -3341,6 +3396,8 @@ def _warm_previews(dat_path: str) -> None:
         scene += [("monastery_skin_building", o["value"]) for o in MONASTERY_SKIN_OPTIONS]
         scene += [(s, i - 1) for i in range(1, len(dat.civs)) for s in ("wonder", "castle")]
         scene += [("monk_skin", o["value"]) for o in MONK_SKIN_OPTIONS]
+        from civ_appender import UNIT_SKIN_AXES, skin_axis_options
+        scene += [(a, o["value"]) for a in UNIT_SKIN_AXES for o in skin_axis_options(dat, a)]   # #157
         scene += [("starting_scout", o["value"]) for o in _SCOUT_OPTIONS]
         scene += [("building", _WOODEN_FORT)]                         # card 460's Castle
         scene += [("waypoint_flag", i) for i in range(1, len(dat.civs))]   # by DAT civ index
@@ -3653,8 +3710,12 @@ def api_builder_unit_catalog():
             target = dat.civs[0].units[int(look_for)]
         except (ValueError, IndexError):
             return jsonify({"status": "error", "units": []}), 400
-        units = dat.civs[0].units
-        rows = [r for r in rows if appearance_ok(units[r["id"]], target)]
+        # A Chronicles version is judged as that civ's unit (#159: the
+        # Gastraphetoros, the Athenians' Hand Cannoneer, fits any foot archer
+        # and the Hand Cannoneer itself); the picker saves it as appearance_civ.
+        from civ_appender import look_units
+        rows = [r for r in rows if (lu := look_units(dat, r.get("skin"))) is not None
+                and appearance_ok(lu[r["id"]], target)]
     return jsonify({"status": "ok", "units": rows})
 
 
@@ -3804,8 +3865,15 @@ def api_builder_node_info():
                         for o in __import__("civ_appender").MONK_SKIN_OPTIONS
                         if __import__("civ_appender").monk_skin_units(dat, o["value"]) is not None]
                        if co.relic_partner(units, nid) is not None else None),
+        # Resources villagers already drop here in the game (#165), by the
+        # gatherers' drop-off lists; None for a unit.
+        "drop_off": ([r for r, jobs in __import__("civ_schema").DROP_OFF_JOBS.items()
+                      if any(nid in (units[j].bird.drop_sites if units[j] is not None and units[j].bird else ())
+                             for job in jobs for j in __import__("custom_bonus").JOBS[job]["units"])]
+                     if u.type == 80 else None),
         # The game's own upgrades a "+" under this building offers (#141: Revetments).
-        "building_upgrades": [{"id": k, **{f: v[f] for f in ("to", "name", "tech", "age", "cost", "time")}}
+        "building_upgrades": [{"id": k, **{f: v[f] for f in ("from", "to", "name", "tech", "age", "cost", "time", "summary")},
+                               "after": v.get("after"), "game": "template" in v}
                               for k, v in __import__("added_lines").BUILDING_UPGRADES.items() if v["from"] == nid],
         # None: it houses others (a House, a Castle), or has no room to hold one.
         "pop": stats.get("pop"),

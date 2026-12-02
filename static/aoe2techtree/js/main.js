@@ -612,7 +612,10 @@ function _useTypeKey(useType) {
 }
 
 function _isSelected(item) {
-    if (item.added || item.add || item.uu || item.bupgrade || item.linked) return true;     // added lines, unique units and building upgrades are in by being there
+    // A building upgrade is drawn whether the civ has it or not (Revetments, so
+    // players see it's there); on when it's among the edits' building_upgrades.
+    if (item.bupgrade) return !item.bupgrade.off;
+    if (item.added || item.add || item.uu || item.linked) return true;     // added lines and unique units are in by being there
     if (item.use_type === 'Building' && HARD_ALWAYS_ON_BUILDINGS.has(item.node_id)) return true;
     const key = _useTypeKey(item.use_type);
     if (!key) return true;  // unknown types treated as always-selected
@@ -685,6 +688,10 @@ function _refreshAfterVariantChange(message) {
 // Intercept clicks on a camp or regional building.  Returns true when the click
 // was handled as a variant switch (so _toggleNode should not fall through).
 function _handleBuildingVariantClick(nodeId) {
+    if (nodeId === _PASTURE || (nodeId === _FARM && _localtree.buildings.includes(_PASTURE))) {
+        _togglePasture();
+        return true;
+    }
     if (_REGIONAL_BUILDING_IDS.has(nodeId)) {
         const swap = _REGIONAL_BUILDING_SWAPS.find(s => s.id === nodeId);
         if (_localtree.buildings.includes(swap.id)) {
@@ -955,6 +962,62 @@ function _applyBuildingVariantLayout(treeData) {
     // The Farm hangs off whichever building owns the Mill.
     const millOwner = active.find(s => s.replaces.includes(68));
     _setFarmHome(treeData, (millOwner && millOwner.farm) || _FARM_STANDARD);
+    _applyPastureLayout(treeData);
+}
+
+// The Pasture (#162): the Farm's variant, beside it wherever the Farm hangs,
+// and the Mill's three farm upgrades become the Khitans' while it's picked
+// (civ_appender.PASTURE; the build runs bonus 356 for it).  The Khitans' own
+// layout draws both sets; it's folded to the one shape first.
+const _PASTURE = 1889, _FARM = 50;
+const _PASTURE_TECHS = {
+    14: { id: 1014, name: 'Domestication', picture: 138, sid: 17484 },
+    13: { id: 1013, name: 'Pastoralism',   picture: 137, sid: 17485 },
+    12: { id: 1012, name: 'Transhumance',  picture: 136, sid: 17486 },
+};
+
+function _applyPastureLayout(treeData) {
+    const pastureTechs = new Set(Object.values(_PASTURE_TECHS).map(t => t.id));
+    const dropped = new Set(treeData.units_techs.filter(i => i.use_type === 'Tech' && pastureTechs.has(i.node_id))
+        .map(i => i.id));
+    if (dropped.size) {
+        const itemIndex = Object.fromEntries(treeData.units_techs.map(i => [i.id, i]));
+        for (const b of treeData.buildings) {
+            if (!b.grid || !b.grid.some(r => r.some(id => dropped.has(id)))) continue;
+            _setColumns(b, _columnsOf(b, itemIndex).map(col => col.filter(i => !dropped.has(i.id)))
+                .filter(col => col.length));
+        }
+        treeData.units_techs = treeData.units_techs.filter(i => !dropped.has(i.id));
+    }
+    treeData.buildings = treeData.buildings.filter(b => !(b.node_id === _PASTURE && b.use_type === 'Building'));
+    const farm = treeData.buildings.find(b => b.node_id === _FARM && b.use_type === 'Building');
+    if (!farm) return;
+    treeData.buildings.splice(treeData.buildings.indexOf(farm) + 1, 0, {
+        ...farm, id: `Building_${_PASTURE}_${farm.building_id}`, node_id: _PASTURE, name: 'Pasture',
+        name_string_id: 5895, help_string_id: 105895, picture_index: 96, node_type: 'RegionalBuilding',
+        grid: (farm.grid || []).map(r => r.map(() => null)),
+    });
+    if (!_localtree.buildings.includes(_PASTURE)) return;
+    for (const i of treeData.units_techs) {
+        const t = i.use_type === 'Tech' && _PASTURE_TECHS[i.node_id];
+        if (!t) continue;
+        const link = _PASTURE_TECHS[i.link_id];
+        Object.assign(i, { node_id: t.id, name: t.name, picture_index: t.picture, name_string_id: t.sid,
+                           help_string_id: t.sid + 90000, link_id: link ? link.id : i.link_id });
+    }
+}
+
+// Pasture in the Farm's place, its upgrades in the farm ones', or back.
+function _togglePasture() {
+    const on = _localtree.buildings.includes(_PASTURE);
+    const swap = Object.entries(_PASTURE_TECHS).map(([f, t]) => on ? [t.id, +f] : [+f, t.id]);
+    const bs = _localtree.buildings, ts = _localtree.techs;      // in place: others hold these arrays
+    const gone = bs.indexOf(on ? _PASTURE : _FARM);
+    if (gone !== -1) bs.splice(gone, 1);
+    if (!bs.includes(on ? _FARM : _PASTURE)) bs.push(on ? _FARM : _PASTURE);
+    ts.forEach((t, k) => { const m = swap.find(([a]) => a === t); if (m) ts[k] = m[1]; });
+    _refreshAfterVariantChange(on ? 'Farms restored, with their Mill upgrades.'
+                                  : 'Pastures replace Farms, with the Khitans\' Mill upgrades.');
 }
 
 // Walk the successor index to collect all items that depend on this one (BFS).
@@ -1044,7 +1107,8 @@ function _toggleNode(item, element_height) {
     // An added line is removed from its panel, a "+" only adds, and a unique
     // unit is changed or removed from its own.
     // A unit drawn again where it's also trained goes with its own node.
-    if (item.added || item.add || item.uu || item.bupgrade || item.linked) return;
+    if (item.bupgrade) return window.ttInspector?.toggleBuildingUpgrade(item.bupgrade);
+    if (item.added || item.add || item.uu || item.linked) return;
     // A real unit a "+" added: off takes it out (its Elite with it), so its
     // node goes; the "+" brings it back.
     // A replacement (the Savar for the Paladin) gives the line back.
@@ -1488,9 +1552,8 @@ function drawItem(itemToDraw, element_height, tree_height, draw) {
             }
         });
     if (_canEdit) window.ttInspector?.decorate(itemToDraw, element_height);
-    if (_canEdit && ((itemToDraw.use_type === 'Unit' && _ADD_LINE_BUILDINGS.has(itemToDraw.building_id)
-            && !_SIEGE_ONLY_BUILDINGS.has(itemToDraw.building_id))
-            || (itemToDraw.use_type === 'Building' && _BUILDING_UPGRADES[itemToDraw.node_id]))) {
+    if (_canEdit && itemToDraw.use_type === 'Unit' && _ADD_LINE_BUILDINGS.has(itemToDraw.building_id)
+            && !_SIEGE_ONLY_BUILDINGS.has(itemToDraw.building_id)) {
         _drawExtendButton(item, itemToDraw, element_height);
     }
 }
@@ -1501,12 +1564,6 @@ function _canExtend(item) {
     if (item.linked) return false;           // extended at its own building
     // An added line's last tier: one more tier, if the line has room.
     if (item.added) return _canEdit && !!window.ttInspector?.canAddTier(item.node_id);
-    // A building the game has an upgrade for (#141): once, while it's in the tree.
-    if (item.use_type === 'Building') {
-        const up = _BUILDING_UPGRADES[item.node_id];
-        return _canEdit && !!up && _isSelected(item)
-            && !(window.ttInspector?.buildingUpgrades() || []).some(b => b.id === up.id);
-    }
     if (!_canEdit || item.use_type !== 'Unit' || !_isSelected(item)
             || !_ADD_LINE_BUILDINGS.has(item.building_id)) return false;
     const next = _successorIndex[`${item.building_id}_${item.node_id}`] || [];
@@ -1625,30 +1682,53 @@ const _SIEGE_ONLY_BUILDINGS = new Set([82]);
 // Palisade Wall.  The node hangs under its building in the upgrade's age, as
 // the Fortified Wall hangs under the Stone Wall; its research (the Town
 // Center) is set on its panel.
+// Fort Walls comes after Revetments, its Fort Wall stacked under the
+// Fortified Palisade Wall as the Fortified Wall is under the Stone Wall.
 const _BUILDING_UPGRADES = {
-    72: { id: 'revetments', to: 119, name: 'Fortified Palisade Wall', picture: 30 },
+    72: { id: 'revetments', to: 119, name: 'Fortified Palisade Wall', picture: 30, age: 2 },
+    119: { id: 'fort_walls', to: 2678, name: 'Fort Wall', picture: 30, age: 3, after: 'revetments' },
 };
+window._ttBuildingUpgrades = _BUILDING_UPGRADES;
 
 function _applyBuildingUpgrades(treeData) {
+    // Every upgrade is drawn while editing, crossed out until switched on
+    // (the user, 2026-12-01: so it's plain the Palisade Wall can be upgraded);
+    // elsewhere only the civ's own.
     const added = window.ttInspector ? window.ttInspector.buildingUpgrades() : [];
-    for (const bu of added) {
-        const from = Object.keys(_BUILDING_UPGRADES).map(Number).find(k => _BUILDING_UPGRADES[k].id === bu.id);
-        const spec = _BUILDING_UPGRADES[from];
+    for (const [fromKey, spec] of Object.entries(_BUILDING_UPGRADES)) {
+        const from = Number(fromKey);
+        const bu = added.find(b => b.id === spec.id);
+        if (!bu && !_canEdit) continue;
+        const age = bu ? bu.age : spec.age;
         const at = treeData.buildings.findIndex(b => b.node_id === from && b.use_type === 'Building');
-        if (!spec || at < 0 || (_canEdit && !_isSelected(treeData.buildings[at]))) continue;
+        if (at < 0) continue;
         const parent = treeData.buildings[at];
+        // Under an upgrade node, drawn whenever that is (crossed out with it).
+        if (!parent.bupgrade && _canEdit && !_isSelected(parent)) continue;
+        if (parent.bupgrade) {
+            treeData.buildings.splice(at + 1, 0, {
+                age_id: age, building_id: spec.to, building_in_new_column: null, stack_under: true,
+                building_upgraded_from_id: from, help_string_id: -1, id: `Building_${spec.to}_${spec.to}`,
+                link_id: from, link_node_type: 'BuildingNonTech', name: spec.name, name_string_id: -1,
+                node_id: spec.to, node_status: 'ResearchRequired', node_type: 'BuildingNonTech',
+                picture_index: spec.picture, row: Math.max((age - 1) * 2, parent.row + 1),
+                use_type: 'Building', grid: Array.from({ length: 8 }, () => [null]),
+                bupgrade: { id: spec.id, from, after: spec.after, off: !bu },
+            });
+            continue;
+        }
         // Its own column, right of the stack it hangs from: the Palisade Wall's
         // column already holds the gates and the stone walls in every age.
         let end = at + 1;
         while (end < treeData.buildings.length && !hasItemsInGrid(treeData.buildings[end])
                && treeData.buildings[end].building_in_new_column !== true) end++;
         treeData.buildings.splice(end, 0, {
-            age_id: bu.age, building_id: spec.to, building_in_new_column: true,
+            age_id: age, building_id: spec.to, building_in_new_column: true,
             building_upgraded_from_id: from, help_string_id: -1, id: `Building_${spec.to}_${spec.to}`,
             link_id: from, link_node_type: 'BuildingNonTech', name: spec.name, name_string_id: -1,
             node_id: spec.to, node_status: 'ResearchRequired', node_type: 'BuildingNonTech',
-            picture_index: spec.picture, row: Math.max((bu.age - 1) * 2, parent.row),
-            use_type: 'Building', grid: Array.from({ length: 8 }, () => [null]), bupgrade: { id: bu.id, from },
+            picture_index: spec.picture, row: Math.max((age - 1) * 2, parent.row),
+            use_type: 'Building', grid: Array.from({ length: 8 }, () => [null]), bupgrade: { id: spec.id, from, off: !bu },
         });
     }
 }
@@ -2140,7 +2220,9 @@ function civ(civName) {
         let previousBuildingInOwnColumn = true, previousNodeType = '';
         for (let building of treeData.buildings) {
             const thisBuildingWidth = building.grid[0].length * (element_height + PADDING_BETWEEN_COLUMNS);
-            if (building.building_in_new_column === true || previousBuildingInOwnColumn
+            if (building.stack_under) {             // a building upgrade under another (the Fort Wall)
+                width = Math.max(width, thisBuildingWidth);
+            } else if (building.building_in_new_column === true || previousBuildingInOwnColumn
                     || hasItemsInGrid(building) || previousRow > building.row
                     || previousNodeType !== building.node_type) {
                 startX += width + PADDING;

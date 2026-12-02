@@ -14,6 +14,8 @@ keys so both functions are safe no-ops when called on them.
 """
 
 import math
+from copy import deepcopy
+import re
 
 from genieutils.effect import Effect, EffectCommand
 from genieutils.tech import ResearchLocation, ResearchResourceCost, Tech
@@ -460,6 +462,43 @@ def _apply_uu_overrides(dat, slot: int, uu_info: dict | None, draft: dict,
                     add_stinger_task(dat, u, kind, hit["value"], hit["secs"])
             u.type_50.break_off_combat = ca | custom_bonus._STINGER_BIT
 
+    # An aura (#167), as the KM era's Rajput (camel riders faster) and
+    # Landsknecht (pikemen and hand gunners attack faster) had built in; on
+    # nearby enemies too (#170).  The card aura's tasks and switch
+    # (civ_appender.add_aura_tasks), from the start.
+    import custom_bonus
+    aura = custom_bonus.norm_aura(flags.get("aura"))
+    if aura:
+        from civ_appender import (_aura_template, _custom_bonus_resolver, add_aura_tasks, aura_aims,
+                                  drop_dormant_auras)
+        template = _aura_template(dat)
+        line_of, resolve = _custom_bonus_resolver(dat, slot, draft)
+        aims = aura_aims(custom_bonus._aura_target(aura["affects"]), line_of, resolve)
+        if template is None or not aims:
+            print("       WARNING: the unique unit's aura reaches nothing in this game — skipped")
+        else:
+            # Once per unit, shared with the card auras (civ_appender's
+            # aura_sources), so a card's aura on this unit stays.
+            cleared = getattr(dat, "_ef_aura_cleared", None)
+            if cleared is None:
+                cleared = dat._ef_aura_cleared = set()
+            for uid in dict.fromkeys(x for x in (base_id, elite_id) if x is not None):
+                u = _unit(uid)
+                if not (u and u.type_50 and u.bird):
+                    continue
+                if (slot, uid) not in cleared:
+                    drop_dormant_auras(u)
+                    cleared.add((slot, uid))
+                add_aura_tasks(u, template, aura, aims)
+                u.type_50.break_off_combat = int(u.type_50.break_off_combat or 0) | custom_bonus._AURA_BIT
+            print(f"       Unique unit aura: {custom_bonus.aura_text(aura)}")
+
+    # +X per age reached (#160), as on a tree unit.
+    from civ_schema import norm_age_gains
+    if gains := norm_age_gains(flags.get("age_gains")):
+        write_age_gains(dat, slot, list(dict.fromkeys(x for x in (base_id, elite_id) if x is not None)),
+                        gains, "unique unit")
+
     if flags.get("bonus_dmg_resist") is not None:
         pct = float(flags["bonus_dmg_resist"])
         resistance = max(0.0, min(1.0, 1.0 - pct / 100.0))
@@ -505,7 +544,9 @@ def write_charge(u, spec: dict) -> None:
     Defensive Charge (#125), as the game's own: type 5 "ignore melee attack" is
     the Iron Pagoda (1 stored, back every 40 s), type 4 "agility" the Shrivamsha
     Rider's projectile dodge (5 stored, one back every 4 s); `defense_recharge`
-    the seconds per charge.  Charging is passive (event 0).  A unit has one
+    the seconds per charge, `defense_stored` how many it holds at most (#158:
+    the dodges in a row; max_charge, 1 and 5 in vanilla).  Charging is passive
+    (event 0).  A unit has one
     charge, so a Defensive Charge wins over a Charge Attack in the same spec."""
     if u.creatable is None:
         return
@@ -518,6 +559,7 @@ def write_charge(u, spec: dict) -> None:
     if kind in _DEFENSE_CHARGES:
         ctype, stored, secs = _DEFENSE_CHARGES[kind]
         secs = float(spec.get("defense_recharge") or secs)
+        stored = int(spec.get("defense_stored") or stored)
         u.creatable.max_charge    = float(stored)
         u.creatable.recharge_rate = 1.0 / max(secs, 0.1)
         u.creatable.charge_event  = 0
@@ -1035,8 +1077,13 @@ def _apply_unit_edits(dat, slot: int, overrides: dict) -> int:
     # difference, so they keep their own (a Barracks gains 300 HP and 1 armour
     # an age: edited to 2000 in the Dark Age, it is 2900 in Imperial).
     for uid, e in sorted(edits.items()):
+        if e.get("age_gains"):
+            write_age_gains(dat, slot, [f for f, _, _ in each_form(uid)], e["age_gains"], f"unit {uid}")
+        if e.get("drop_off"):
+            write_drop_off(dat, slot, uid, e["drop_off"])
         stats = {k: v for k, v in e.items()
-                 if k not in ("cost", "train", "bonus", "armour", "name", "age", "skin", "appearance", "form")}
+                 if k not in ("cost", "train", "bonus", "armour", "name", "age", "skin", "appearance", "form",
+                              "age_gains", "drop_off")}
         if not (0 <= uid < len(units) and units[uid] is not None):
             continue
         node_now = read_unit_stats(units[uid], dat.graphics)
@@ -1054,6 +1101,116 @@ def _apply_unit_edits(dat, slot: int, overrides: dict) -> int:
                 if e.get("form") and u.id == switch_partner(units, uid):
                     write_unit_stats(u, e["form"], dat.graphics)
     return len(touched)
+
+
+def write_drop_off(dat, slot: int, building: int, resources) -> list[int]:
+    """A building villagers drop these resources at (#165): it joins the
+    drop-off list of this civ's gatherers for each (civ_schema.DROP_OFF_JOBS),
+    as the game lists the Folwark for farmers and the Mule Cart for miners and
+    lumberjacks.  The list names a building by its first id (the Mill is 68 in
+    every age).  The game pads some lists with repeats of the Town Center; a
+    repeat is used before the list grows.  Returns the units written."""
+    import custom_bonus
+    from civ_schema import DROP_OFF_JOBS
+    units = dat.civs[slot].units
+    out = []
+    for res in resources:
+        for job in DROP_OFF_JOBS.get(res, ()):
+            for uid in custom_bonus.JOBS[job]["units"]:
+                u = units[uid] if 0 <= uid < len(units) else None
+                if u is None or u.bird is None or building in u.bird.drop_sites:
+                    continue
+                sites = list(u.bird.drop_sites)
+                spare = next((k for k, b in enumerate(sites) if b in sites[:k]), None)
+                if spare is None:
+                    sites.append(building)
+                else:
+                    sites[spare] = building
+                u.bird.drop_sites = sites
+                out.append(uid)
+    return out
+
+
+def drop_offs(dat, slot: int, overrides: dict) -> list[dict]:
+    """The buildings this civ's villagers drop resources at (#165), for
+    dropsites.json: [{building, name, resources}]."""
+    from civ_appender import unit_label
+    from civ_schema import norm_unit_edits
+    return [{"building": int(k), "name": unit_label(dat, slot, int(k)), "resources": e["drop_off"]}
+            for k, e in norm_unit_edits(overrides.get("unit_edits")).items() if e.get("drop_off")]
+
+
+# What a drop site takes, as dropsites.json's attribute_type: food is four
+# (sheep 0, meat 15, berries and farms 16, fish 17).
+_DROP_ATTRS = {"food": (0, 15, 16, 17), "wood": (1,), "stone": (2,), "gold": (3,)}
+_DROP_RES = {"food": 0, "wood": 1, "stone": 2, "gold": 3}
+
+
+def patch_dropsites(doc: dict, civs_overrides: dict) -> int:
+    """dropsites.json for the drop-off buildings (#165).  The villagers' DAT
+    drop-off list alone does nothing in game (qa_32: the Castle and Market were
+    ignored); the game reads its drop sites from this file, which a data mod
+    may carry (the Return of Rome mod update).  One entry per building, for
+    this civ only (target_civs: the game's own Castle and towers are wood,
+    stone and gold drop sites for the Thracians, civ 55), with the Town
+    Center's targets for those resources.  Returns the entries added."""
+    sites = doc.setdefault("drop_site_list", [])
+    tc = next((e for e in sites if e.get("building_id") == 109 and not e.get("target_civs")), None)
+    if tc is None:
+        return 0
+    n = 0
+    for slot, ov in civs_overrides.items():
+        for d in ov.get("drop_offs") or []:
+            res = sorted({r for r in d["resources"] if r in _DROP_RES}, key=_DROP_RES.get)
+            attrs = {a for r in res for a in _DROP_ATTRS[r]}
+            targets = [deepcopy(t) for t in tc.get("target_list", []) if t.get("attribute_type") in attrs]
+            if not targets:
+                continue
+            entry = {"name": f"{d.get('name') or d['building']} (custom civ {slot})",
+                     "building_id": d["building"], "worker_object_group": 4}
+            if "food" in res:
+                entry["accepts_livestock"] = True
+            entry["target_list"] = targets
+            entry["update_ai_resource_types"] = [{"resource_type": _DROP_RES[r]} for r in res]
+            entry["target_civs"] = [int(slot)]
+            sites.append(entry)
+            n += 1
+    return n
+
+
+# A unit's per-age gain -> the custom-card attribute that writes it.
+_AGE_GAIN_ATTRS = {"hp": "hp", "melee": "melee_armor", "pierce": "pierce_armor", "range": "range", "los": "los"}
+
+
+def write_age_gains(dat, slot: int, unit_ids, gains: dict, label: str) -> list[int]:
+    """"+X per age reached" (#160): on reaching Feudal, Castle and Imperial,
+    this civ's `unit_ids` gain `gains` (civ_schema.AGE_GAIN_FIELDS) — one
+    auto-fire tech per age owned by this civ, the shape of the game's own
+    "Auto upgrade Scout Feudal Age" (tech 20: global, waiting on 101).  The
+    commands are the custom cards' (packed armour and attack included).
+    Attack is the unit's own: pierce for one that shoots, melee otherwise.
+    Returns the techs."""
+    import custom_bonus
+    from civ_appender import _add_auto_fire_tech
+    units = dat.civs[slot].units
+    ids = [u for u in unit_ids if 0 <= u < len(units) and units[u] is not None]
+    if not ids:
+        return []
+    cmds = []
+    for stat, v in gains.items():
+        if stat == "attack":
+            for uid in ids:
+                t50 = units[uid].type_50
+                attr = "pierce_attack" if t50 is not None and t50.projectile_unit_id >= 0 else "melee_attack"
+                cmds += custom_bonus.effect_commands({"attr": attr, "op": "add", "value": v}, [(uid, -1)])
+        elif stat in _AGE_GAIN_ATTRS:
+            cmds += custom_bonus.effect_commands({"attr": _AGE_GAIN_ATTRS[stat], "op": "add", "value": v},
+                                                 [(uid, -1) for uid in ids])
+    if not cmds:
+        return []
+    return [_add_auto_fire_tech(dat, slot, [EffectCommand(c.type, c.a, c.b, c.c, c.d) for c in cmds], age_req=age,
+                                name=f"Age gains, {label}, {name}")
+            for age, name in ((101, "Feudal"), (102, "Castle"), (103, "Imperial"))]
 
 
 def carry_to_form(u, delta: dict, e: dict, graphics=None) -> None:
@@ -1375,7 +1532,8 @@ def _apply_unit_skins(dat, slot: int, overrides: dict, civ_result: dict) -> int:
     and unpacked).  Same unit ids, so every tech, card and AI rule that names
     the unit still does.  The name is the edit's own "name" (the page sets it
     with the look).  Returns the number of units dressed."""
-    from civ_appender import appearance_ok, copy_unit_look, copy_unit_skin, skin_source_civ, unit_label
+    from civ_appender import (appearance_ok, copy_task_art, copy_unit_look, copy_unit_skin, look_units,
+                              skin_source_civ, unit_label)
     from civ_schema import norm_unit_edits
     units, n = dat.civs[slot].units, 0
     _shown = lambda u: unit_label(dat, slot, u.id)   # noqa: E731
@@ -1386,17 +1544,19 @@ def _apply_unit_skins(dat, slot: int, overrides: dict, civ_result: dict) -> int:
             # Another unit's look (the Crusader Knight on the Knight), as an
             # added line wears one: same kind and size, or it doesn't fit.
             look = e["appearance"]
-            src = dat.civs[0].units[look] if look < len(dat.civs[0].units) else None
+            lu = look_units(dat, e.get("appearance_civ"))     # one civ's version of it (#159)
+            src = lu[look] if lu is not None and look < len(lu) else None
             if src is not None and appearance_ok(src, units[uid]):
                 copy_unit_look(src, units[uid], dat.graphics)
                 n += 1
                 p = switch_partner(units, uid)
                 if p is not None:
-                    other = dat.civs[0].units[form_look(dat.civs[0].units, look)]
+                    other = lu[form_look(lu, look)]
                     if appearance_ok(other, units[p]):
                         copy_unit_look(other, units[p], dat.graphics)
                         n += 1
-                print(f"       {_shown(units[uid])}: {unit_label(dat, 0, look)}'s look")
+                print(f"       {_shown(units[uid])}: {unit_label(dat, 0, look)}'s look"
+                      + (f" (the {e['appearance_civ']}' version)" if e.get("appearance_civ") else ""))
             else:
                 civ_result.setdefault("warnings", []).append(
                     f"{_shown(units[uid])}: unit {look}'s look doesn't fit (not the same kind and size) — kept its own")
@@ -1412,6 +1572,7 @@ def _apply_unit_skins(dat, slot: int, overrides: dict, civ_result: dict) -> int:
             ref = src.units[f] if f < len(src.units) else None
             if ref is not None:
                 copy_unit_skin(ref, units[f])
+                copy_task_art(ref, units[f])
                 n += 1
         print(f"       {_shown(units[uid])}: the {e['skin']}' look")
     # A new look brings its own attack animation; the player's attack delay
@@ -1601,39 +1762,112 @@ def _apply_building_upgrades(dat, slot: int, overrides: dict, civ_def: dict, civ
     from civ_schema import norm_building_upgrades
     from copy import deepcopy
     from added_lines import BUILDING_UPGRADES, AGE_TECHS, _RES, _costs, _hotkey, _occupied, _ANY_BUTTONS
-    from civ_appender import _append_effect, _append_tech, _make_tech, _grid_hotkeys, _tree_building_ids
+    from civ_appender import (_OWN_STRING_NAMES, _append_effect, _append_tech, _editor_sid, _make_tech,
+                              _grid_hotkeys, _tree_building_ids)
     warnings = civ_result.setdefault("warnings", [])
     done = civ_result.setdefault("building_upgrades", [])
     tree = _tree_building_ids(civ_def)                   # empty: every building
+    made: dict[str, tuple[int, int]] = {}                # id -> (its tech, its button), for one that comes after
+    taken: set[int] = set()                              # buttons these upgrades took (_occupied misses them)
     for e in norm_building_upgrades(overrides.get("building_upgrades")):
         spec = BUILDING_UPGRADES[e["id"]]
         units = dat.civs[slot].units
-        if tree and spec["from"] not in tree:
-            warnings.append(f"{spec['name']}: this civ has no {units[spec['from']].name}, so it was left out.")
+        first = spec.get("upgrades", (spec["from"],))[0]
+        if tree and first not in tree:
+            warnings.append(f"{spec['name']}: this civ has no {units[first].name}, so it was left out.")
             continue
-        used = _occupied(dat, slot, civ_def, spec["at"])
-        btn = next((b for b in _ANY_BUTTONS if b not in used and (b - 1) % 20 >= 5), None)
+        after = spec.get("after")
+        if after and after not in made:
+            warnings.append(f"{spec['tech']}: it needs {BUILDING_UPGRADES[after]['tech']}, so it was left out.")
+            continue
+        used = _occupied(dat, slot, civ_def, spec["at"]) | taken
+        # One that comes after takes the button of the one it needs, which is
+        # gone by then, as Fortified Wall follows Stone Wall (qa_32: a button
+        # of its own landed under the Imperial Age's).
+        btn = made[after][1] if after else next(
+            (b for b in _ANY_BUTTONS if b not in used and (b - 1) % 20 >= 5), None)
         if btn is None:
             warnings.append(f"{spec['tech']}: no free button at the Town Center, so it was left out.")
             continue
-        src = dat.effects[spec["effect"]]
-        cmds = [deepcopy(c) for c in src.effect_commands]
+        if "effect" in spec:
+            cmds = [deepcopy(c) for c in dat.effects[spec["effect"]].effect_commands]
+        else:
+            cmds = [EffectCommand(type=3, a=a, b=spec["to"], c=-1, d=0.0) for a in spec["upgrades"]]
         gates = spec.get("gates")
         if gates:
             cmds = _gates_to_fort_gates(dat, slot, gates, cmds, civ_result)
+        if spec.get("wall"):
+            _ready_wall(dat, slot, spec, civ_result)
+        g = spec.get("gate_hp")
+        if g:
+            # Up from what the step before set (Revetments' 500), as the game's
+            # own effect 580 raises the Palisade Gates: x HP on every part.
+            cmds += [EffectCommand(type=5, a=g["from"] + i, b=-1, c=0,
+                                   d=g["hp"] / units[g["from"] + i].hit_points) for i in range(g["parts"])]
         eff = _append_effect(dat, Effect(name=f"{spec['tech']} (civ {slot})", effect_commands=cmds))
-        tpl = dat.techs[spec["template"]]
-        name_sid = tpl.language_dll_name
+        if "template" in spec:
+            name_sid = dat.techs[spec["template"]].language_dll_name
+        else:
+            # No tech for it in the game: a name of our own, the way an added
+            # line's upgrade gets one.
+            name_sid = _editor_sid(dat)
+            _OWN_STRING_NAMES[name_sid] = spec["tech"]
+            civ_result.setdefault("bonus_results", {}).setdefault("extra_tech_strings", []).append({
+                "sid": name_sid, "name": spec["tech"], "label": f"Research {spec['tech']}",
+                "hover": f"Research <b>{spec['tech']}<b> (<cost>)\\n{spec['hover']}"})
         tech = _make_tech(spec["tech"], eff, slot, age_req=AGE_TECHS[e["age"]], location=spec["at"],
                           button=btn, research_time=e["time"], icon_id=dat.techs[194].icon_id,
                           lang_name=name_sid, lang_desc=name_sid + 1000, lang_help=name_sid + 21000,
                           hot_key_id=_hotkey(_grid_hotkeys(dat), spec["at"], btn, -1))
+        if after:
+            tech.required_techs = (AGE_TECHS[e["age"]], made[after][0], -1, -1, -1, -1)
+            tech.required_tech_count = 2
         tech.resource_costs = _costs({_RES[r]: a for r, a in e["cost"].items()})
         tid = _append_tech(dat, tech)
+        made[e["id"]] = (tid, btn)
+        taken.add(btn)
         done.append({"id": e["id"], "tech": tid, "from": spec["from"], "to": spec["to"],
-                     "age": e["age"], "at": spec["at"]})
+                     "name": spec["name"], "age": e["age"], "at": spec["at"]})
         print(f"       {spec['tech']}: {spec['name']} at the Town Center (age {e['age']}), tech {tid}")
     return len(done)
+
+
+def _ready_wall(dat, slot: int, spec: dict, civ_result: dict) -> None:
+    """Fort Walls' wall (BUILDING_UPGRADES' note): this civ's Fort Wall takes
+    `wall`'s HP, armour and price, and a name of our own with the Fortified
+    Palisade Wall's tooltip — the game names it (21297) but has no tooltip
+    for it.  It already trains from the palisade's Villager slot."""
+    from civ_appender import (_OWN_STRING_NAMES, _creation_sid, _editor_sid, _extended_tooltip_sid,
+                              _help_sid)
+    from build_civ import rich_unit_tooltip
+    w, unit = spec["wall"], dat.civs[slot].units[spec["to"]]
+    unit.hit_points = w["hp"]
+    for a in unit.type_50.armours:
+        if a.class_ in w["armour"]:
+            a.amount = w["armour"][a.class_]
+    unit.type_50.displayed_melee_armour = w["armour"][4]
+    unit.creatable.displayed_pierce_armour = w["armour"][3]
+    res = {_RES_IDS[r]: a for r, a in w["cost"].items()}
+    for rc in unit.creatable.resource_costs:
+        if rc.type in res:
+            rc.amount = res.pop(rc.type)
+    sid = _editor_sid(dat)
+    _OWN_STRING_NAMES[sid] = spec["name"]
+    unit.language_dll_name, unit.language_dll_creation, unit.language_dll_help = (
+        sid, _creation_sid(sid), _help_sid(sid))
+    rich = rich_unit_tooltip(dat, spec["from"], spec["name"])
+    if rich:
+        rich = re.sub(r"(\(<cost>\)\\n).*?(<i>)", lambda m: m.group(1) + w["help"] + m.group(2), rich, count=1)
+    civ_result.setdefault("bonus_results", {}).setdefault("extra_unit_strings", []).append({
+        "sid": sid, "name": spec["name"], "desc_sid": _help_sid(sid),
+        "help_text": rich or format_unit_tooltip_help(unit, spec["name"]),
+        "ext_sid": _extended_tooltip_sid(sid),
+        "ext_text": rich or format_unit_extended_tooltip(unit, spec["name"]),
+    })
+    civ_result.setdefault("renamed_units", {})[spec["to"]] = sid
+
+
+_RES_IDS = {"food": 0, "wood": 1, "stone": 2, "gold": 3}
 
 
 def _gates_to_fort_gates(dat, slot: int, gates: dict, cmds: list, civ_result: dict) -> list:
@@ -1712,6 +1946,7 @@ def apply_civ_with_overrides(dat, civ_def: dict, slot: int,
     _refresh_uu_tooltips(dat, slot, civ_result)
     _apply_hero_unit(dat, slot, overrides)
     _apply_unit_edits(dat, slot, overrides)
+    civ_result["drop_offs"] = drop_offs(dat, slot, overrides)
     _apply_tech_edits(dat, slot, overrides, civ_result.setdefault("warnings", []))
     _apply_age_moves(dat, slot, overrides, civ_result)
     _apply_node_needs(dat, slot, overrides, civ_result)
