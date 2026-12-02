@@ -454,6 +454,16 @@ ATTRS: dict[str, dict] = {
                       "fields": [], "kinds": ("unit",)},
     "slow":          {"label": "slows on hit", "ops": ("add",), "positive": True, "stinger": True,
                       "pct": True, "fields": [], "kinds": ("unit",)},
+    # #164.  Gathered resources go straight to the stockpile, as the Khmer
+    # farmers' do: Combat Level Flag 1 on the job's gather tasks — what the
+    # game's script writes for Khmer farmers (Effects.xs patchKhmerNoDropsite)
+    # and what the Villager's and Mule Cart's own pickup tasks ship with.  A
+    # task field no effect command reaches, so it is written onto this civ's
+    # units by the build (`dat_only`): from the start only, never a team
+    # bonus or a unique tech.  Other resources than farm food inferred; check
+    # in game.
+    "no_drop_off":   {"label": "no drop-off needed", "ops": ("set",), "novalue": True, "dat_only": True,
+                      "fields": [], "kinds": ("job",)},
     # ── Techs ── (EC_TECH_COST / EC_TECH_TIME; see tech_effect_commands)
     "tech_cost":     {"label": "cost",             "ops": ("mul", "add"),                        "kinds": ("tech",)},
     "research_speed":{"label": "research speed",   "ops": ("mul",), "faster": True,             "kinds": ("tech",)},
@@ -669,6 +679,9 @@ def pop_space_ok(u) -> bool:
 _BUILD_ACTION, _REPAIR_ACTION = 101, 106
 
 
+GATHER_ACTIONS = (5, 110)              # gather, and hunt / chop
+
+
 def _moves_resources(u) -> bool:
     return bool(u.bird) and any(t.resource_in >= 0 or t.resource_out >= 0 for t in u.bird.tasks)
 
@@ -696,6 +709,8 @@ _CAPABLE = {
     "attack_speed":  lambda u: bool(u.type_50) and u.type_50.reload_time > 0
                                and any(a.amount > 0 for a in u.type_50.attacks),
     "carry":         _moves_resources,
+    "no_drop_off":   lambda u: bool(u.bird) and any(t.action_type in GATHER_ACTIONS and t.resource_in >= 0
+                                                    for t in u.bird.tasks),
     # A building generates all the time; a villager job only while gathering,
     # so Builders and Repairers have nothing to aim it at.
     "trickle":       lambda u: u.type == 80 or _moves_resources(u),
@@ -882,7 +897,8 @@ def catalog() -> dict:
                    for k, j in JOBS.items()],
         "attrs":  [{"id": k, "label": a["label"], "ops": list(a["ops"]),
                     "kinds": list(a["kinds"]), "novalue": bool(a.get("novalue")),
-                    "positive": bool(a.get("positive")), "pct": bool(a.get("pct"))}
+                    "positive": bool(a.get("positive")), "pct": bool(a.get("pct")),
+                    "dat_only": bool(a.get("dat_only"))}
                    for k, a in ATTRS.items()],
         "cost_resources": list(COST_RESOURCES),
         "damage_classes": [{"id": k, "name": v} for k, v in DAMAGE_CLASSES.items()],
@@ -950,6 +966,9 @@ def _norm_card(raw) -> dict | None:
     # here while the wizard offered it, so the card did nothing).
     if when.get("steps"):
         effects = [e for e in effects if e["attr"] != "cost_set"]
+    if when:
+        # Written into the units, with no switch for a later age or building.
+        effects = [e for e in effects if not ATTRS[e["attr"]].get("dat_only")]
     if when.get("relics"):
         # Switched on, not stacked: an aura is the same at one relic as at four,
         # and so is an on-hit effect.
@@ -1817,6 +1836,8 @@ def _plain_commands(card: dict, line_of, resolve=None) -> list[EffectCommand]:
                 cmds.extend(EffectCommand(type=EC_ADD, a=uid, b=-1, c=_COMBAT_ABILITY, d=float(_STINGER_BIT))
                             for uid in resolve("stinger", (sel, eff))
                             if resolve("ability_bit", (uid, _STINGER_BIT, eff)))
+        elif spec.get("dat_only"):
+            continue                    # written onto the units by the build (dat_only_units)
         elif eff["attr"] == "trickle":
             # The buildings get a generate task scaled by a civ resource of its
             # own; this card adds its rate to that resource (an add, so two
@@ -1904,6 +1925,8 @@ def team_problem(card: dict) -> str | None:
         return "An aura is written onto this civ's own units and buildings, which allies don't have."
     if any(ATTRS[e["attr"]].get("stinger") for e in card["effects"]):
         return "An on-hit effect is written onto this civ's own units, which allies don't have."
+    if any(ATTRS[e["attr"]].get("dat_only") for e in card["effects"]):
+        return "No drop-off is written onto this civ's own villagers, which allies don't have."
     return None
 
 
@@ -1918,7 +1941,19 @@ def ut_problem(card: dict) -> str | None:
         return "Civilization bonuses can't go in a unique tech — they're tied to the start of the game or an age."
     if card.get("when"):
         return "Bonuses that wait for an age or a building can't go in a unique tech — researching it is the trigger."
+    if any(ATTRS[e["attr"]].get("dat_only") for e in card["effects"]):
+        return "No drop-off is there from the start: nothing in the game can switch it on when a tech is researched."
     return None
+
+
+def dat_only_units(card: dict, line_of, resolve=None) -> list[int]:
+    """The units a card's `dat_only` effects were written onto (the build's
+    resolver writes them) — no effect commands, so card_steps has none."""
+    if not resolve or not any(ATTRS[e["attr"]].get("dat_only") for e in card["effects"]):
+        return []
+    sel = _selectors(card, line_of, resolve)
+    return [u for e in card["effects"] if ATTRS[e["attr"]].get("dat_only")
+            for u in resolve(e["attr"], sel)]
 
 
 def card_key(card: dict) -> str:

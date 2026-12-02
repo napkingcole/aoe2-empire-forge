@@ -929,7 +929,8 @@ function _cbRenderEffects() {
   // A replaced cost doesn't grow each age (the server drops it from such a card).
   // Nor does an aura come per relic: it is switched on, not stacked.
   const offered = _cbAttrsForAll(_cbWork.targets).filter(a => !(stepped && _CB_ONE_RESOURCE.has(a.id))
-                                                            && !(_cbWork.when?.relics && (a.id === "aura" || _cbIsStinger(a.id))));
+                                                            && !(_cbWork.when?.relics && (a.id === "aura" || _cbIsStinger(a.id)))
+                                                            && !(a.dat_only && _cbGated(_cbWork)));
   const kept = _cbWork.effects.map(e => e.attr)
     .filter(id => !offered.some(a => a.id === id)).map(_cbAttr).filter(Boolean);
   const attrs = [...offered, ...kept];
@@ -1176,13 +1177,16 @@ function _cbRenderWhen() {
   const civ = _cbWork.targets[0]?.type === "civ";
   const mode = _cbWhenMode(w);
   const shields = ["ii", "iii", "iv"];
+  // Written into the units (no drop-off, #164): nothing can switch it on later.
+  const fixed = _cbWork.effects.some(e => _cbAttr(e.attr)?.dat_only)
+    ? "No drop-off is written into the villagers from the start — nothing in the game can switch it on later." : "";
   const modes = [
     ["always", civ ? "From the start" : "Always", "fa-infinity", ""],
-    ["age", "From an age", "fa-hourglass-start", ""],
+    ["age", "From an age", "fa-hourglass-start", fixed],
     ["steps", "Grows each age", "fa-stairs",
-     civ ? "Civilization bonuses are one-time grants or limits — pick an age instead." : ""],
+     civ ? "Civilization bonuses are one-time grants or limits — pick an age instead." : fixed],
     ["relics", "Per relic", "fa-gem",
-     civ ? "Civilization bonuses are one-time grants or limits — pick an age instead."
+     fixed || civ ? fixed || "Civilization bonuses are one-time grants or limits — pick an age instead."
          : _cbWork.effects.some(e => e.attr === "aura") ? "An aura is switched on, not stacked — it can't grow per relic."
          : _cbWork.effects.some(e => _cbIsStinger(e.attr)) ? "An on-hit effect is switched on, not stacked — it can't grow per relic." : ""],
   ];
@@ -1201,7 +1205,7 @@ function _cbRenderWhen() {
             `<option value="${n}"${w.relics === n ? " selected" : ""}>${n} relic${n > 1 ? "s" : ""}</option>`).join("")}
         </select>` : ""}
     </div>
-    ${mode === "relics" ? "" : `<div class="cb-when-row mt-2">
+    ${mode === "relics" || fixed ? "" : `<div class="cb-when-row mt-2">
       <label class="small text-muted mb-0" for="cb-when-building"><i class="fa-solid fa-hammer me-1"></i>Wait until built</label>
       <select id="cb-when-building" class="form-select form-select-sm cb-when-building">
         <option value="">No building</option>${(_cbCatalog.triggers || []).map(b =>

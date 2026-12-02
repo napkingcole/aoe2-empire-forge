@@ -106,6 +106,8 @@ TESTS: list[tuple[str, str, str]] = [
     ("minimum range and damage reflection", "test_min_range_reflect.py", "build"),
     ("City Walls build in every direction", "test_city_walls.py",    "build"),
     ("building upgrades (Revetments)",   "test_building_upgrades.py", "build"),
+    ("no drop-off (#164)",              "test_no_drop_off.py", "build"),
+    ("Pastures in the tech tree (#162)", "test_pastures_tree.py", "build"),
     ("the Monk line: tiers, relics, conversion", "test_monk_line.py", "build"),
     ("Chronicles versions as lines",     "test_chronicles_lines.py", "build"),
     ("charge or dodge on any unit",      "test_charge_any_unit.py", "build"),

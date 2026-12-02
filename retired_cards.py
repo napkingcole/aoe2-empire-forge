@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import copy
 
-from civ_appender import (CARD_UPGRADE_UNITS, KM_UNIT_CARDS, LINE_REPLACEMENTS,
+from civ_appender import (CARD_UPGRADE_UNITS, FARM, KM_UNIT_CARDS, LINE_REPLACEMENTS, PASTURE, PASTURE_TECHS,
                           REPLACEMENT_CARD_ALIASES, SIEGE_SHIP_REPLACEMENTS, _UNLOCK_UNIT_BONUSES)
 from civ_schema import RETIRED_INTO_TREE
 
@@ -91,8 +91,12 @@ _SEEDED_BEFORE: dict[int, tuple[int, ...]] = {
 SEED_EXCLUDED_UNITS = frozenset(_SEEDED_BEFORE) | frozenset(
     u for spec in (*LINE_REPLACEMENTS.values(), *SIEGE_SHIP_REPLACEMENTS.values()) for u in spec["units"])
 
+# Card -> the tree's variant of a building (#162): Pastures is the Pasture in
+# the Farm's place, its Mill upgrades the Khitans' (civ_appender.PASTURE).
+BUILDING_CARDS: dict[int, tuple[int, int, dict]] = {356: (PASTURE, FARM, PASTURE_TECHS)}
+
 RETIRED = frozenset(UNIT_CARDS) | frozenset(REPLACEMENT_CARDS) | frozenset(HERO_CARDS) | frozenset(LOOK_CARDS) \
-    | frozenset(UPGRADE_CARDS) | frozenset(RETIRED_INTO_TREE)
+    | frozenset(UPGRADE_CARDS) | frozenset(RETIRED_INTO_TREE) | frozenset(BUILDING_CARDS)
 
 
 def _card_list(civ: dict) -> list | None:
@@ -119,6 +123,15 @@ def _tree_units(civ: dict) -> list | None:
         return tree.setdefault("units", [])
     if isinstance(tree, list) and tree and isinstance(tree[0], list):
         return tree[0]
+    return None
+
+
+def _tree_part(civ: dict, key: str, idx: int) -> list | None:
+    tree = civ.get("tree")
+    if isinstance(tree, dict):
+        return tree.setdefault(key, [])
+    if isinstance(tree, list) and len(tree) > idx and isinstance(tree[idx], list):
+        return tree[idx]
     return None
 
 
@@ -191,6 +204,15 @@ def retire_cards(civ: dict, dat=None) -> list[str]:
             units[:] = [u for u in units if u not in remove]
             units.extend(u for u in sorted(add) if u not in units)
             notes.append(f"Card {bid} is now in the tech tree (units {', '.join(map(str, sorted(add)))})")
+        elif bid in BUILDING_CARDS:
+            bld, gone, techs = BUILDING_CARDS[bid]
+            blds, tts = _tree_part(civ, "buildings", 1), _tree_part(civ, "techs", 2)
+            if not units or blds is None:
+                continue                        # no tree: the slot's own, and the card builds it
+            blds[:] = [b for b in blds if b != gone] + ([] if bld in blds else [bld])
+            if tts is not None:
+                tts[:] = [techs.get(t, t) for t in tts]
+            notes.append(f"Card {bid} is now in the tech tree (building {bld} in place of {gone})")
         elif bid in HERO_CARDS:
             hero = HERO_CARDS[bid]
             have = (civ.get("hero_unit") or {}).get("base_unit_id")

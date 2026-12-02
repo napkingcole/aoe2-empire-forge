@@ -1391,8 +1391,14 @@ UNSUPPORTED_UNIQUE_BUILDINGS = {
     1665,  # Donjon           — Sicilians
     1754,  # Caravanserai     — Hindustanis, Persians
     1806,  # Fortified Church — Armenians, Georgians
-    1889,  # Pasture          — Khitans
 }
+# The Pasture (#162) is the Farm's variant in the tree: a tree holding it
+# builds bonus 356 (get_civ_bonuses), with the Khitan Mill upgrades in place of
+# the farm ones.  Card 356 itself is hidden and moves into the tree
+# (retired_cards), as the Folwark's 280 did.
+PASTURE, FARM = 1889, 50
+PASTURE_TECHS = {14: 1014, 13: 1013, 12: 1012}     # Horse Collar .. Crop Rotation -> the Khitans'
+
 
 
 def _append_effect(dat: DatFile, effect: Effect) -> int:
@@ -4608,6 +4614,22 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
     # units for the card to switch on (bit 128).  As with auras, a unit with
     # the bit off has any task the bit would wake dropped first — none ship
     # that way, but a dormant one would come on with ours.
+    # No drop-off (#164): Combat Level Flag 1 on this civ's gather tasks, as
+    # the game's script writes the Khmer farmers' (patchKhmerNoDropsite).
+    def no_drop_off(selectors):
+        ids = {a for a, _ in selectors if a >= 0}
+        classes = {b for a, b in selectors if a < 0 and b >= 0}
+        ids |= {i for i, u in enumerate(units) if u is not None and u.class_ in classes}
+        out = []
+        for uid in sorted(i for i in ids if i < n_units and units[i] is not None and units[i].bird):
+            tasks = [t for t in units[uid].bird.tasks
+                     if t.action_type in custom_bonus.GATHER_ACTIONS and t.resource_in >= 0]
+            for t in tasks:
+                t.combat_level_flag = 1
+            if tasks:
+                out.append(uid)
+        return out
+
     def stinger_sources(selectors, eff):
         reg = getattr(dat, "_ef_stingers", None)
         if reg is None:
@@ -4669,6 +4691,8 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
             return [] if team else aura_sources(*arg)
         if kind == "stinger":
             return [] if team else stinger_sources(*arg)
+        if kind == "no_drop_off":
+            return [] if team else no_drop_off(arg)
         if kind == "has_building":
             marker = marker_of(arg)
             return not tree_buildings or any(marker is not None and marker_of(b) == marker
@@ -4773,6 +4797,12 @@ def _apply_custom_bonuses(dat: DatFile, civ_index: int, civ_def: dict,
             _msg = _cost_slot_warning(text, resolve.problems[n_problems:])
             print(f"  WARNING: {_msg}")
             warnings.append(_msg)
+        wrote = custom_bonus.dat_only_units(card, line_of, resolve)
+        if not steps and wrote:
+            # Written onto this civ's units (no drop-off), nothing to research.
+            applied += 1
+            print(f"       Custom bonus: {text} (written onto {len(wrote)} units)")
+            continue
         if not steps:
             if not cost_skipped:          # already said why: one warning per card
                 _msg = _empty_card_message("Custom bonus", card)
@@ -6427,7 +6457,8 @@ def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
         _HORSE_COLLAR    = 14
         _HEAVY_PLOW      = 13
         _CROP_ROTATION   = 12
-        # …and what replaces them at the same Mill button for a Pasture civ.
+        # …and what replaces them at the same Mill button for a Pasture civ
+        # (the game names them Domestication, Pastoralism and Transhumance).
         _LIVESTOCK_HUSBANDRY = 1014   # Feudal
         _ENCLOSURES          = 1013   # Castle
         _GRAZING_GRASSLANDS  = 1012   # Imperial
@@ -6436,10 +6467,14 @@ def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
         tt_eff.effect_commands.append(
             EffectCommand(type=EC_ENABLE, a=_PASTURE, b=1, c=-1, d=0.0)
         )
+        # From the tree (#162) the node sweep has already switched these off;
+        # a second copy only spends the ~189-command budget.
+        have = {int(c.d) for c in tt_eff.effect_commands if c.type == 102}
         for tid in [_FARM_MAKE_AVAIL, _HORSE_COLLAR, _HEAVY_PLOW, _CROP_ROTATION]:
-            tt_eff.effect_commands.append(
-                EffectCommand(type=102, a=-1, b=-1, c=-1, d=float(tid))
-            )
+            if tid not in have:
+                tt_eff.effect_commands.append(
+                    EffectCommand(type=102, a=-1, b=-1, c=-1, d=float(tid))
+                )
         # Disabling the Mill line without granting its replacement left the civ
         # with no Mill economy upgrades at all.  The Khitan substitutes ship as
         # Livestock Husbandry (Feudal) → Enclosures (Castle) → Grazing Grasslands
@@ -6556,6 +6591,9 @@ def get_civ_bonuses(civ_def: dict) -> list:
             if bid not in have and not dupes & have and units.intersection(spec["units"]) \
                     and bid not in _UNLOCK_UNIT_BONUSES:
                 entries.append([bid, 1])
+    if PASTURE in _tree_building_ids(civ_def) and not any(
+            isinstance(e, (list, tuple)) and e and e[0] == 356 for e in entries):
+        entries.append([356, 1])                     # Pastures, from the tree (#162)
     return entries
 
 def get_team_bonuses(civ_def: dict) -> list:

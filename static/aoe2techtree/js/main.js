@@ -688,6 +688,10 @@ function _refreshAfterVariantChange(message) {
 // Intercept clicks on a camp or regional building.  Returns true when the click
 // was handled as a variant switch (so _toggleNode should not fall through).
 function _handleBuildingVariantClick(nodeId) {
+    if (nodeId === _PASTURE || (nodeId === _FARM && _localtree.buildings.includes(_PASTURE))) {
+        _togglePasture();
+        return true;
+    }
     if (_REGIONAL_BUILDING_IDS.has(nodeId)) {
         const swap = _REGIONAL_BUILDING_SWAPS.find(s => s.id === nodeId);
         if (_localtree.buildings.includes(swap.id)) {
@@ -958,6 +962,62 @@ function _applyBuildingVariantLayout(treeData) {
     // The Farm hangs off whichever building owns the Mill.
     const millOwner = active.find(s => s.replaces.includes(68));
     _setFarmHome(treeData, (millOwner && millOwner.farm) || _FARM_STANDARD);
+    _applyPastureLayout(treeData);
+}
+
+// The Pasture (#162): the Farm's variant, beside it wherever the Farm hangs,
+// and the Mill's three farm upgrades become the Khitans' while it's picked
+// (civ_appender.PASTURE; the build runs bonus 356 for it).  The Khitans' own
+// layout draws both sets; it's folded to the one shape first.
+const _PASTURE = 1889, _FARM = 50;
+const _PASTURE_TECHS = {
+    14: { id: 1014, name: 'Domestication', picture: 138, sid: 17484 },
+    13: { id: 1013, name: 'Pastoralism',   picture: 137, sid: 17485 },
+    12: { id: 1012, name: 'Transhumance',  picture: 136, sid: 17486 },
+};
+
+function _applyPastureLayout(treeData) {
+    const pastureTechs = new Set(Object.values(_PASTURE_TECHS).map(t => t.id));
+    const dropped = new Set(treeData.units_techs.filter(i => i.use_type === 'Tech' && pastureTechs.has(i.node_id))
+        .map(i => i.id));
+    if (dropped.size) {
+        const itemIndex = Object.fromEntries(treeData.units_techs.map(i => [i.id, i]));
+        for (const b of treeData.buildings) {
+            if (!b.grid || !b.grid.some(r => r.some(id => dropped.has(id)))) continue;
+            _setColumns(b, _columnsOf(b, itemIndex).map(col => col.filter(i => !dropped.has(i.id)))
+                .filter(col => col.length));
+        }
+        treeData.units_techs = treeData.units_techs.filter(i => !dropped.has(i.id));
+    }
+    treeData.buildings = treeData.buildings.filter(b => !(b.node_id === _PASTURE && b.use_type === 'Building'));
+    const farm = treeData.buildings.find(b => b.node_id === _FARM && b.use_type === 'Building');
+    if (!farm) return;
+    treeData.buildings.splice(treeData.buildings.indexOf(farm) + 1, 0, {
+        ...farm, id: `Building_${_PASTURE}_${farm.building_id}`, node_id: _PASTURE, name: 'Pasture',
+        name_string_id: 5895, help_string_id: 105895, picture_index: 96, node_type: 'RegionalBuilding',
+        grid: (farm.grid || []).map(r => r.map(() => null)),
+    });
+    if (!_localtree.buildings.includes(_PASTURE)) return;
+    for (const i of treeData.units_techs) {
+        const t = i.use_type === 'Tech' && _PASTURE_TECHS[i.node_id];
+        if (!t) continue;
+        const link = _PASTURE_TECHS[i.link_id];
+        Object.assign(i, { node_id: t.id, name: t.name, picture_index: t.picture, name_string_id: t.sid,
+                           help_string_id: t.sid + 90000, link_id: link ? link.id : i.link_id });
+    }
+}
+
+// Pasture in the Farm's place, its upgrades in the farm ones', or back.
+function _togglePasture() {
+    const on = _localtree.buildings.includes(_PASTURE);
+    const swap = Object.entries(_PASTURE_TECHS).map(([f, t]) => on ? [t.id, +f] : [+f, t.id]);
+    const bs = _localtree.buildings, ts = _localtree.techs;      // in place: others hold these arrays
+    const gone = bs.indexOf(on ? _PASTURE : _FARM);
+    if (gone !== -1) bs.splice(gone, 1);
+    if (!bs.includes(on ? _FARM : _PASTURE)) bs.push(on ? _FARM : _PASTURE);
+    ts.forEach((t, k) => { const m = swap.find(([a]) => a === t); if (m) ts[k] = m[1]; });
+    _refreshAfterVariantChange(on ? 'Farms restored, with their Mill upgrades.'
+                                  : 'Pastures replace Farms, with the Khitans\' Mill upgrades.');
 }
 
 // Walk the successor index to collect all items that depend on this one (BFS).
