@@ -1484,8 +1484,8 @@ def _apply_unit_skins(dat, slot: int, overrides: dict, civ_result: dict) -> int:
     and unpacked).  Same unit ids, so every tech, card and AI rule that names
     the unit still does.  The name is the edit's own "name" (the page sets it
     with the look).  Returns the number of units dressed."""
-    from civ_appender import (appearance_ok, copy_unit_look, copy_unit_skin, look_units, skin_source_civ,
-                              unit_label)
+    from civ_appender import (appearance_ok, copy_task_art, copy_unit_look, copy_unit_skin, look_units,
+                              skin_source_civ, unit_label)
     from civ_schema import norm_unit_edits
     units, n = dat.civs[slot].units, 0
     _shown = lambda u: unit_label(dat, slot, u.id)   # noqa: E731
@@ -1524,6 +1524,7 @@ def _apply_unit_skins(dat, slot: int, overrides: dict, civ_result: dict) -> int:
             ref = src.units[f] if f < len(src.units) else None
             if ref is not None:
                 copy_unit_skin(ref, units[f])
+                copy_task_art(ref, units[f])
                 n += 1
         print(f"       {_shown(units[uid])}: the {e['skin']}' look")
     # A new look brings its own attack animation; the player's attack delay

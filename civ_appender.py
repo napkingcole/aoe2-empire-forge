@@ -241,10 +241,7 @@ def copy_skin_axis(src_civ, dst_civ, axis: str) -> int:
             continue
         copy_unit_skin(src, dst)
         dst.undead_graphic = src.undead_graphic
-        if src.bird is not None and dst.bird is not None:
-            for st, dt in zip(src.bird.tasks, dst.bird.tasks):
-                for f in _TASK_ART:
-                    setattr(dt, f, getattr(st, f))
+        copy_task_art(src, dst)
         n += 1
     return n
 
@@ -3687,11 +3684,14 @@ def unit_skins(dat: DatFile, uid: int) -> list[dict]:
     # A villager changes unit with every job, and the skin dresses only this one.
     if base is None or base.class_ == 4:
         return []
+    # The ships follow architecture under one name (#157): every set's is a
+    # look, the Britons' too, so any civ can sail any of them.
+    every = base.class_ in _EVERY_LOOK_CLASSES
     out: dict = {}                                   # look -> its entry, first civ first
     for i in range(1, len(dat.civs)):
         c = _original_civ(dat, i)
         u = c.units[uid] if uid < len(c.units) else None
-        if u is None or u.standing_graphic == base.standing_graphic:
+        if u is None or (u.standing_graphic == base.standing_graphic and not every):
             continue
         nm = shown(u)
         if not nm:
@@ -3703,7 +3703,24 @@ def unit_skins(dat: DatFile, uid: int) -> list[dict]:
     # Under the same name, only art the Chronicles civs alone wear: theirs, not
     # an architecture set's they borrow (their Galleon is the Goths').
     return [{k: v for k, v in e.items() if k != "_same"} for e in out.values()
-            if not e["_same"] or set(e["civs"]) <= _CHRONICLES_CIVS]
+            if not e["_same"] or every or set(e["civs"]) <= _CHRONICLES_CIVS]
+
+
+# Units whose every civ version is a Look, not only the renamed ones (#157):
+# the Trade Cog, Transport Ship and Fishing Ship.
+_EVERY_LOOK_CLASSES = frozenset({2, 20, 21})
+
+
+def copy_task_art(src, dst) -> None:
+    """Each task's art, by position, when both units have the same tasks (a
+    civ's version of a unit does: the Chronicles Fishing Ship fishes in its
+    own art)."""
+    if src.bird is None or dst.bird is None or \
+            [t.action_type for t in src.bird.tasks] != [t.action_type for t in dst.bird.tasks]:
+        return
+    for st, dt in zip(src.bird.tasks, dst.bird.tasks):
+        for f in _TASK_ART:
+            setattr(dt, f, getattr(st, f))
 
 
 def _apply_unit_skin(dat: DatFile, civ_index: int, spec: dict,
