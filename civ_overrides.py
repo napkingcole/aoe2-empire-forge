@@ -461,6 +461,43 @@ def _apply_uu_overrides(dat, slot: int, uu_info: dict | None, draft: dict,
                     add_stinger_task(dat, u, kind, hit["value"], hit["secs"])
             u.type_50.break_off_combat = ca | custom_bonus._STINGER_BIT
 
+    # An aura (#167), as the KM era's Rajput (camel riders faster) and
+    # Landsknecht (pikemen and hand gunners attack faster) had built in; on
+    # nearby enemies too (#170).  The card aura's tasks and switch
+    # (civ_appender.add_aura_tasks), from the start.
+    import custom_bonus
+    aura = custom_bonus.norm_aura(flags.get("aura"))
+    if aura:
+        from civ_appender import (_aura_template, _custom_bonus_resolver, add_aura_tasks, aura_aims,
+                                  drop_dormant_auras)
+        template = _aura_template(dat)
+        line_of, resolve = _custom_bonus_resolver(dat, slot, draft)
+        aims = aura_aims(custom_bonus._aura_target(aura["affects"]), line_of, resolve)
+        if template is None or not aims:
+            print("       WARNING: the unique unit's aura reaches nothing in this game — skipped")
+        else:
+            # Once per unit, shared with the card auras (civ_appender's
+            # aura_sources), so a card's aura on this unit stays.
+            cleared = getattr(dat, "_ef_aura_cleared", None)
+            if cleared is None:
+                cleared = dat._ef_aura_cleared = set()
+            for uid in dict.fromkeys(x for x in (base_id, elite_id) if x is not None):
+                u = _unit(uid)
+                if not (u and u.type_50 and u.bird):
+                    continue
+                if (slot, uid) not in cleared:
+                    drop_dormant_auras(u)
+                    cleared.add((slot, uid))
+                add_aura_tasks(u, template, aura, aims)
+                u.type_50.break_off_combat = int(u.type_50.break_off_combat or 0) | custom_bonus._AURA_BIT
+            print(f"       Unique unit aura: {custom_bonus.aura_text(aura)}")
+
+    # +X per age reached (#160), as on a tree unit.
+    from civ_schema import norm_age_gains
+    if gains := norm_age_gains(flags.get("age_gains")):
+        write_age_gains(dat, slot, list(dict.fromkeys(x for x in (base_id, elite_id) if x is not None)),
+                        gains, "unique unit")
+
     if flags.get("bonus_dmg_resist") is not None:
         pct = float(flags["bonus_dmg_resist"])
         resistance = max(0.0, min(1.0, 1.0 - pct / 100.0))
@@ -1039,8 +1076,13 @@ def _apply_unit_edits(dat, slot: int, overrides: dict) -> int:
     # difference, so they keep their own (a Barracks gains 300 HP and 1 armour
     # an age: edited to 2000 in the Dark Age, it is 2900 in Imperial).
     for uid, e in sorted(edits.items()):
+        if e.get("age_gains"):
+            write_age_gains(dat, slot, [f for f, _, _ in each_form(uid)], e["age_gains"], f"unit {uid}")
+        if e.get("drop_off"):
+            write_drop_off(dat, slot, uid, e["drop_off"])
         stats = {k: v for k, v in e.items()
-                 if k not in ("cost", "train", "bonus", "armour", "name", "age", "skin", "appearance", "form")}
+                 if k not in ("cost", "train", "bonus", "armour", "name", "age", "skin", "appearance", "form",
+                              "age_gains", "drop_off")}
         if not (0 <= uid < len(units) and units[uid] is not None):
             continue
         node_now = read_unit_stats(units[uid], dat.graphics)
@@ -1058,6 +1100,69 @@ def _apply_unit_edits(dat, slot: int, overrides: dict) -> int:
                 if e.get("form") and u.id == switch_partner(units, uid):
                     write_unit_stats(u, e["form"], dat.graphics)
     return len(touched)
+
+
+def write_drop_off(dat, slot: int, building: int, resources) -> list[int]:
+    """A building villagers drop these resources at (#165): it joins the
+    drop-off list of this civ's gatherers for each (civ_schema.DROP_OFF_JOBS),
+    as the game lists the Folwark for farmers and the Mule Cart for miners and
+    lumberjacks.  The list names a building by its first id (the Mill is 68 in
+    every age).  The game pads some lists with repeats of the Town Center; a
+    repeat is used before the list grows.  Returns the units written."""
+    import custom_bonus
+    from civ_schema import DROP_OFF_JOBS
+    units = dat.civs[slot].units
+    out = []
+    for res in resources:
+        for job in DROP_OFF_JOBS.get(res, ()):
+            for uid in custom_bonus.JOBS[job]["units"]:
+                u = units[uid] if 0 <= uid < len(units) else None
+                if u is None or u.bird is None or building in u.bird.drop_sites:
+                    continue
+                sites = list(u.bird.drop_sites)
+                spare = next((k for k, b in enumerate(sites) if b in sites[:k]), None)
+                if spare is None:
+                    sites.append(building)
+                else:
+                    sites[spare] = building
+                u.bird.drop_sites = sites
+                out.append(uid)
+    return out
+
+
+# A unit's per-age gain -> the custom-card attribute that writes it.
+_AGE_GAIN_ATTRS = {"hp": "hp", "melee": "melee_armor", "pierce": "pierce_armor", "range": "range", "los": "los"}
+
+
+def write_age_gains(dat, slot: int, unit_ids, gains: dict, label: str) -> list[int]:
+    """"+X per age reached" (#160): on reaching Feudal, Castle and Imperial,
+    this civ's `unit_ids` gain `gains` (civ_schema.AGE_GAIN_FIELDS) — one
+    auto-fire tech per age owned by this civ, the shape of the game's own
+    "Auto upgrade Scout Feudal Age" (tech 20: global, waiting on 101).  The
+    commands are the custom cards' (packed armour and attack included).
+    Attack is the unit's own: pierce for one that shoots, melee otherwise.
+    Returns the techs."""
+    import custom_bonus
+    from civ_appender import _add_auto_fire_tech
+    units = dat.civs[slot].units
+    ids = [u for u in unit_ids if 0 <= u < len(units) and units[u] is not None]
+    if not ids:
+        return []
+    cmds = []
+    for stat, v in gains.items():
+        if stat == "attack":
+            for uid in ids:
+                t50 = units[uid].type_50
+                attr = "pierce_attack" if t50 is not None and t50.projectile_unit_id >= 0 else "melee_attack"
+                cmds += custom_bonus.effect_commands({"attr": attr, "op": "add", "value": v}, [(uid, -1)])
+        elif stat in _AGE_GAIN_ATTRS:
+            cmds += custom_bonus.effect_commands({"attr": _AGE_GAIN_ATTRS[stat], "op": "add", "value": v},
+                                                 [(uid, -1) for uid in ids])
+    if not cmds:
+        return []
+    return [_add_auto_fire_tech(dat, slot, [EffectCommand(c.type, c.a, c.b, c.c, c.d) for c in cmds], age_req=age,
+                                name=f"Age gains, {label}, {name}")
+            for age, name in ((101, "Feudal"), (102, "Castle"), (103, "Imperial"))]
 
 
 def carry_to_form(u, delta: dict, e: dict, graphics=None) -> None:

@@ -2151,6 +2151,37 @@
             <div class="tt-insp-grid">${rows}</div>`;
     }
 
+    // #160: stats gained on reaching each age, as the Scout and Camel Scout
+    // grow (civ_overrides.write_age_gains; civ_schema.AGE_GAIN_FIELDS).
+    const GAIN_FIELDS = [['hp', 'HP', 1000, () => true], ['attack', 'Attack', 50, i => i.fights],
+                         ['melee', 'Melee armor', 20, () => true], ['pierce', 'Pierce armor', 20, () => true],
+                         ['range', 'Range', 5, i => i.fights && i.range > 0], ['los', 'Line of sight', 10, () => true]];
+    function gainsSection(inf, e) {
+        const own = e.age_gains || {};
+        const rows = GAIN_FIELDS.filter(([, , , show]) => show(inf)).map(([f, nm, max]) => {
+            const id = `tt-insp-gain-${f}`;
+            return `<div class="tt-insp-row">${label(id, `+ ${nm}`, '', false)}
+                <div class="tt-insp-group"><span class="tt-insp-addon" aria-hidden="true">${statIcon(f)}</span>
+                ${numInput({ id, value: own[f], base: 0, step: 1, min: 0, max })}</div></div>`;
+        }).join('');
+        return `<div class="tt-insp-section">Each age reached</div>
+            <div class="tt-insp-note">Gained on reaching the Feudal, Castle and Imperial Age, as the Scout Cavalry
+                grows (+2 attack in Feudal). Three ages at +10 HP is +30 HP in the Imperial Age.</div>
+            <div class="tt-insp-grid">${rows}</div>`;
+    }
+
+    // #165: resources villagers may drop off here (civ_overrides.write_drop_off).
+    const DROP_RES = [['food', 'Food'], ['wood', 'Wood'], ['gold', 'Gold'], ['stone', 'Stone']];
+    function dropSection(inf, e) {
+        const game = new Set(inf.drop_off || []), mine = new Set(e.drop_off || []);
+        return `<div class="tt-insp-section">Drop-off</div>
+            <div class="tt-insp-note">Villagers can bring these here, as they bring wood to a Lumber Camp.</div>
+            <div class="tt-insp-drop">${DROP_RES.map(([r, nm]) => `<label class="tt-insp-include">
+                <input type="checkbox" data-drop="${r}" ${game.has(r) || mine.has(r) ? 'checked' : ''}
+                       ${game.has(r) ? 'disabled title="The game\'s own"' : ''}>
+                <img src="/static/aoe2techtree/img/${r}.png" alt="" style="width:16px;height:16px"> <span>${nm}</span></label>`).join('')}</div>`;
+    }
+
     // A field's most: the attack delay can't pass its animation's last frame.
     const statMax = (inf, f, max) => f === 'attack_delay' && inf.attack_delay_max != null ? inf.attack_delay_max : max;
 
@@ -2206,6 +2237,8 @@
                     <div class="tt-insp-fu" data-fu="train"></div></div>
             </div>${trainNote}
             ${kind === 'unit' && inf.switch ? formSection(inf, e) : ''}
+            ${kind === 'unit' ? gainsSection(inf, e) : ''}
+            ${kind === 'building' && inf.drop_off ? dropSection(inf, e) : ''}
             ${kind === 'unit' ? `<label class="tt-insp-include">
                 <input type="checkbox" id="tt-insp-no-convert" ${e.no_convert || inf.no_convert ? 'checked' : ''}
                        ${inf.no_convert ? 'disabled title="The game\'s own: this unit can\'t be converted"' : ''}>
@@ -2401,6 +2434,23 @@
                     const v = el.value === '' ? null : clamp(parseFloat(el.value), min, statMax(inf.switch, f, max), step);
                     if (v === null || v === inf.switch[f]) delete form[f]; else form[f] = v;
                     setUnitField(inf.id, 'form', Object.keys(form).length ? form : null);
+                    rerender();
+                });
+            }
+            body.querySelectorAll('[data-drop]').forEach(el => el.addEventListener('change', () => {
+                const drop = [...body.querySelectorAll('[data-drop]')]
+                    .filter(x => x.checked && !x.disabled).map(x => x.dataset.drop);
+                setUnitField(inf.id, 'drop_off', drop.length ? drop : null);
+                rerender();
+            }));
+            for (const [f, , max] of GAIN_FIELDS) {
+                const el = body.querySelector(`#tt-insp-gain-${f}`);
+                if (!el) continue;
+                el.addEventListener('change', () => {
+                    const gains = Object.assign({}, unitEdit(inf.id).age_gains);
+                    const v = el.value === '' ? 0 : clamp(parseFloat(el.value), 0, max, 1);
+                    if (!v) delete gains[f]; else gains[f] = v;
+                    setUnitField(inf.id, 'age_gains', Object.keys(gains).length ? gains : null);
                     rerender();
                 });
             }

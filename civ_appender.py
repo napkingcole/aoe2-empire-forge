@@ -4215,7 +4215,47 @@ def _upgrade_line(neighbours: dict[int, set[int]], unit_id: int) -> set[int]:
 _AURA_ACTION = 155
 _CARAVANSERAI = 1754
 _AURA_MULTIPLY, _AURA_SHOWN = 1, 4
-_AURA_YOURS = 1
+
+
+def aura_aims(target: dict, line_of, resolve) -> list[tuple[int, int]]:
+    """(class, unit) pairs an aura's tasks aim at: the affected group's
+    classes, then its units."""
+    import custom_bonus
+    aff_classes, aff_ids = custom_bonus._target_selectors(target, line_of, resolve)
+    return [(c, -1) for c in aff_classes] + [(-1, u) for u in sorted(aff_ids)]
+
+
+def add_aura_tasks(unit, template, aura: dict, aims) -> None:
+    """Append one aura task per aim to `unit` (custom_bonus.norm_aura's
+    shape): its stat, amount, range and whose units it reaches.  Doesn't
+    touch the switch (Combat Ability bit 32)."""
+    import custom_bonus
+    enemy = aura.get("who") == "enemy"
+    value, mult = custom_bonus.aura_task_value(aura["stat"], float(aura["value"]), enemy)
+    tasks = unit.bird.tasks
+    for cls, uid in aims:
+        t = deepcopy(template)
+        t.id = len(tasks)
+        t.class_id, t.unit_id = cls, uid
+        t.work_value_1 = value
+        t.work_value_2 = 1.0                              # one unit in range turns it on
+        t.work_range = float(aura["range"])
+        t.search_wait_time = float(custom_bonus.AURA_STATS[aura["stat"]]["attr"])
+        t.combat_level_flag = _AURA_SHOWN | (_AURA_MULTIPLY if mult else 0)
+        t.target_diplomacy = custom_bonus.AURA_WHO["enemy" if enemy else "own"]
+        tasks.append(t)
+
+
+def drop_dormant_auras(unit) -> None:
+    """Sources often carry auras the game keeps switched off — the Town
+    Center's +15 HP/min, a Chu Ko Nu's hero aura.  Bit 32 wakes all of them,
+    so a unit that lacks it drops them before ours go on."""
+    import custom_bonus
+    if int(unit.type_50.break_off_combat or 0) & custom_bonus._AURA_BIT:
+        return
+    unit.bird.tasks[:] = [t for t in unit.bird.tasks if t.action_type != _AURA_ACTION]
+    for k, t in enumerate(unit.bird.tasks):
+        t.id = k
 
 
 def _aura_template(dat: DatFile):
@@ -4564,7 +4604,7 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
         ids |= {i for i, u in enumerate(units) if u is not None and u.class_ in classes}
         ids = sorted(i for i in ids if i < n_units and units[i] is not None
                      and units[i].bird is not None and units[i].type_50 is not None)
-        key = (civ_index, tuple(ids), eff["stat"], eff["affects"], eff["range"], eff["value"])
+        key = (civ_index, tuple(ids), eff["stat"], eff["affects"], eff["range"], eff["value"], eff.get("who"))
         if key in reg:
             return reg[key]
         template = _aura_template(dat)
@@ -4573,9 +4613,7 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
             print("       WARNING: aura: no aura task in this game to copy — skipped")
             reg[key] = []
             return []
-        aff_classes, aff_ids = custom_bonus._target_selectors(target, line_of, resolve)
-        aims = [(c, -1) for c in aff_classes] + [(-1, u) for u in sorted(aff_ids)]
-        value, mult = custom_bonus.aura_task_value(eff["stat"], float(eff["value"]))
+        aims = aura_aims(target, line_of, resolve)
         out = []
         cleared = getattr(dat, "_ef_aura_cleared", None)
         if cleared is None:
@@ -4593,17 +4631,7 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
                 for k, t in enumerate(tasks):
                     t.id = k
             cleared.add((civ_index, uid))
-            for cls, unit in aims:
-                t = deepcopy(template)
-                t.id = len(tasks)
-                t.class_id, t.unit_id = cls, unit
-                t.work_value_1 = value
-                t.work_value_2 = 1.0                              # one unit in range turns it on
-                t.work_range = float(eff["range"])
-                t.search_wait_time = float(custom_bonus.AURA_STATS[eff["stat"]]["attr"])
-                t.combat_level_flag = _AURA_SHOWN | (_AURA_MULTIPLY if mult else 0)
-                t.target_diplomacy = _AURA_YOURS
-                tasks.append(t)
+            add_aura_tasks(units[uid], template, eff, aims)
             ca = int(units[uid].type_50.break_off_combat or 0) | custom_bonus._AURA_BIT
             out.append((uid, ca))
         reg[key] = out

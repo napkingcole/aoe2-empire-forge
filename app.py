@@ -3808,6 +3808,12 @@ def api_builder_node_info():
                         for o in __import__("civ_appender").MONK_SKIN_OPTIONS
                         if __import__("civ_appender").monk_skin_units(dat, o["value"]) is not None]
                        if co.relic_partner(units, nid) is not None else None),
+        # Resources villagers already drop here in the game (#165), by the
+        # gatherers' drop-off lists; None for a unit.
+        "drop_off": ([r for r, jobs in __import__("civ_schema").DROP_OFF_JOBS.items()
+                      if any(nid in (units[j].bird.drop_sites if units[j] is not None and units[j].bird else ())
+                             for job in jobs for j in __import__("custom_bonus").JOBS[job]["units"])]
+                     if u.type == 80 else None),
         # The game's own upgrades a "+" under this building offers (#141: Revetments).
         "building_upgrades": [{"id": k, **{f: v[f] for f in ("from", "to", "name", "tech", "age", "cost", "time", "summary")},
                                "after": v.get("after"), "game": "template" in v}

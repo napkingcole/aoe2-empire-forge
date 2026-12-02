@@ -520,6 +520,35 @@ _UNIT_EDIT_FIELDS: dict[str, tuple[type, float, float]] = {
 }
 _RESOURCES = ("food", "wood", "stone", "gold")
 
+# Stats a unit gains on reaching each age (#160): "+X per age reached", as the
+# game's own Scout and Camel Scout grow (tech 20 "Auto upgrade Scout Feudal
+# Age" adds attack, speed and line of sight).  Written by
+# civ_overrides.write_age_gains.
+AGE_GAIN_FIELDS: dict[str, tuple[type, float, float]] = {
+    "hp": (int, 1, 1000), "attack": (int, 1, 50), "melee": (int, 1, 20), "pierce": (int, 1, 20),
+    "range": (int, 1, 5), "los": (int, 1, 10),
+}
+
+
+# Resources a building takes in (#165): the villager jobs whose drop-off
+# list (unit.bird.drop_sites) it joins — how the game's own Folwark, Mule Cart
+# and Settlement are drop-offs.  civ_overrides.write_drop_off.
+DROP_OFF_JOBS: dict[str, tuple[str, ...]] = {
+    "food": ("farmer", "forager", "hunter", "shepherd", "herder", "fisherman"),
+    "wood": ("lumberjack",),
+    "gold": ("gold_miner", "pearler"),
+    "stone": ("stone_miner",),
+}
+
+
+def norm_age_gains(raw) -> dict:
+    """{stat: amount} gained at each of Feudal, Castle and Imperial; empty or
+    unreadable stats are dropped."""
+    if not isinstance(raw, dict):
+        return {}
+    return {f: v for f, (kind, lo, hi) in AGE_GAIN_FIELDS.items()
+            if raw.get(f) is not None and (v := _num(raw[f], kind, 0, hi)) and v >= lo}
+
 
 def _civ_name(v) -> str:
     """A civ's name as a look names it (a skin's, an appearance's), or ""."""
@@ -670,6 +699,11 @@ def norm_unit_edits(raw) -> dict:
             # unticked ("Show as a civ bonus in-game"); only the opt-out is kept.
             if e.get("show_bonus") is False:
                 clean["show_bonus"] = False
+        if isinstance(e.get("drop_off"), list):
+            if drop := [r for r in DROP_OFF_JOBS if r in e["drop_off"]]:
+                clean["drop_off"] = drop          # a building takes these in (#165)
+        if gains := norm_age_gains(e.get("age_gains")):
+            clean["age_gains"] = gains
         if bonus := norm_class_map(e.get("bonus")):
             clean["bonus"] = bonus
         if armour := norm_armour_map(e.get("armour")):

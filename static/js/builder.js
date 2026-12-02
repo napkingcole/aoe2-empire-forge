@@ -5010,6 +5010,11 @@ function _uaLoad() {
   if (sp) sp.value = flags.slow_pct ?? "";
   if (ssec) ssec.value = flags.slow_secs ?? "";
 
+  _uaLoadAura(flags.aura);
+  _uaSetCheck("ua-gains", flags.age_gains);
+  document.querySelector(".ua-gains-inputs")?.classList.toggle("d-none", !flags.age_gains);
+  document.querySelectorAll(".ua-gain").forEach(el => { el.value = flags.age_gains?.[el.dataset.gain] ?? ""; });
+
   _uaSetCheck("ua-bonus-resist", flags.bonus_dmg_resist);
   document.querySelector(".ua-bonus-resist-inputs")?.classList.toggle("d-none", !flags.bonus_dmg_resist);
   const br = document.getElementById("ua-bonus-resist-pct");
@@ -5053,10 +5058,57 @@ function _uaSave(key, val) {
 
 // Only count top-level traits (checkbox-gated), not sub-inputs like regen_amount.
 const _UA_TOP_FLAGS = new Set(["no_convert","trample","ignores_armor","regen_hp","bonus_dmg_resist","charge_pool","defense_charge",
-                               "dot_damage","slow_pct"]);
+                               "dot_damage","slow_pct","aura","age_gains"]);
 // The vanilla recharge for each defensive charge: Iron Pagoda, Shrivamsha Rider.
 const _UA_DEFENSE_SECS = { melee: 40, ranged: 4 };
 const _UA_DEFENSE_STORED = { melee: 1, ranged: 5 };     // the game's (#158)
+
+// The aura trait (#167, #170): the card aura's shape and options
+// (custom_bonus.norm_aura, the custom-bonus catalog).
+let _uaAuraCat = null;
+async function _uaAuraCatalog() {
+  if (!_uaAuraCat) {
+    try { _uaAuraCat = await (await fetch("/api/builder/custom-bonus/catalog")).json(); }
+    catch (_) { _uaAuraCat = { aura_stats: [], aura_affects: [] }; }
+  }
+  return _uaAuraCat;
+}
+const _UA_AURA_DEFAULT = { who: "own", stat: "speed", value: 10, affects: "camels", range: 8 };
+
+async function _uaLoadAura(aura) {
+  _uaSetCheck("ua-aura", aura);
+  document.querySelector(".ua-aura-inputs")?.classList.toggle("d-none", !aura);
+  if (!aura) return;
+  const cat = await _uaAuraCatalog();
+  const enemy = aura.who === "enemy";
+  const who = document.getElementById("ua-aura-who");
+  const st = document.getElementById("ua-aura-stat");
+  const af = document.getElementById("ua-aura-affects");
+  if (who) who.value = enemy ? "enemy" : "own";
+  if (st) st.innerHTML = (cat.aura_stats || []).map(o =>
+    `<option value="${o.id}"${o.id === aura.stat ? " selected" : ""}>${o.pct ? "% " : ""}${o.label}</option>`).join("");
+  if (af) af.innerHTML = (cat.aura_affects || []).filter(o => !enemy || o.enemy).map(o =>
+    `<option value="${o.id}"${o.id === aura.affects ? " selected" : ""}>${o.label}</option>`).join("");
+  const v = document.getElementById("ua-aura-value"), r = document.getElementById("ua-aura-range");
+  if (v) v.value = aura.value ?? "";
+  if (r) r.value = aura.range ?? "";
+  const sign = document.querySelector(".ua-aura-sign");
+  if (sign) sign.textContent = enemy ? "−" : "+";
+  const note = document.querySelector(".ua-aura-note");
+  if (note) note.textContent = enemy
+    ? "On enemies the amount is taken away. The game's own: Zhuge Liang slows nearby enemies by 10%. Only whole unit types and villager jobs can be reached."
+    : "";
+  // A pick the list no longer has (an enemy aura can't reach "Barracks units") falls to the first.
+  if (af && af.value !== aura.affects && af.value) _uaSaveAura({ affects: af.value });
+}
+
+function _uaSaveAura(patch) {
+  const cur = draft[_uuSlot]?.advanced_flags?.aura || { ..._UA_AURA_DEFAULT };
+  const next = { ...cur, ...patch };
+  if (next.who !== "enemy") delete next.who;
+  _uaSave("aura", next);
+  _uaLoadAura(next);
+}
 
 function _uaUpdateBadge() {
   const badge = document.getElementById("ua-badge");
@@ -5110,6 +5162,37 @@ function _wireUUAdvanced() {
     ?.addEventListener("input", e => { if (Number(e.target.value) > 0) _uaSave("slow_pct", Number(e.target.value)); });
   document.getElementById("ua-slow-secs")
     ?.addEventListener("input", e => _uaSave("slow_secs", Number(e.target.value) > 0 ? Number(e.target.value) : 10));
+
+  // Grows each age (#160): ticking starts at +1 attack, the Scout's kind of gain.
+  const _uaGains = () => {
+    const g = {};
+    document.querySelectorAll(".ua-gain").forEach(el => { const n = Math.round(Number(el.value)); if (n > 0) g[el.dataset.gain] = n; });
+    return g;
+  };
+  document.getElementById("ua-gains")?.addEventListener("change", e => {
+    const on = e.target.checked;
+    const g = _uaGains();
+    _uaSave("age_gains", on ? (Object.keys(g).length ? g : { attack: 1 }) : null);
+    _uaLoad();
+  });
+  document.querySelectorAll(".ua-gain").forEach(el => el.addEventListener("change", () => {
+    const g = _uaGains();
+    _uaSave("age_gains", Object.keys(g).length ? g : null);
+    _uaLoad();
+  }));
+  document.getElementById("ua-aura")?.addEventListener("change", e => {
+    if (e.target.checked) _uaSaveAura({});
+    else { _uaSave("aura", null); _uaLoadAura(null); }
+  });
+  document.getElementById("ua-aura-who")?.addEventListener("change", e => _uaSaveAura({ who: e.target.value }));
+  document.getElementById("ua-aura-stat")?.addEventListener("change", e => _uaSaveAura({ stat: e.target.value }));
+  document.getElementById("ua-aura-affects")?.addEventListener("change", e => _uaSaveAura({ affects: e.target.value }));
+  document.getElementById("ua-aura-value")?.addEventListener("change", e => {
+    if (Number(e.target.value) > 0) _uaSaveAura({ value: Math.round(Number(e.target.value)) });
+  });
+  document.getElementById("ua-aura-range")?.addEventListener("change", e => {
+    if (Number(e.target.value) > 0) _uaSaveAura({ range: Math.round(Number(e.target.value)) });
+  });
 
   document.getElementById("ua-bonus-resist")?.addEventListener("change", e => {
     const pct = Number(document.getElementById("ua-bonus-resist-pct")?.value) || 50;

@@ -822,6 +822,57 @@
             </div>
           </div>
 
+          {# Aura (#167, #170): nearby units get a stat while in range — the
+             card aura's tasks (custom_bonus.norm_aura), on your units or the
+             enemy's.  Options from the custom-bonus catalog. #}
+          <div class="col-12">
+            <div class="form-check">
+              <input class="form-check-input ua-check" type="checkbox" id="ua-aura">
+              <label class="form-check-label small fw-semibold" for="ua-aura">
+                Aura
+              </label>
+              <div class="form-text mt-0">Nearby units gain (or, on enemies, lose) a stat while they stand in range, as the KM Rajput's faster camel riders or Zhuge Liang slowing his enemies.</div>
+            </div>
+            <div class="ua-aura-inputs d-none ms-4 mt-2">
+              <div class="d-flex gap-2 align-items-center flex-wrap">
+                <select id="ua-aura-who" class="form-select form-select-sm" style="width:auto;" aria-label="Whose units">
+                  <option value="own">Your nearby</option>
+                  <option value="enemy">Enemy nearby</option>
+                </select>
+                <select id="ua-aura-affects" class="form-select form-select-sm" style="width:auto;" aria-label="Units it reaches"></select>
+                <span class="small text-muted ua-aura-sign">+</span>
+                <input type="text" id="ua-aura-value" class="form-control form-control-sm"
+                       style="width:60px;" pattern="[1-9][0-9]*" inputmode="numeric" placeholder="10" autocomplete="off" aria-label="Amount">
+                <select id="ua-aura-stat" class="form-select form-select-sm" style="width:auto;" aria-label="Stat"></select>
+                <span class="small text-muted">range</span>
+                <input type="text" id="ua-aura-range" class="form-control form-control-sm"
+                       style="width:50px;" pattern="[1-9][0-9]*" inputmode="numeric" placeholder="8" autocomplete="off" aria-label="Range">
+              </div>
+              <div class="form-text mt-1 ua-aura-note"></div>
+            </div>
+          </div>
+
+          {# +X per age reached (#160): civ_overrides.write_age_gains. #}
+          <div class="col-12">
+            <div class="form-check">
+              <input class="form-check-input ua-check" type="checkbox" id="ua-gains">
+              <label class="form-check-label small fw-semibold" for="ua-gains">
+                Grows Each Age
+              </label>
+              <div class="form-text mt-0">Gains these on reaching the Feudal, Castle and Imperial Age, as the Scout Cavalry and Camel Scout grow. Three ages at +10 HP is +30 HP.</div>
+            </div>
+            <div class="ua-gains-inputs d-none ms-4 mt-2">
+              <div class="d-flex gap-2 align-items-center flex-wrap">
+                {% for f, nm in [("hp","HP"),("attack","attack"),("melee","melee armor"),("pierce","pierce armor"),("range","range"),("los","line of sight")] %}
+                <span class="small text-muted">+</span>
+                <input type="text" id="ua-gain-{{ f }}" data-gain="{{ f }}" class="form-control form-control-sm ua-gain"
+                       style="width:52px;" pattern="[0-9]*" inputmode="numeric" placeholder="0" autocomplete="off" aria-label="{{ nm }} per age">
+                <span class="small text-muted me-2">{{ nm }}</span>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+
           {# Bonus Damage Resistance #}
           <div class="col-12">
             <div class="form-check">

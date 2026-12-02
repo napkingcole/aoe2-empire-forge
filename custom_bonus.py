@@ -306,22 +306,84 @@ def norm_stinger(kind: str, value, secs, word=None) -> dict | None:
     return out
 
 
-def aura_task_value(stat: str, value: float) -> tuple[float, bool]:
-    """(work_value_1, multiply flag) for an aura of +`value` (% or flat)."""
+# Whose units an aura reaches (#170): the task's target_diplomacy, named in
+# the UGC guide's xsAddAura constants — 1 "you", 2 "neutral and enemy".  The
+# game's own enemy auras: Zhuge Liang slows nearby enemies (speed x0.9, range
+# 10), and the Mounted Trebuchet's ground fire burns them (-120 HP a minute).
+# On enemies the amount is a reduction.
+AURA_WHO = {"own": 1, "enemy": 2}
+
+
+def aura_task_value(stat: str, value: float, enemy: bool = False) -> tuple[float, bool]:
+    """(work_value_1, multiply flag) for an aura of +`value` (% or flat), or
+    of -`value` on enemies.  A reduction is the raise's encoding turned round:
+    speed x(1 - p) as Zhuge Liang's 0.9; work rate -p; attack speed -p (the
+    reload x(1 + p)); a flat stat -value, regeneration as the ground fire's.
+    Only the speed one is the game's own; the rest are inferred."""
     p = value / 100
     if stat == "work_rate":
-        return p, True
+        return (-p if enemy else p), True
     if stat == "speed":
-        return 1 + p, True
+        return (1 - p if enemy else 1 + p), True
     if stat == "attack_speed":
-        return 1 - 1 / (1 + p), True
-    return float(value), False
+        return (-p if enemy else 1 - 1 / (1 + p)), True
+    return float(-value if enemy else value), False
+
+
+def _aura_enemy_ok(affects: str) -> bool:
+    """An enemy aura reaches whole classes or a villager job (the same unit
+    ids for every civ); a group of what this civ trains means nothing there."""
+    if affects.startswith("job:"):
+        return affects[4:] in JOBS
+    g = GROUPS.get(affects) or {}
+    return g.get("kind") == "unit" and bool(g.get("classes")) and not (
+        g.get("units") or g.get("trained_at") or g.get("uu") or g.get("buildings"))
 
 
 def aura_affects_options() -> list[dict]:
     """Who an aura can reach: every unit group, then each villager job."""
-    return ([{"id": g, "label": v["label"]} for g, v in GROUPS.items() if v["kind"] == "unit"]
-            + [{"id": f"job:{j}", "label": v["label"]} for j, v in JOBS.items()])
+    return ([{"id": g, "label": v["label"], "enemy": _aura_enemy_ok(g)} for g, v in GROUPS.items()
+             if v["kind"] == "unit"]
+            + [{"id": f"job:{j}", "label": v["label"], "enemy": True} for j, v in JOBS.items()])
+
+
+def norm_aura(raw) -> dict | None:
+    """{stat, value, affects, range[, who]} — one aura, as a card's effect or a
+    unique unit's trait holds it; None when it can't be built.  `who` is kept
+    only for enemies, so an aura saved before it reads the same."""
+    if not isinstance(raw, dict):
+        return None
+    stat, affects = raw.get("stat"), raw.get("affects")
+    if stat not in AURA_STATS or not isinstance(affects, str) or _aura_target(affects) is None:
+        return None
+    try:
+        value = float(raw.get("value"))
+    except (TypeError, ValueError):
+        return None
+    value = min(round(value), AURA_STATS[stat]["max"])
+    if value <= 0:
+        return None
+    enemy = raw.get("who") == "enemy"
+    if enemy and (not _aura_enemy_ok(affects) or (AURA_STATS[stat].get("pct") and value >= 100)):
+        return None                              # nothing to reach, or speed x0
+    lo, hi, default = AURA_RANGE
+    try:
+        rng = float(raw.get("range", default))
+    except (TypeError, ValueError):
+        rng = default
+    out = {"stat": stat, "value": int(value), "affects": affects, "range": int(max(lo, min(hi, round(rng))))}
+    if enemy:
+        out["who"] = "enemy"
+    return out
+
+
+def aura_text(a: dict) -> str:
+    st = AURA_STATS[a["stat"]]
+    amount = f"{_fmt_num(a['value'])}{'%' if st.get('pct') else ''}"
+    if a.get("who") == "enemy":
+        return (f"gives nearby enemy {_aura_affects_label(a['affects'])} -{amount} {st['label']} "
+                f"(range {a['range']})")
+    return f"gives nearby {_aura_affects_label(a['affects'])} +{amount} {st['label']} (range {a['range']})"
 
 
 def _aura_target(affects: str) -> dict | None:
@@ -1147,16 +1209,10 @@ def _norm_effect(raw) -> dict | None:
             return None
         out["value"] = int(value) if value == int(value) else value
     if spec.get("aura"):
-        stat, affects = raw.get("stat"), raw.get("affects")
-        if stat not in AURA_STATS or not isinstance(affects, str) or _aura_target(affects) is None:
+        a = norm_aura({**raw, "value": out["value"]})
+        if a is None:
             return None
-        lo, hi, default = AURA_RANGE
-        try:
-            rng = float(raw.get("range", default))
-        except (TypeError, ValueError):
-            rng = default
-        rng = max(lo, min(hi, round(rng)))
-        out.update(value=min(out["value"], AURA_STATS[stat]["max"]), stat=stat, affects=affects, range=int(rng))
+        out.update(a)
     if spec.get("stinger"):
         hit = norm_stinger(raw["attr"], out["value"], raw.get("secs"), raw.get("kind"))
         if hit is None:
@@ -1306,10 +1362,7 @@ def effect_text(eff: dict, target: dict | None = None) -> str:
         return "/".join(f"{_fmt_num(abs(x))}{unit}" for x in vals)
 
     if eff["attr"] == "aura":
-        st = AURA_STATS[eff["stat"]]
-        amount = f"+{_fmt_num(v)}{'%' if st.get('pct') else ''}"
-        return (f"gives nearby {_aura_affects_label(eff['affects'])} {amount} {st['label']} "
-                f"(range {eff['range']})")
+        return aura_text({**eff, "value": v})
     if spec.get("stinger"):
         return stinger_text(eff["attr"], v, eff["secs"], eff.get("kind"))
     if eff["attr"] == "cost_set":

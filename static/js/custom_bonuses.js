@@ -223,7 +223,8 @@ function _cbEffectText(e, target) {
   let text;
   if (e.attr === "aura") {
     const st = _cbAuraStat(e.stat);
-    return `gives nearby ${_cbAuraAffectsLabel(e.affects)} +${_cbNum(v)}${st?.pct ? "%" : ""} ${st?.label || ""} (range ${e.range ?? _cbAuraRange().default})`;
+    const foe = e.who === "enemy";
+    return `gives nearby ${foe ? "enemy " : ""}${_cbAuraAffectsLabel(e.affects)} ${foe ? "-" : "+"}${_cbNum(v)}${st?.pct ? "%" : ""} ${st?.label || ""} (range ${e.range ?? _cbAuraRange().default})`;
   } else if (_cbIsStinger(e.attr)) {
     return _cbStingerText(e, v);
   } else if (e.attr === "cost_set") {
@@ -421,7 +422,8 @@ function _cbHeadline(e, target) {
   if (e.attr === "trickle") return { heading: `+${_cbNum(v)}`, stat: `${e.resource || "food"} per minute` };
   if (e.attr === "aura") {
     const st = _cbAuraStat(e.stat);
-    return { heading: `+${_cbNum(v)}${st?.pct ? "%" : ""}`, stat: `${st?.label || ""} aura` };
+    const foe = e.who === "enemy";
+    return { heading: `${foe ? "-" : "+"}${_cbNum(v)}${st?.pct ? "%" : ""}`, stat: `${st?.label || ""} aura${foe ? " on enemies" : ""}` };
   }
   if (e.attr === "dot") return { heading: `+${_cbNum(v)}`, stat: `${e.kind || "poison"} damage over ${_cbNum(e.secs)}s` };
   if (e.attr === "slow") return { heading: `${_cbNum(v)}%`, stat: `slow on hit, ${_cbNum(e.secs)}s` };
@@ -958,8 +960,12 @@ function _cbRenderEffects() {
         <input type="number" min="1" max="${st?.max ?? 100}" step="1" class="form-control form-control-sm cb-value" value="${e.value ?? ""}" placeholder="e.g. 15" aria-label="Amount">
         <select class="form-select form-select-sm cb-aura-stat" aria-label="Gives">${(_cbCatalog.aura_stats || []).map(s =>
           `<option value="${s.id}"${s.id === e.stat ? " selected" : ""}>${s.pct ? "% " : ""}${cbEsc(s.label)}</option>`).join("")}</select>
-        <select class="form-select form-select-sm cb-aura-affects" aria-label="To">${(_cbCatalog.aura_affects || []).map(o =>
-          `<option value="${o.id}"${o.id === e.affects ? " selected" : ""}>to ${cbEsc(o.label)}</option>`).join("")}</select>
+        <select class="form-select form-select-sm cb-aura-who" aria-label="Whose units">
+          <option value="own"${e.who === "enemy" ? "" : " selected"}>given to your</option>
+          <option value="enemy"${e.who === "enemy" ? " selected" : ""}>taken from enemy</option></select>
+        <select class="form-select form-select-sm cb-aura-affects" aria-label="To">${(_cbCatalog.aura_affects || [])
+          .filter(o => e.who !== "enemy" || o.enemy).map(o =>
+          `<option value="${o.id}"${o.id === e.affects ? " selected" : ""}>${cbEsc(o.label)}</option>`).join("")}</select>
         <label class="cb-aura-range small text-muted mb-0">range
           <input type="number" min="${rg.min}" max="${rg.max}" step="1" class="form-control form-control-sm cb-aura-range-val"
                  value="${e.range ?? rg.default}" aria-label="Range in tiles"></label>
@@ -1033,7 +1039,8 @@ function _cbRenderEffects() {
         Condottieri. A percentage only raises it, and does nothing for a unit with no bonus against that class.</div>`
     : "") + (_cbWork.effects.some(e => e.attr === "aura")
     ? `<div class="form-text mt-1">An aura works while your units stand within range of what carries it, as the
-        Caravanserai speeds up nearby Trade Carts and the Georgian Fortified Church nearby Villagers. Your own units only.
+        Caravanserai speeds up nearby Trade Carts and the Georgian Fortified Church nearby Villagers. On enemies it
+        takes the amount away instead, as Zhuge Liang slows them, and reaches only whole unit types and villager jobs.
         It can wait for an age or a building, or go in a unique tech, but can't be a team bonus or grow per relic.</div>`
     : "") + (_cbWork.effects.some(e => _cbIsStinger(e.attr))
     ? `<div class="form-text mt-1">Each hit the unit lands does this to its target for a few seconds, as the Liao Dao's
@@ -1114,6 +1121,15 @@ function _cbRenderEffects() {
     row.querySelector(".cb-class")?.addEventListener("change", ev => { e.class = parseInt(ev.target.value, 10); _cbUpdatePreview(); });
     row.querySelector(".cb-aura-stat")?.addEventListener("change", ev => { e.stat = ev.target.value; _cbRenderEffects(); });
     row.querySelector(".cb-aura-affects")?.addEventListener("change", ev => { e.affects = ev.target.value; _cbUpdatePreview(); });
+    // On enemies only whole unit types and villager jobs (custom_bonus._aura_enemy_ok).
+    row.querySelector(".cb-aura-who")?.addEventListener("change", ev => {
+      if (ev.target.value === "enemy") {
+        e.who = "enemy";
+        const ok = (_cbCatalog.aura_affects || []).filter(o => o.enemy);
+        if (!ok.some(o => o.id === e.affects)) e.affects = ok[0]?.id;
+      } else delete e.who;
+      _cbRenderEffects();
+    });
     row.querySelector(".cb-dot-kind")?.addEventListener("change", ev => { e.kind = ev.target.value; _cbUpdatePreview(); });
     row.querySelector(".cb-stinger-secs")?.addEventListener("input", ev => {
       const n = parseInt(ev.target.value, 10);
@@ -1423,7 +1439,8 @@ async function _cbSave() {
       // Without this every one-time resources card saved as gold.
       if (e.attr === "resources") out.resource = e.resource || "gold";
       if (e.attr === "bonus_damage") out.class = e.class;
-      if (e.attr === "aura") Object.assign(out, { stat: e.stat, affects: e.affects, range: e.range ?? _cbAuraRange().default });
+      if (e.attr === "aura") Object.assign(out, { stat: e.stat, affects: e.affects, range: e.range ?? _cbAuraRange().default,
+                                                  ...(e.who === "enemy" ? { who: "enemy" } : {}) });
       if (_cbIsStinger(e.attr)) Object.assign(out, { secs: e.secs ?? _cbStinger(e.attr)?.secs_default,
                                                      ...(e.attr === "dot" ? { kind: e.kind || "poison" } : {}) });
       return out;

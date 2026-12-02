@@ -108,6 +108,8 @@ TESTS: list[tuple[str, str, str]] = [
     ("building upgrades (Revetments)",   "test_building_upgrades.py", "build"),
     ("no drop-off (#164)",              "test_no_drop_off.py", "build"),
     ("Pastures in the tech tree (#162)", "test_pastures_tree.py", "build"),
+    ("per-age stat gains (#160)",       "test_age_gains.py", "build"),
+    ("drop-off buildings (#165)",       "test_drop_off.py", "build"),
     ("the Monk line: tiers, relics, conversion", "test_monk_line.py", "build"),
     ("Chronicles versions as lines",     "test_chronicles_lines.py", "build"),
     ("charge or dodge on any unit",      "test_charge_any_unit.py", "build"),

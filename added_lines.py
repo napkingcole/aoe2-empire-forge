@@ -733,7 +733,7 @@ def _upgrade_icon(dat, unit_icon: int, role_tech: int | None) -> int:
 
 def _write_edits(u, e: dict, graphics=None) -> None:
     from civ_overrides import write_armours, write_bonus_attacks, write_unit_cost, write_unit_stats
-    stats = {k: v for k, v in e.items() if k not in ("cost", "bonus", "armour", "name", "form")}
+    stats = {k: v for k, v in e.items() if k not in ("cost", "bonus", "armour", "name", "form", "age_gains")}
     if stats:
         write_unit_stats(u, stats, graphics)
     if "cost" in e:
@@ -1039,6 +1039,10 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
             u.creatable.hero_mode = 0
             before = read_unit_stats(u, dat.graphics)
             _write_edits(u, edits, dat.graphics)
+            if edits.get("age_gains"):                       # +X per age reached (#160)
+                from civ_overrides import write_age_gains
+                write_age_gains(dat, civ_index, [uid] + ([form_of[uid]] if uid in form_of else []),
+                                edits["age_gains"], f"added unit {uid}")
             fid = form_of.get(uid)
             fu = target[fid] if fid is not None else None
             if fu is not None:
