@@ -255,6 +255,8 @@ def build_wizard_mod(draft: dict, dat_path: str, replace_civ: str) -> bytes:
             "imp_ut_tech_id":    civ_result.get("imp_ut_tech_id"),
             # "+ Add Unit" lines: their AI role (added_lines.patch_unitline_roles).
             "added_lines":       civ_result.get("added_lines") or [],
+            # Drop-off buildings, for dropsites.json (civ_overrides.patch_dropsites).
+            "drop_offs":         civ_result.get("drop_offs") or [],
             "uu_name_sid":        uu_info["dll_name"] if uu_info else None,
             "uu_desc_sid":        uu_info["dll_help"] if uu_info else None,
         }

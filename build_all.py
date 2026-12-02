@@ -438,7 +438,7 @@ def _ut_source(civ_def: dict, group: int) -> tuple[int | None, bool]:
 def dat_json_files(dat_path, civs_overrides: dict,
                    per_civ_tt: dict[str, bytes] | None = None) -> dict[str, bytes]:
     """The game's own JSON files the data mod overrides, patched for the
-    replaced civs: civilizations.json, unitlines.json and
+    replaced civs: civilizations.json, unitlines.json, dropsites.json and
     futuravailableunits.json (whose greyed buttons follow `per_civ_tt`, the
     mod's CivTechTrees files), keyed by file name.
     One function for all three build routes (they each carried a copy of
@@ -484,6 +484,19 @@ def dat_json_files(dat_path, civs_overrides: dict,
     else:
         print("  NOTE: no unitlines.json beside the DAT; a custom unique unit keeps the replaced "
               "civ's unit line, so the AI may not train it")
+    drops_path = _find_adjacent_json(dat_path, "dropsites.json")
+    if any(ov.get("drop_offs") for ov in civs_overrides.values()):
+        if drops_path is not None and drops_path.exists():
+            try:
+                from civ_overrides import patch_dropsites
+                drops = json.loads(drops_path.read_text(encoding="utf-8"))
+                if n := patch_dropsites(drops, civs_overrides):
+                    out["dropsites.json"] = json.dumps(drops, indent=4, ensure_ascii=False).encode("utf-8")
+                    print(f"  dropsites.json: {n} drop-off building(s)")
+            except Exception as e:                           # noqa: BLE001
+                print(f"  WARNING: Could not patch dropsites.json: {e}")
+        else:
+            print("  WARNING: no dropsites.json beside the DAT; the drop-off buildings won't take resources")
     future_path = _find_adjacent_json(dat_path, "futuravailableunits.json")
     if future_path is not None and future_path.exists():
         try:
@@ -870,6 +883,8 @@ def build_mod(config_path: Path, dat_path: Path, out_path: Path) -> None:
             "imp_ut_tech_id":    civ_result.get("imp_ut_tech_id"),
             # "+ Add Unit" lines: their AI role (added_lines.patch_unitline_roles).
             "added_lines":       civ_result.get("added_lines") or [],
+            # Drop-off buildings, for dropsites.json (civ_overrides.patch_dropsites).
+            "drop_offs":         civ_result.get("drop_offs") or [],
             "uu_name_sid":   uu_info["dll_name"] if uu_info else None,
             "uu_desc_sid":   uu_info["dll_help"] if uu_info else None,
         }

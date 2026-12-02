@@ -14,6 +14,7 @@ keys so both functions are safe no-ops when called on them.
 """
 
 import math
+from copy import deepcopy
 import re
 
 from genieutils.effect import Effect, EffectCommand
@@ -1130,6 +1131,53 @@ def write_drop_off(dat, slot: int, building: int, resources) -> list[int]:
     return out
 
 
+def drop_offs(dat, slot: int, overrides: dict) -> list[dict]:
+    """The buildings this civ's villagers drop resources at (#165), for
+    dropsites.json: [{building, name, resources}]."""
+    from civ_appender import unit_label
+    from civ_schema import norm_unit_edits
+    return [{"building": int(k), "name": unit_label(dat, slot, int(k)), "resources": e["drop_off"]}
+            for k, e in norm_unit_edits(overrides.get("unit_edits")).items() if e.get("drop_off")]
+
+
+# What a drop site takes, as dropsites.json's attribute_type: food is four
+# (sheep 0, meat 15, berries and farms 16, fish 17).
+_DROP_ATTRS = {"food": (0, 15, 16, 17), "wood": (1,), "stone": (2,), "gold": (3,)}
+_DROP_RES = {"food": 0, "wood": 1, "stone": 2, "gold": 3}
+
+
+def patch_dropsites(doc: dict, civs_overrides: dict) -> int:
+    """dropsites.json for the drop-off buildings (#165).  The villagers' DAT
+    drop-off list alone does nothing in game (qa_32: the Castle and Market were
+    ignored); the game reads its drop sites from this file, which a data mod
+    may carry (the Return of Rome mod update).  One entry per building, for
+    this civ only (target_civs: the game's own Castle and towers are wood,
+    stone and gold drop sites for the Thracians, civ 55), with the Town
+    Center's targets for those resources.  Returns the entries added."""
+    sites = doc.setdefault("drop_site_list", [])
+    tc = next((e for e in sites if e.get("building_id") == 109 and not e.get("target_civs")), None)
+    if tc is None:
+        return 0
+    n = 0
+    for slot, ov in civs_overrides.items():
+        for d in ov.get("drop_offs") or []:
+            res = sorted({r for r in d["resources"] if r in _DROP_RES}, key=_DROP_RES.get)
+            attrs = {a for r in res for a in _DROP_ATTRS[r]}
+            targets = [deepcopy(t) for t in tc.get("target_list", []) if t.get("attribute_type") in attrs]
+            if not targets:
+                continue
+            entry = {"name": f"{d.get('name') or d['building']} (custom civ {slot})",
+                     "building_id": d["building"], "worker_object_group": 4}
+            if "food" in res:
+                entry["accepts_livestock"] = True
+            entry["target_list"] = targets
+            entry["update_ai_resource_types"] = [{"resource_type": _DROP_RES[r]} for r in res]
+            entry["target_civs"] = [int(slot)]
+            sites.append(entry)
+            n += 1
+    return n
+
+
 # A unit's per-age gain -> the custom-card attribute that writes it.
 _AGE_GAIN_ATTRS = {"hp": "hp", "melee": "melee_armor", "pierce": "pierce_armor", "range": "range", "los": "los"}
 
@@ -1898,6 +1946,7 @@ def apply_civ_with_overrides(dat, civ_def: dict, slot: int,
     _refresh_uu_tooltips(dat, slot, civ_result)
     _apply_hero_unit(dat, slot, overrides)
     _apply_unit_edits(dat, slot, overrides)
+    civ_result["drop_offs"] = drop_offs(dat, slot, overrides)
     _apply_tech_edits(dat, slot, overrides, civ_result.setdefault("warnings", []))
     _apply_age_moves(dat, slot, overrides, civ_result)
     _apply_node_needs(dat, slot, overrides, civ_result)
