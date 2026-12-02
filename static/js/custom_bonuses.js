@@ -336,6 +336,17 @@ const _CB_CATS = {
 const _CB_NAVAL_GROUPS = new Set(["ships", "warships", "dock_units"]);
 const _CB_ECO_GROUPS   = new Set(["villagers", "economic", "drop_off", "farms", "trade"]);
 const _CB_COST_ATTRS   = new Set(["cost", "tech_cost", "free", "cost_set"]);
+// The cost category's arrow points the way the price goes: "↓ Cost" over a
+// card that raises it read as a discount (a Discord user, 2026-12-02).
+const _cbCatIcon = (cat, fx) => cat === "cost" && fx.length
+  && fx.every(e => (e.attr === "cost" || e.attr === "tech_cost") && _cbVals(e).every(v => v > 0))
+  ? "fa-arrow-up" : _CB_CATS[cat];
+// Where a smaller number is the better one, the sign is easy to get backwards.
+const _CB_LOWER_BETTER = {
+  cost: "Cost: a minus makes it cheaper (−20% is 20% off), a plus makes it cost more.",
+  tech_cost: "Cost: a minus makes it cheaper (−20% is 20% off), a plus makes it cost more.",
+  attack_delay: "Attack delay: a minus makes it shoot sooner, a plus later.",
+};
 const _CB_SPEED_ATTRS  = new Set(["speed", "attack_speed", "train_speed", "build_speed",
                                   "research_speed", "work_rate", "instant"]);
 const _CB_COMBAT_ATTRS = new Set(["hp", "melee_armor", "pierce_armor", "melee_attack", "pierce_attack", "bonus_damage",
@@ -535,7 +546,7 @@ function cbCardHtml(card, opts = {}) {
   const label = `${cat.charAt(0).toUpperCase()}${cat.slice(1)}`;
   return `<div class="${cls}" data-cat="${cat}" style="--cat-color:var(--cat-${cat})"
       data-tip-title="${cbEsc(`${label} · Custom bonus`)}" data-tip="${cbEsc(_cbTipText(card, opts.why))}" ${opts.attrs || ""}>
-    <div class="card-header"><div><i class="fa-solid ${_CB_CATS[cat]}"></i><span class="bonus-type">${label}</span></div>
+    <div class="card-header"><div><i class="fa-solid ${_cbCatIcon(cat, fx)}"></i><span class="bonus-type">${label}</span></div>
       <img class="cb-card-badge" src="/static/gold-seal.png" alt="Custom bonus"></div>
     <div class="card-body">
       ${icons}
@@ -1033,7 +1044,10 @@ function _cbRenderEffects() {
       ${resCtl}
       <button type="button" class="btn btn-sm btn-link text-danger cb-effect-remove" title="Remove effect"><i class="fa-solid fa-xmark"></i></button>
     </div>`;
-  }).join("") + (_cbWork.effects.some(e => e.attr === "bonus_damage")
+  }).join("") + (_cbWork.effects.some(e => _CB_LOWER_BETTER[e.attr])
+    ? `<div class="form-text mt-1">${cbEsc([...new Set(_cbWork.effects.map(e => _CB_LOWER_BETTER[e.attr]).filter(Boolean))]
+        .join(" "))}</div>`
+    : "") + (_cbWork.effects.some(e => e.attr === "bonus_damage")
     ? `<div class="form-text mt-1">Bonus damage counts against a class the target carries in its armour. A flat minus can
         take a unit below none at all: then it deals less damage to that class, as the Hand Cannoneer does against
         Condottieri. A percentage only raises it, and does nothing for a unit with no bonus against that class.</div>`
