@@ -235,6 +235,7 @@ def _run_update_check():
 CHANGELOG: dict[str, list[str]] = {
     "2.8.0": [
         "<strong class=\"color-accent-2\">BUG FIX:</strong> Without the game's Enhanced Graphics pack, the Appearance scene and the unit previews drew everything at half size; they now match",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> Custom bonuses: melee damage reflection and accuracy say % beside the amount, not \"flat\" (they always were a percentage)",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Fort Walls</strong> after Revetments: Fortified Palisade Walls become the game's unused Fort Wall in the Castle Age (480 HP, 5 wood a piece) and Fort Gates rise to 800 HP. Revetments now sits in the tree under the Palisade Wall, crossed out until you switch it on",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Pastures</strong> in the tech tree, beside the Farm, with the Khitans' Mill upgrades",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Drop-off buildings.</strong> Let villagers drop resources at any building from its tree panel, as the Thracians drop at Castles and towers. A card can also free a villager job from dropping off at all, as Khmer farmers are",
