@@ -366,7 +366,7 @@ def graphic_frames(dat, dat_path, graphic_id: int, angle: int = SOUTH_WEST,
             boxes.append(solid)
     if not boxes:
         return None
-    pad = 8
+    pad = _FRAME_PAD
     box = (max(0, min(b[0] for b in boxes) - pad), max(0, min(b[1] for b in boxes) - pad),
            min(size, max(b[2] for b in boxes) + pad), min(size, max(b[3] for b in boxes) + pad))
     out = []
@@ -532,6 +532,7 @@ _CASTLE, _WONDER, _MONK, _MONASTERY = 82, 276, 125, 104
 SCENE_BUILDINGS = ("architecture", "wonder", "castle", "monastery_skin_building", "building", "architecture_feudal",
                    "architecture_dark", "architecture_imperial")
 SCENE_BUILDING_SCALE = 0.5
+_FRAME_PAD = 8                 # graphic_frames' transparent border, in pixels
 # Units that move in the scene too: the rally flag waves (90 frames, one angle,
 # small enough to render at once rather than still-first), and the Monk and
 # the starting scout stand in their idle animations beside it.
@@ -579,11 +580,33 @@ def _scene_frames(dat, dat_path, slot: str, value: int, still: bool):
     # A building's animation (water, flags) reads fine at 15 fps, and that
     # keeps the Tupi waterfall's 120 frames to 40.
     got = graphic_frames(dat, dat_path, gid, still=still, under=under, min_ms=_SCENE_MIN_FRAME_MS)
-    if got is None or slot not in SCENE_BUILDINGS:
+    factor = _scene_factor(dat, dat_path, slot, gid)
+    if got is None or factor == 1:
         return got
     frames, ms = got
-    return [f.resize((max(1, round(f.width * SCENE_BUILDING_SCALE)), max(1, round(f.height * SCENE_BUILDING_SCALE))),
-                     Image.LANCZOS) for f in frames], ms
+    frames = [f.resize((max(1, round(f.width * factor)), max(1, round(f.height * factor))), Image.LANCZOS)
+              for f in frames]
+    # graphic_frames' transparent border is resized with the sprite: trim a
+    # doubled one back, or a unit stands that much above the ground line.
+    extra = round(_FRAME_PAD * (factor - _scene_building(slot)))
+    if extra > 0:
+        frames = [f.crop((extra, extra, f.width - extra, f.height - extra))
+                  if f.width > 2 * extra and f.height > 2 * extra else f for f in frames]
+    return frames, ms
+
+
+def _scene_building(slot: str) -> float:
+    """SCENE_BUILDING_SCALE for a building slot, 1 for a unit."""
+    return SCENE_BUILDING_SCALE if slot in SCENE_BUILDINGS else 1
+
+
+def _scene_factor(dat, dat_path, slot: str, gid: int) -> float:
+    """How much a scene slot's sprite is resized: buildings to
+    SCENE_BUILDING_SCALE, and a player without the Enhanced Graphics pack has
+    sprites at half the pixels, so theirs are doubled first — builder.js
+    _sizeScene sizes every slot from its pixels, and without it the whole
+    scene drew at half size (a player's report, 2026-12-02)."""
+    return _scene_building(slot) * 2 / sprite_scale(dat, dat_path, gid)
 
 
 def _scene_graphic(dat, slot: str, value: int) -> tuple:
@@ -674,10 +697,8 @@ def scene_size(dat, dat_path, slot: str, value: int) -> tuple[int, int] | None:
         box = b if box is None else (min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3]))
     if box is None:
         return None
-    w, h = box[2] - box[0] + 16, box[3] - box[1] + 16
-    if slot in SCENE_BUILDINGS:
-        w, h = round(w * SCENE_BUILDING_SCALE), round(h * SCENE_BUILDING_SCALE)
-    return w, h
+    factor, pad = _scene_factor(dat, dat_path, slot, gid), 2 * _FRAME_PAD * _scene_building(slot)
+    return round((box[2] - box[0]) * factor + pad), round((box[3] - box[1]) * factor + pad)
 
 
 def scene_webp(dat, dat_path, slot: str, value: int, still: bool = False) -> bytes | None:

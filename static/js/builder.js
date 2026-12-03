@@ -1725,10 +1725,14 @@ function openUnitPreview(unitId, name, civ = null) {
     // (.ship-bob, the user's idea 2026-11-11).
     img.classList.remove("ship-bob");
     meta.then(m => img.classList.toggle("ship-bob", kind === "idle" && !!(m && m.water)));
-    img.onload = () => {
+    img.onload = async () => {
       // 1.5x, the same for every unit so sizes compare as in the game (the
-      // sprites are sharp enough), capped to the window.
-      img.style.width = `${Math.min(img.naturalWidth * 1.5, 440)}px`;
+      // sprites are sharp enough), capped to the window.  Without the
+      // Enhanced Graphics pack the sprites have half the pixels (meta.scale
+      // 1, not 2), so they are drawn twice as large to match.
+      const m = await meta;
+      const pack = 2 / ((m && m.scale) || 2);
+      img.style.width = `${Math.min(img.naturalWidth * 1.5 * pack, 440)}px`;
       status.classList.add("d-none");
       img.classList.remove("d-none");
       if (kind === "walk") Promise.all([meta, wake]).then(([m, w]) => {

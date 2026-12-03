@@ -246,5 +246,30 @@ else:
     check("...and a castle stays a still", getattr(_Image.open(_io.BytesIO(
         gs.scene_webp(dat, dat_path, "castle", 0))), "n_frames", 1) == 1)
 
+    # Without the Enhanced Graphics pack every sprite has half the pixels, and
+    # the scene sizes each slot from its pixels: a player's whole scene drew
+    # at half size (2026-12-02).  The standard sprites are doubled to match.
+    slots = (("architecture", 2), ("castle", 0), ("wonder", 0), ("monastery_skin_building", 1),
+             ("monk_skin", 1), ("starting_scout", 448))
+    enhanced = {s: gs.scene_still(dat, dat_path, s, v).size for s, v in slots}
+    real_find = gs.find_sprite
+
+    def standard_only(path, file_name):
+        folder = gs.graphics_folder(path) if path and file_name else None
+        p = folder / f"{file_name}.sld" if folder else None
+        return p if p and p.is_file() else None
+    gs.find_sprite = standard_only
+    try:
+        standard = {s: gs.scene_still(dat, dat_path, s, v).size for s, v in slots}
+        estimate = {s: gs.scene_size(dat, dat_path, s, v) for s, v in slots}
+    finally:
+        gs.find_sprite = real_find
+    off = {s: (enhanced[s], standard[s]) for s, _ in slots
+           if any(abs(e - d) > max(6, 0.05 * e) for e, d in zip(enhanced[s], standard[s]))}
+    check("standard-graphics scene art is the Enhanced size (within 5%)", not off, off)
+    off = {s: (estimate[s], standard[s]) for s, _ in slots if s in gs.SCENE_BUILDINGS
+           and any(abs(e - r) > max(10, 0.1 * r) for e, r in zip(estimate[s], standard[s]))}
+    check("...and a building's reserved size follows", not off, off)
+
 print("\nPASS" if not failures else f"\n{failures} FAILED")
 sys.exit(1 if failures else 0)
