@@ -61,7 +61,69 @@ def main() -> None:
     cfg.write_text(json.dumps({"mod_name": "QA 3.5", "prefix": "qa_35", "civs": entries}, indent=2),
                    encoding="utf-8")
     build_all.build_mod(cfg, Path(dat_path), OUT / "qa_35.zip")
+    add_ai_chat(OUT / "qa_35.zip")
     print(f"\nWrote {OUT / 'qa_35.zip'}.")
+
+
+# QA only: the AIs say what they see, once each, ~20 s in (qa_35 round 2:
+# still no Pastures, so which part fails?).  Appended to both patched scripts.
+_CHAT = """
+; ---- Empire Forge QA 3.5 diagnostics ----
+(defrule (game-time > 20) => (chat-to-all "EF1 patched script loaded: SCRIPT") (disable-self))
+#load-if-defined BRITON-CIV
+(defrule (game-time > 22) => (chat-to-all "EF2 BRITON-CIV") (disable-self))
+#end-if
+#load-if-defined KHITANS-CIV
+(defrule (game-time > 22) => (chat-to-all "EF2 KHITANS-CIV") (disable-self))
+#end-if
+(defrule (game-time > 24) => (up-chat-data-to-all "EF3 farm const = %d (1889 = Pasture, 50 = Farm)" c: farm) (disable-self))
+(defrule (game-time > 26) (can-build 1889) => (chat-to-all "EF4 can build Pasture") (disable-self))
+(defrule (game-time > 26) (can-build 50) => (chat-to-all "EF4 can build Farm") (disable-self))
+(defrule (game-time > 28) => (up-chat-data-to-all "EF5 ri-horse-collar = %d" c: ri-horse-collar) (disable-self))
+"""
+
+
+_DIAG = {"customConstants.per": "Promi", "elite petersen constants.per2": "elite", "AI (HD version).per": "HD"}
+
+
+def add_ai_chat(mod_zip: Path) -> None:
+    """The patched AI scripts with the chat lines, in the data mod and (a
+    copy) in the UI mod, each saying which: does the game read either?"""
+    import io
+    import zipfile
+    outer = zipfile.ZipFile(mod_zip)
+    files = {n: outer.read(n) for n in outer.namelist()}
+    outer.close()
+
+    def read(name):
+        z = zipfile.ZipFile(io.BytesIO(files[name]))
+        out = {n: z.read(n) for n in z.namelist()}
+        z.close()
+        return out
+
+    def write(name, entries):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for n, data in entries.items():
+                z.writestr(n, data)
+        files[name] = buf.getvalue()
+
+    data_name = next(n for n in files if n.endswith("-data.zip"))
+    ui_name = next(n for n in files if n.endswith("-ui.zip"))
+    data, ui = read(data_name), read(ui_name)
+    scripts = {n: d for n, d in data.items() if n.startswith("resources/_common/") and n.endswith((".per", ".per2"))}
+    n = 0
+    for name, body in scripts.items():
+        tag = _DIAG.get(Path(name).name)
+        data[name] = body + (_CHAT.replace("SCRIPT", f"{tag} via the data mod").encode("latin-1") if tag else b"")
+        ui[name] = body + (_CHAT.replace("SCRIPT", f"{tag} via the UI mod").encode("latin-1") if tag else b"")
+        n += bool(tag)
+    write(data_name, data)
+    write(ui_name, ui)
+    with zipfile.ZipFile(mod_zip, "w", zipfile.ZIP_STORED) as z:
+        for name, d in files.items():
+            z.writestr(name, d)
+    print(f"  QA: AI chat diagnostics in {n} script(s), {len(scripts)} file(s) in both mods")
 
 
 if __name__ == "__main__":

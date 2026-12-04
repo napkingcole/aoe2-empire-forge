@@ -139,25 +139,33 @@ for rel in AI_SCRIPTS if civs_json.exists() else ():
     civ_list = json.loads(civs_json.read_text(encoding="utf-8"))["civilization_list"]
     text = f.read_bytes().decode("latin-1")
     out_ai = patch_ai_pastures(text, civ_list, {SLOT: {"pastures": mill}})
-    check(f"{name}: the block it rewrites is there", out_ai is not None)
+    check(f"{name}: has a Khitans Pasture block to rewrite", out_ai is not None)
     if not out_ai:
         continue
-    brit = [b for b in block(out_ai, "BRITON-CIV") if "farm pasture" in b]
-    check(f"{name}: the Britons' slot farms with Pastures, researching its own Mill upgrades",
-          len(brit) == 1 and f"(defconst ri-horse-collar {mill[0]})" in brit[0]
-          and f"(defconst ri-crop-rotation {mill[2]})" in brit[0], brit)
-    kh = block(out_ai, "KHITANS-CIV")
-    check(f"{name}: the Khitans keep theirs, once", sum("(defconst ri-horse-collar 1014)" in b for b in kh) == 1
-          and out_ai.count("(defconst farm pasture)") == 2, kh)
-    check(f"{name}: every other slot keeps the Farm",
-          re.search(r"#load-if-not-defined BRITON-CIV\s*#load-if-not-defined KHITANS-CIV\s*"
-                    r"\(defconst pasture farm\)\s*#end-if\s*#end-if", out_ai) is not None)
-    check(f"{name}: nothing else changes (the Khitans' unit aliases stay)", rest(out_ai) == rest(text))
     farmer = patch_ai_pastures(text, civ_list, {53: {"pastures": None}})
-    check(f"{name}: a farming civ over the Khitans farms", farmer is not None
-          and "(defconst farm pasture)" not in farmer and "(defconst ri-horse-collar 1014)" not in farmer)
     check(f"{name}: no Pasture civ and the Khitans kept: not shipped",
           patch_ai_pastures(text, civ_list, {SLOT: {"pastures": None}}) is None)
+    if "(defconst ri-horse-collar 1014)" in text:               # constants
+        brit = [b for b in block(out_ai, "BRITON-CIV") if "ri-horse-collar" in b]
+        check(f"{name}: the Britons' slot researches its own Mill upgrades",
+              len(brit) == 1 and f"(defconst ri-horse-collar {mill[0]})" in brit[0]
+              and f"(defconst ri-crop-rotation {mill[2]})" in brit[0], brit)
+        check(f"{name}: ...and renames farm to the Pasture only where the game's script did",
+              ("(defconst farm pasture)" in brit[0]) == ("(defconst farm pasture)" in text), brit)
+        check(f"{name}: the Khitans keep theirs, once",
+              sum("(defconst ri-horse-collar 1014)" in b for b in block(out_ai, "KHITANS-CIV")) == 1)
+        check(f"{name}: every other slot keeps the Farm",
+              re.search(r"#load-if-not-defined BRITON-CIV\s*#load-if-not-defined KHITANS-CIV\s*"
+                        r"\(defconst pasture farm\)\s*#end-if\s*#end-if", out_ai) is not None)
+        check(f"{name}: nothing else changes (the Khitans' unit aliases stay)", rest(out_ai) == rest(text))
+        check(f"{name}: a farming civ over the Khitans farms", farmer is not None
+              and "(defconst farm pasture)" not in farmer and "(defconst ri-horse-collar 1014)" not in farmer)
+    else:                                                       # rules
+        kh = [b for b in block(text, "KHITANS-CIV") if "pasture" in b or "ri-horse-collar" in b]
+        check(f"{name}: the Khitans' Pasture rules, for the Britons' slot and the Khitans'",
+              len(kh) == 1 and kh[0] in block(out_ai, "BRITON-CIV") and kh[0] in block(out_ai, "KHITANS-CIV"))
+        check(f"{name}: nothing else changes", rest(out_ai.replace(kh[0], "", 2)) == rest(text.replace(kh[0], "")))
+        check(f"{name}: a farming civ over the Khitans has no Pasture rules", farmer is not None and kh[0] not in farmer)
 
 print("\nPASS" if not failures else "\nFAIL", f"({failures} failure(s))")
 sys.exit(1 if failures else 0)
