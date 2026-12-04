@@ -6383,6 +6383,12 @@ def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
         # walls' standing graphics do; this civ's copy carries its architecture.
         if city_wall.building and fort_wall.building:
             city_wall.building.construction_graphic_id = fort_wall.building.construction_graphic_id
+        # Its damage stages are the scenario wall's one-angle art (TWAL0D1-3):
+        # a damaged City Wall would turn to face one way.  The game has no
+        # five-angle damaged City Wall, so it shows none, as the scenario
+        # editor's own City Wall (the user's call, 2026-12-04).  The City
+        # Gates have their own, in every direction, and keep them.
+        city_wall.damage_graphics = []
         city_wall.hit_points          = 4800   # vs Fortified Wall 3000
         city_wall.blast_defense_level = 2
         if city_wall.type_50 and fort_wall.type_50:
