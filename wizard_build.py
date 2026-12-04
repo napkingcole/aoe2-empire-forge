@@ -16,6 +16,7 @@ from build_all import (
     ut_name_and_desc, ut_selection_text, ut_research_label,
     _build_combined_data_zip, dat_json_files,
     _build_combined_ui_zip,
+    ai_script_files,
     _ut_name,
     _BONUS_NAMES,
     _TEAM_BONUS_NAMES,
@@ -257,6 +258,8 @@ def build_wizard_mod(draft: dict, dat_path: str, replace_civ: str) -> bytes:
             "added_lines":       civ_result.get("added_lines") or [],
             # Drop-off buildings, for dropsites.json (civ_overrides.patch_dropsites).
             "drop_offs":         civ_result.get("drop_offs") or [],
+            # Its Pasture Mill upgrades, for the AI script (civ_overrides.patch_ai_pastures).
+            "pastures":          __import__("civ_overrides").pasture_ai(civ_result),
             "uu_name_sid":        uu_info["dll_name"] if uu_info else None,
             "uu_desc_sid":        uu_info["dll_help"] if uu_info else None,
         }
@@ -539,6 +542,7 @@ def build_wizard_mod(draft: dict, dat_path: str, replace_civ: str) -> bytes:
         dat, button_pngs, per_civ_tt,
         mod_name=mod_name, dat_jsons=dat_jsons,
     )
+    ai_stubs.update(ai_script_files(dat_path, civs_overrides))       # the game's AI, patched (Pastures)
     ui_zip = _build_combined_ui_zip(
         ai_stubs, button_pngs, combined_strings,
         mod_name=mod_name, lang_values={lang_val}, dat_path=dat_path,

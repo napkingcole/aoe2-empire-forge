@@ -832,6 +832,39 @@ def _inject_pasture_nodes(data: dict, building_ids: set, civ_json_dir: Path) -> 
     return added
 
 
+def _swap_monastery_church(data: dict, building_ids: set, civ_json_dir: Path) -> int:
+    """The Fortified Church (#171) or the Monastery, whichever the tree holds:
+    that one's node, with the other's Monk and techs moved under it (they name
+    their building only by "Building ID"), and the other's node gone.  The
+    Armenians' and Georgians' files have only the church, every other only the
+    Monastery, so the missing node comes from ARMENIANS.json or BRITONS.json."""
+    from civ_appender import FORTIFIED_CHURCH, MONASTERY
+    if not building_ids:
+        return 0                                # no tree: the slot's own file stands
+    church = FORTIFIED_CHURCH in building_ids
+    owner, other = (FORTIFIED_CHURCH, MONASTERY) if church else (MONASTERY, FORTIFIED_CHURCH)
+    bldgs = data.setdefault("civ_techs_buildings", [])
+    is_node = lambda n, bid: n.get("Node ID") == bid and n.get("Use Type") == "Building"   # noqa: E731
+    changed = 0
+    if not any(is_node(n, owner) for n in bldgs):
+        src = _load_civ_json(civ_json_dir, "ARMENIANS.json" if church else "BRITONS.json") or {}
+        node = next((dict(n) for n in src.get("civ_techs_buildings", []) if is_node(n, owner)), None)
+        if node is None:
+            print(f"  WARNING: no {'Fortified Church' if church else 'Monastery'} node found; "
+                  "the F2 tech tree won't show it")
+            return 0
+        bldgs.append(node)
+        changed += 1
+    for n in data.get("civ_techs_units", []):
+        if n.get("Building ID") == other:
+            n["Building ID"] = owner
+            changed += 1
+    kept = [n for n in bldgs if not is_node(n, other)]
+    changed += len(bldgs) - len(kept)
+    bldgs[:] = kept
+    return changed
+
+
 def _apply_regional_camp_swaps(data: dict, building_ids: set,
                                civ_json_dir: Path) -> int:
     """
@@ -1194,6 +1227,8 @@ def _patch_per_civ_techtree(civ_json_path: Path, civ_def: dict,
     # The Pasture (#162) and its Mill upgrades, lifted from the Khitans' file
     # before the status pass judges them by the tree.
     changed_p = _inject_pasture_nodes(data, building_ids, civ_json_path.parent)
+    # The Fortified Church or the Monastery (#171), likewise.
+    changed_p += _swap_monastery_church(data, building_ids, civ_json_path.parent)
 
     # Before the status pass, so the retargeted nodes are judged as the new units.
     retargeted = _retarget_replaced_nodes(data, unit_ids, dat, slot, civ_json_path.parent)
@@ -1265,11 +1300,33 @@ def _patch_per_civ_techtree(civ_json_path: Path, civ_def: dict,
     # Wall, needing Revetments at the Town Center, and the Fort Wall under it,
     # needing Fort Walls — the shape of the game's Fortified Wall nodes (155
     # under 117, tech 194 at the University).
+    # Where each goes matters (qa_34: the game's viewer drew the Fortified
+    # Palisade Wall over the Stone Wall when they came last).  The game
+    # stacks consecutive wall nodes in one column, one age under another,
+    # and starts a new column when the age goes back — the Palisade Wall's
+    # after the Bombard Tower's.  So the City Wall follows the Fortified Wall
+    # in its stack; the Fortified Palisade Wall comes after that stack, a
+    # Feudal node after an Imperial one, in a column of its own; and the Fort
+    # Wall follows it.
+    nodes = data.setdefault("civ_techs_buildings", [])
+
+    def _place(bu) -> int:
+        ids = [n.get("Node ID") for n in nodes]
+        if bu["from"] not in ids:
+            return len(nodes)
+        at = ids.index(bu["from"])
+        if bu["from"] in {d["to"] for d in civ_result["building_upgrades"]} or bu["id"] == "city_walls":
+            return at + 1
+        while at + 1 < len(nodes) and nodes[at + 1].get("Node Type") == "BuildingNonTech" \
+                and nodes[at + 1].get("Building in new column") is False:
+            at += 1
+        return at + 1
+
     for bu in (civ_result or {}).get("building_upgrades") or []:
         if dat is None:
             break
         to, tech = dat.civs[slot].units[bu["to"]], dat.techs[bu["tech"]]
-        data.setdefault("civ_techs_buildings", []).append({
+        nodes.insert(_place(bu), {
             "Name": bu.get("name", "Fortified Palisade Wall"), "Node Type": "BuildingNonTech",
             "Link Node Type": "BuildingNonTech", "Draw Node Type": "Building", "Use Type": "Building",
             "Node Status": "ResearchRequired", "Name String ID": to.language_dll_name,

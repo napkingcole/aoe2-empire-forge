@@ -71,6 +71,9 @@ bad = [(f, c) for f, c in GATES
        if (angles(U[c].standing_graphic[0]), angles(U[c].building.construction_graphic_id))
        != (angles(U[f].standing_graphic[0]), angles(U[f].building.construction_graphic_id))]
 check("every City Gate's graphics match its Fortified Gate's in angles", not bad, bad)
+check("no damage stages on the City Wall: the game's are one-angle (TWAL0D1-3)", not cw.damage_graphics,
+      [d.graphic_id for d in cw.damage_graphics])
+check("...the City Gates keep theirs", all(U[c].damage_graphics for _, c in GATES), [c for _, c in GATES if not U[c].damage_graphics])
 
 print("\nPASS" if not failures else "\nFAIL", f"({failures} failure(s))")
 sys.exit(1 if failures else 0)

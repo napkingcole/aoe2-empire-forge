@@ -960,7 +960,8 @@ function _cbRenderEffects() {
       return `<option value="${x.id}"${x.id === e.attr ? " selected" : ""}>${cbEsc(n.charAt(0).toUpperCase() + n.slice(1))}</option>`;
     }).join("");
     const unitLabel = op => e.attr === "trickle" ? "per minute"
-                          : op === "set" ? "" : op === "add" ? "flat" : (_CB_FASTER[e.attr] ? "% faster" : "%");
+                          : op === "set" ? "" : op === "add" ? (a?.pct ? "%" : "flat")   // reflect, accuracy: points of a percent
+                          : (_CB_FASTER[e.attr] ? "% faster" : "%");
     if (e.attr === "aura") {
       // An aura: amount, the stat, who it reaches, how far.  It doesn't grow
       // each age — on a growing card it comes with the first step.

@@ -1227,8 +1227,8 @@
     }
     // What it does, for its panel.
     const buildingUpgradeNote = up => up.game
-        ? `The game's own ${esc(up.tech || '')}, which no civilization in the game has: researched at the Town Center, ${esc(up.summary || '')}.`
-        : `${esc(up.tech || '')}, researched at the Town Center: ${esc(up.summary || '')}. The Fort Wall is the game's, unused by any civilization.`;
+        ? `The game's own ${esc(up.tech || '')}, which no civilization in the game has: researched at the ${esc(up.where || 'Town Center')}, ${esc(up.summary || '')}.`
+        : `${esc(up.tech || '')}, researched at the ${esc(up.where || 'Town Center')}: ${esc(up.summary || '')}. The ${esc(up.name || '')} is the game's, unused by any civilization.`;
 
     // Off: what it would do, and a button to add it.
     function renderBuildingUpgradeOff(item) {
@@ -1258,6 +1258,10 @@
         info('building', item.bupgrade.from).then(inf => {
             if (!current || current.item !== item) return;
             const up = (inf && inf.building_upgrades || []).find(u => u.id === bu.id) || {};
+            // A card that retired into it arrives as a bare {id}: the game's age, price and time.
+            if (bu.age == null) bu.age = up.age;
+            if (bu.cost == null) bu.cost = { ...(up.cost || {}) };
+            if (bu.time == null) bu.time = up.time;
             const ages = [1, 2, 3, 4].map(a => `<option value="${a}" ${a === bu.age ? 'selected' : ''}>${AGE_NAMES[a - 1]}${a === up.age ? ' (suggested)' : ''}</option>`);
             panel.innerHTML = `<div class="tt-insp-head">
                     <img class="tt-insp-icon" src="${_imgroot}/Building/${item.picture_index}.png" alt="">
@@ -1273,7 +1277,8 @@
                 ${costBlock('tt-bu-cost', bu.cost, up.cost || {})}
                 <div class="tt-insp-row">${label('tt-bu-time', 'Research time', up.time, bu.time !== up.time)}
                     ${numInput({ id: 'tt-bu-time', value: bu.time, base: up.time, step: 1, min: 1, max: SHORT })}</div>
-                <button type="button" class="tt-insp-reset" id="tt-bu-remove">Remove this upgrade</button>`;
+                <button type="button" class="tt-insp-reset" id="tt-bu-remove">Remove this upgrade</button>
+                <div id="tt-insp-body"><div class="tt-insp-loading">Loading stats…</div></div>`;
             panel.querySelector('#tt-bu-age').addEventListener('change', e => { bu.age = +e.target.value; relayout(item.id); });
             panel.querySelectorAll('.tt-insp-cost input[data-res]').forEach(inp => inp.addEventListener('change', () => {
                 const v = Math.max(0, Math.round(+inp.value || 0));
@@ -1286,11 +1291,35 @@
             });
             panel.querySelector('#tt-bu-remove').addEventListener('click', () => {
                 removeBuildingUpgrade(bu.id);
+                delete edits.unit_edits[String(item.bupgrade.to)];       // its wall's edits go with it
                 current = null; mount(panel); relayout();
             });
             panel.scrollTop = scrollTop;
             restoreFocus(focused);
+            upgradeStats(item, scrollTop, focused);
         });
+    }
+    // The wall it gives, edited as any building (the user, 2026-12-04): its
+    // numbers are the ones the upgrade sets (app.py's upgraded_wall), and the
+    // build writes the edits after it (civ_overrides.apply_civ_with_overrides).
+    async function upgradeStats(item, scrollTop, focused) {
+        const inf = await info('building', item.bupgrade.to);
+        if (!current || current.item !== item) return;
+        const body = panel.querySelector('#tt-insp-body');
+        if (!body) return;
+        if (!inf || inf.status !== 'ok') {
+            body.innerHTML = inf && inf.status === 'no_dat'
+                ? '<div class="tt-insp-note">Point Empire Forge at your game (step 1) to see and edit stats.</div>' : '';
+            return;
+        }
+        // Its age is the research's, and what it needs is the research.
+        const shown = { ...inf, needs: null };
+        body.innerHTML = unitBody(shown, 'building');
+        wire(body, shown, 'building');
+        redecorate();
+        panel.scrollTop = scrollTop;
+        restoreFocus(focused);
+        fillUpgrades(body, shown, 'building');
     }
 
     // Replace a unit an upgrade gives (Paladin) with another: the vanilla

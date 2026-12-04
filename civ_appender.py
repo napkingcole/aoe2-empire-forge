@@ -1441,6 +1441,7 @@ _PROTECTED_UNITS     = {83}              # Villager
 # (issues #40/#41).  Legacy bonus ids are honoured like Step 5b's table.
 _UPGRADE_ONLY_BUILDINGS = {
     1734: {"from": (68,), "bonus_ids": {280}},   # Folwark ← Mill
+    1806: {"from": (104,), "bonus_ids": {316}},  # Fortified Church ← Monastery (#171)
 }
 
 # Civ-unique buildings we do NOT know how to grant.  Each belongs to one vanilla
@@ -1458,7 +1459,6 @@ UNSUPPORTED_UNIQUE_BUILDINGS = {
     1189,  # Harbor           — Malay
     1665,  # Donjon           — Sicilians
     1754,  # Caravanserai     — Hindustanis, Persians
-    1806,  # Fortified Church — Armenians, Georgians
 }
 # The Pasture (#162) is the Farm's variant in the tree: a tree holding it
 # builds bonus 356 (get_civ_bonuses), with the Khitan Mill upgrades in place of
@@ -1466,6 +1466,11 @@ UNSUPPORTED_UNIQUE_BUILDINGS = {
 # (retired_cards), as the Folwark's 280 did.
 PASTURE, FARM = 1889, 50
 PASTURE_TECHS = {14: 1014, 13: 1013, 12: 1012}     # Horse Collar .. Crop Rotation -> the Khitans'
+# The Fortified Church (#171) is the Monastery's variant in the tree, as the
+# Pasture is the Farm's: a tree holding it builds card 316 (get_civ_bonuses),
+# which upgrades the Monastery into it and gives it its tower upgrades; the
+# Monastery stays enabled under it (_UPGRADE_ONLY_BUILDINGS).
+FORTIFIED_CHURCH, MONASTERY = 1806, 104
 
 
 
@@ -1844,11 +1849,14 @@ def _apply_tree_wiring(dat: DatFile, civ_index: int, civ_def: dict,
     if _ARMORED_ELEPHANT_MAKE_AVAIL in keep_enabled:
         keep_enabled -= _RAM_TECHS
 
-    # City Walls (bonus 400) requires Fortified Wall (tech 194) to be researchable.
-    # Keep 194 out of to_disable so City Walls can appear and be researched at the
+    # City Walls (the tree's building upgrade, or cards 239/400 on a civ with
+    # no tree) requires Fortified Wall (tech 194) to be researchable.  Keep 194
+    # out of to_disable so City Walls can appear and be researched at the
     # University even if the user didn't explicitly add it to tree_techs.
     _FORTIFIED_WALL_TECH_ID = 194
-    if 400 in _civ_bonus_ids_early and _FORTIFIED_WALL_TECH_ID in all_disableable:
+    _city_walls = {239, 400} & _civ_bonus_ids_early or any(
+        isinstance(e, dict) and e.get("id") == "city_walls" for e in civ_def.get("building_upgrades") or [])
+    if _city_walls and _FORTIFIED_WALL_TECH_ID in all_disableable:
         keep_enabled.add(_FORTIFIED_WALL_TECH_ID)
 
     # ── Step 3d: Switch off editor-visible units/buildings the user unticked.
@@ -4307,6 +4315,12 @@ def _upgrade_line(neighbours: dict[int, set[int]], unit_id: int) -> set[int]:
 _AURA_ACTION = 155
 _CARAVANSERAI = 1754
 _AURA_MULTIPLY, _AURA_SHOWN = 1, 2 | 4 | 32
+# Combat Ability bit 64 turns every aura on the unit inward, to boost itself
+# (the Monaspa; the Hoplites, Hippeus and Pattiyodha ship with it): the bit is
+# the unit's, not a task's, so a card's aura there reached the unit, not the
+# villagers it named (#174).  Ours point outward, so a unit taking one drops
+# its own inward auras and the bit.
+_SELF_AURA_BIT = 64
 
 
 def aura_aims(target: dict, line_of, resolve) -> list[tuple[int, int]]:
@@ -4343,11 +4357,16 @@ def drop_dormant_auras(unit) -> None:
     Center's +15 HP/min, a Chu Ko Nu's hero aura.  Bit 32 wakes all of them,
     so a unit that lacks it drops them before ours go on."""
     import custom_bonus
-    if int(unit.type_50.break_off_combat or 0) & custom_bonus._AURA_BIT:
+    ca = int(unit.type_50.break_off_combat or 0)
+    if ca & custom_bonus._AURA_BIT and not ca & _SELF_AURA_BIT:
         return
+    if ca & _SELF_AURA_BIT:
+        print(f"       Unit {unit.id}: its own auras boosted itself (Combat Ability 64); "
+              "they give way to the new one, which reaches the units it names (#174)")
     unit.bird.tasks[:] = [t for t in unit.bird.tasks if t.action_type != _AURA_ACTION]
     for k, t in enumerate(unit.bird.tasks):
         t.id = k
+    unit.type_50.break_off_combat = ca & ~_SELF_AURA_BIT
 
 
 def _aura_template(dat: DatFile):
@@ -4711,20 +4730,17 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
         if cleared is None:
             cleared = dat._ef_aura_cleared = set()
         for uid in ids:
-            tasks = units[uid].bird.tasks
             # Sources often carry auras the game keeps switched off — the Town
             # Center's +15 HP/min, a Chu Ko Nu's hero aura, the Ports' before
             # Delian League.  The bit wakes all of them, so this civ's copy
             # drops them first: only the aura on the card comes on.  Once per
             # source, or a second card would drop the first's.
-            if not int(units[uid].type_50.break_off_combat or 0) & custom_bonus._AURA_BIT \
-                    and (civ_index, uid) not in cleared:
-                tasks[:] = [t for t in tasks if t.action_type != _AURA_ACTION]
-                for k, t in enumerate(tasks):
-                    t.id = k
+            # A unit whose auras boost itself (bit 64) gives them up too (#174).
+            if (civ_index, uid) not in cleared:
+                drop_dormant_auras(units[uid])
             cleared.add((civ_index, uid))
             add_aura_tasks(units[uid], template, eff, aims)
-            ca = int(units[uid].type_50.break_off_combat or 0) | custom_bonus._AURA_BIT
+            ca = (int(units[uid].type_50.break_off_combat or 0) | custom_bonus._AURA_BIT) & ~_SELF_AURA_BIT
             out.append((uid, ca))
         reg[key] = out
         return out
@@ -4851,6 +4867,12 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
         if kind == "uts":
             return {t for t in ut_ids if t is not None and t >= 0}
         if kind == "tech_costs":
+            if arg in upgrade_of:                      # the price the tree gave it, else the game's
+                from civ_schema import norm_building_upgrades
+                key = upgrade_of[arg]
+                cost = next((e["cost"] for e in norm_building_upgrades((civ_def or {}).get("building_upgrades"))
+                             if e["id"] == key), BUILDING_UPGRADES[key]["cost"])
+                return {custom_bonus._RES_INDEX[r]: int(v) for r, v in cost.items() if v > 0}
             return {int(c.type): int(c.amount) for c in dat.techs[arg].resource_costs
                     if c.amount > 0 and 0 <= c.type <= 3}
         if kind == "trained_at":
@@ -4874,9 +4896,15 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
         if t.civ == civ_index:
             by_name.setdefault((t.name, t.language_dll_name), set()).add(i)
 
+    from added_lines import BUILDING_UPGRADES, UPGRADE_CARD_TECHS
+    upgrade_of = {v: k for k, v in UPGRADE_CARD_TECHS.items()}
+
     def tech_copies(tids) -> set[int]:
         out: set[int] = set()
         for tid in tids:
+            if tid in upgrade_of:                      # made later: civ_overrides swaps it (#173)
+                out.add(tid)
+                continue
             if not (0 <= tid < len(dat.techs)):
                 continue
             t = dat.techs[tid]
@@ -5111,6 +5139,15 @@ def _apply_placed_cards(dat: DatFile, civ_index: int, civ_def: dict, warnings: l
                 _msg = _cost_slot_warning(custom_bonus.card_text(card), resolve.problems[n_problems:])
                 print(f"  WARNING: {_msg}")
                 warnings.append(_msg)
+            if not cmds and custom_bonus.dat_only_units(card, line_of, resolve):
+                # In the units already (an aura on a unit whose auras were on):
+                # from the start, not when the tech is researched.
+                _msg = (f"{label} bonus \"{custom_bonus.card_text(card)}\" is built into the units, "
+                        "so it works from the start rather than once researched.")
+                print(f"  WARNING: {_msg}")
+                warnings.append(_msg)
+                out[which] += 1
+                continue
             if not cmds:
                 if not cost_skipped:
                     _msg = _empty_card_message(f"{label} bonus", card)
@@ -5401,6 +5438,7 @@ HANDLED_BONUS_IDS = {
     222, 356, 401,
     286,
     339,   # Military buildings + Docks give food (vanilla hit every building)
+    140,   # Wonders: no wood, +50 population and limit, one at a time (#172)
     403,   # Settlement unlock (handled via Step 5b of _apply_tree_wiring)
     404,   # Mining Camp techs free (Bohemians)
     _ELEVATION_BONUS, _FORT_AURA_BONUS,   # 458/459: Thracians (Chronicles, #74)
@@ -5408,6 +5446,147 @@ HANDLED_BONUS_IDS = {
     *_UNLOCK_UNIT_BONUSES,   # 405-416: regional / second unique unit unlocks
     *_UNIT_SKIN_BONUSES,     # 457: Palintonon (Chronicles skin of the Trebuchet)
 }
+
+
+def ready_city_wall(city_wall, fort_wall) -> None:
+    """The City Wall (370) made a buildable stand-in for this civ's Fortified
+    Wall (155): its button, build time, price, construction art and stats.
+    city_wall_commands' prep, and what the tree editor shows for it."""
+    if city_wall.creatable and fort_wall.creatable and fort_wall.creatable.train_locations:
+        src_loc = fort_wall.creatable.train_locations[0]
+        if city_wall.creatable.train_locations:
+            dst_loc = city_wall.creatable.train_locations[0]
+            dst_loc.unit_id    = src_loc.unit_id      # 118 = Villager build menu
+            dst_loc.button_id  = src_loc.button_id    # 8  = wall slot
+            dst_loc.hot_key_id = src_loc.hot_key_id
+            # Vanilla City Wall carries a 30 s build time left over from being
+            # an unused unit; a wall segment has to build as fast as the tier
+            # it replaces or walling off becomes unusable.
+            dst_loc.train_time = src_loc.train_time
+        else:
+            city_wall.creatable.train_locations = [deepcopy(src_loc)]
+        # Cost parity with Fortified Wall (5 stone) so walling stays affordable.
+        for dst_rc, src_rc in zip(city_wall.creatable.resource_costs,
+                                  fort_wall.creatable.resource_costs):
+            dst_rc.type   = src_rc.type
+            dst_rc.amount = src_rc.amount
+            dst_rc.flag   = src_rc.flag
+    # A wall takes its piece for each direction from its graphics' angles,
+    # and vanilla City Wall is placed and built on the palisade foundation
+    # (graphic 214), which has ONE: walls went up facing one way only
+    # (#152).  Fortified Wall's construction graphic has five, as both
+    # walls' standing graphics do; this civ's copy carries its architecture.
+    if city_wall.building and fort_wall.building:
+        city_wall.building.construction_graphic_id = fort_wall.building.construction_graphic_id
+    # Its damage stages are the scenario wall's one-angle art (TWAL0D1-3):
+    # a damaged City Wall would turn to face one way.  The game has no
+    # five-angle damaged City Wall, so it shows none, as the scenario
+    # editor's own City Wall (the user's call, 2026-12-04).  The City
+    # Gates have their own, in every direction, and keep them.
+    city_wall.damage_graphics = []
+    city_wall.hit_points          = 4800   # vs Fortified Wall 3000
+    city_wall.blast_defense_level = 2
+    if city_wall.type_50 and fort_wall.type_50:
+        city_wall.type_50.armours = deepcopy(fort_wall.type_50.armours)
+        # Vanilla City Wall ships with 100 pierce armour (effectively immune),
+        # so its armour list is replaced wholesale with Fortified Wall's and the
+        # three armour classes a wall actually uses are raised 12 -> 16.
+        for armour in city_wall.type_50.armours:
+            if armour.class_ in (4, 3, 31):   # melee / pierce / fire
+                armour.amount = 16
+        city_wall.type_50.displayed_melee_armour = 16
+    if city_wall.creatable:
+        city_wall.creatable.displayed_pierce_armour = 16
+
+
+def city_wall_commands(dat: DatFile, civ_index: int, extra_unit_strings: list | None = None) -> list:
+    """City Walls' work, shared by the tree's building upgrade (civ_overrides,
+    added_lines.BUILDING_UPGRADES["city_walls"]) and cards 239/400 on a civ
+    with no tree: this civ's City Wall and Gates readied, and the 34
+    EC_UPGRADEs from the Stone and Fortified tiers.  With `extra_unit_strings`,
+    the City Wall gets a name of our own and its tooltip goes there.
+    Returns the commands; the City Wall's new name id is in
+    `extra_unit_strings[-1]["sid"]`."""
+    # City Wall (370) and the 16 City Gate variants (1579-1594) are real vanilla
+    # units that no shipped civ can build.  The upgrade works exactly the way
+    # tech 194 (Fortified Wall) does: one EC_UPGRADE per wall/gate orientation,
+    # from BOTH the Stone-Wall-tier and Fortified-Wall-tier source unit onto the
+    # city-tier unit.  EC_UPGRADE converts placed instances AND redirects the
+    # villager build button, because the target unit's train_location points at
+    # the same (villager 118, button) slot as the unit it replaces — which is why
+    # the prep block below is required: vanilla City Wall has no train location
+    # at all, so without it the upgrade fires and nothing becomes buildable.
+    # Source: KM civbuilder.cpp "Create City Walls" + CIV_BONUS_239.
+    _WALL_UPGRADES = (
+        # (stone-wall tier, fortified tier, city tier)
+        (117, 155, 370),    # WALL2  / WALL3  -> CWAL
+        ( 64,  63, 1579),   # GTAA2  / GTAA3  -> CGTAA
+        ( 78,  67, 1580),   # GTAB2  / GTAB3  -> CGTAB
+        ( 81,  80, 1581),   # GTAC2  / GTAC3  -> CGTAC
+        (487, 488, 1582),   # GTAX2  / GTAX3  -> CGTAX
+        ( 88,  85, 1583),   # GTBA2  / GTBA3  -> CGTBA
+        ( 91,  90, 1584),   # GTBB2  / GTBB3  -> CGTBB
+        ( 95,  92, 1585),   # GTBC2  / GTBC3  -> CGTBC
+        (490, 491, 1586),   # GTBX2  / GTBX3  -> CGTBX
+        (659, 660, 1587),   # GTCA2  / GTCA3  -> CGTCA
+        (661, 662, 1588),   # GTCB2  / GTCB3  -> CGTCB
+        (663, 664, 1589),   # GTCC2  / GTCC3  -> CGTCC
+        (665, 666, 1590),   # GTCX2  / GTCX3  -> CGTCX
+        (667, 668, 1591),   # GTDA2  / GTDA3  -> CGTDA
+        (669, 670, 1592),   # GTDB2  / GTDB3  -> CGTDB
+        (671, 672, 1593),   # GTDC2  / GTDC3  -> CGTDC
+        (673, 674, 1594),   # GTDX2  / GTDX3  -> CGTDX
+    )
+    _CITY_WALL_UNIT      = 370
+    _FORTIFIED_WALL_UNIT = 155
+    _CITY_GATE_X         = 1582   # X-orientation gate — the one with a build button
+    _GATE_X_SRC          = 488    # GTAX3, the Fortified Gate it replaces
+
+    # ── Prep: make City Wall a buildable stand-in for Fortified Wall ──────
+    civ_units  = dat.civs[civ_index].units
+    city_wall  = civ_units[_CITY_WALL_UNIT]
+    fort_wall  = civ_units[_FORTIFIED_WALL_UNIT]
+    ready_city_wall(city_wall, fort_wall)
+
+    # City Gate X keeps whatever button the Fortified Gate it replaces sits on,
+    # otherwise the gate button jumps slots the moment the upgrade fires.
+    gate_x, gate_x_src = civ_units[_CITY_GATE_X], civ_units[_GATE_X_SRC]
+    if (gate_x.creatable and gate_x.creatable.train_locations
+            and gate_x_src.creatable and gate_x_src.creatable.train_locations):
+        gate_x.creatable.train_locations[0].button_id = \
+            gate_x_src.creatable.train_locations[0].button_id
+
+    # Tooltips (qa_34: blank in game and F2).  The game builds a hover from
+    # language_dll_help - 79000, and has none for the unused City Wall
+    # (26000) or City Gates (26044..): the gates take the Fortified Gate's
+    # "Build Gate", as every vanilla gate tier shares one, and the wall a
+    # name of our own with the Fortified Wall's tooltip, as the Fort Wall.
+    for i in range(16):
+        gate, fort_gate = civ_units[1579 + i], civ_units[_WALL_UPGRADES[i + 1][1]]
+        gate.language_dll_creation = fort_gate.language_dll_creation
+        gate.language_dll_help = fort_gate.language_dll_help
+    if extra_unit_strings is not None:
+        from build_civ import rich_unit_tooltip
+        sid = _editor_sid(dat)
+        _OWN_STRING_NAMES[sid] = "City Wall"
+        city_wall.language_dll_name, city_wall.language_dll_creation, city_wall.language_dll_help = (
+            sid, _creation_sid(sid), _help_sid(sid))
+        rich = rich_unit_tooltip(dat, _FORTIFIED_WALL_UNIT, "City Wall")
+        if rich:
+            rich = rich.replace("Fortified stone wall", "Massive stone wall")
+        extra_unit_strings.append({
+            "sid": sid, "name": "City Wall", "desc_sid": _help_sid(sid),
+            "help_text": rich or format_unit_tooltip_help(city_wall, "City Wall"),
+            "ext_sid": _extended_tooltip_sid(sid),
+            "ext_text": rich or format_unit_extended_tooltip(city_wall, "City Wall"),
+        })
+
+    cmds: list[EffectCommand] = []
+    for stone_tier, fort_tier, city_tier in _WALL_UPGRADES:
+        cmds.append(EffectCommand(type=EC_UPGRADE, a=stone_tier, b=city_tier, c=-1, d=0.0))
+        cmds.append(EffectCommand(type=EC_UPGRADE, a=fort_tier,  b=city_tier, c=-1, d=0.0))
+
+    return cmds
 
 
 def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
@@ -5488,6 +5667,34 @@ def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
                             name="C-Bonus, military buildings + Docks give food")
         print(f"       Food buildings: {len(cmds)} buildings give +{amount:g} food "
               f"({len(_FOOD_BUILDING_SLOT_FIXUPS)} storage slots opened)")
+        return True
+
+    if bonus_id == 140:          # Wonders cost no wood and provide +50 population
+        # The catalog's EC_ADD attribute 21 +50 changed an EMPTY storage slot:
+        # every Wonder ships with all three typed -1, and an effect can't type
+        # one, so the card did nothing (#172).  Written on this civ's own
+        # Wonders as the game's Rock Church holds its population: type 4 (room,
+        # like a House) and type 32 (bonus population cap, Goths' +10), flag 4
+        # = while it stands.  One Wonder counts, as in KM's original: the civ
+        # starts with 1.1 of the unused resource 56, a Wonder needs 1 of it
+        # where its wood was (flag 0: checked, not paid — the card's "no
+        # wood"), and holds -1 from its foundation on (flag 2), given back if
+        # it falls.  The user chose room + cap and one Wonder (2026-12-04).
+        amount = 50.0 * multiplier
+        civ = dat.civs[civ_index]
+        for uid in _WONDER_UNITS:
+            u = civ.units[uid] if uid < len(civ.units) else None
+            if u is None or u.creatable is None or len(u.resource_storages) < 3:
+                continue
+            u.resource_storages = (ResourceStorage(type=4, amount=amount, flag=4),
+                                   ResourceStorage(type=32, amount=amount, flag=4),
+                                   ResourceStorage(type=_ONE_WONDER_RES, amount=-1.0, flag=2))
+            costs = [c for c in u.creatable.resource_costs if c.type != 1]      # no wood
+            costs = [ResourceCost(type=_ONE_WONDER_RES, amount=1, flag=0), *costs]
+            costs += [ResourceCost(type=-1, amount=0, flag=0)] * (3 - len(costs))
+            u.creatable.resource_costs = tuple(costs[:3])
+        civ.resources[_ONE_WONDER_RES] = 1.1
+        print(f"       Wonders: +{amount:g} population and population limit, no wood, one at a time")
         return True
 
     if bonus_id == _ELEVATION_BONUS:     # Buildings on any elevation (Thracians, #74)
@@ -6264,98 +6471,7 @@ def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
     if bonus_id == 400:          # City Walls — researchable Imperial Age upgrade for Fortified Walls/Gates
         _FORTIFIED_WALL_TECH = 194  # cloned for button/hotkey/icon/location inheritance
 
-        # City Wall (370) and the 16 City Gate variants (1579-1594) are real vanilla
-        # units that no shipped civ can build.  The upgrade works exactly the way
-        # tech 194 (Fortified Wall) does: one EC_UPGRADE per wall/gate orientation,
-        # from BOTH the Stone-Wall-tier and Fortified-Wall-tier source unit onto the
-        # city-tier unit.  EC_UPGRADE converts placed instances AND redirects the
-        # villager build button, because the target unit's train_location points at
-        # the same (villager 118, button) slot as the unit it replaces — which is why
-        # the prep block below is required: vanilla City Wall has no train location
-        # at all, so without it the upgrade fires and nothing becomes buildable.
-        # Source: KM civbuilder.cpp "Create City Walls" + CIV_BONUS_239.
-        _WALL_UPGRADES = (
-            # (stone-wall tier, fortified tier, city tier)
-            (117, 155, 370),    # WALL2  / WALL3  -> CWAL
-            ( 64,  63, 1579),   # GTAA2  / GTAA3  -> CGTAA
-            ( 78,  67, 1580),   # GTAB2  / GTAB3  -> CGTAB
-            ( 81,  80, 1581),   # GTAC2  / GTAC3  -> CGTAC
-            (487, 488, 1582),   # GTAX2  / GTAX3  -> CGTAX
-            ( 88,  85, 1583),   # GTBA2  / GTBA3  -> CGTBA
-            ( 91,  90, 1584),   # GTBB2  / GTBB3  -> CGTBB
-            ( 95,  92, 1585),   # GTBC2  / GTBC3  -> CGTBC
-            (490, 491, 1586),   # GTBX2  / GTBX3  -> CGTBX
-            (659, 660, 1587),   # GTCA2  / GTCA3  -> CGTCA
-            (661, 662, 1588),   # GTCB2  / GTCB3  -> CGTCB
-            (663, 664, 1589),   # GTCC2  / GTCC3  -> CGTCC
-            (665, 666, 1590),   # GTCX2  / GTCX3  -> CGTCX
-            (667, 668, 1591),   # GTDA2  / GTDA3  -> CGTDA
-            (669, 670, 1592),   # GTDB2  / GTDB3  -> CGTDB
-            (671, 672, 1593),   # GTDC2  / GTDC3  -> CGTDC
-            (673, 674, 1594),   # GTDX2  / GTDX3  -> CGTDX
-        )
-        _CITY_WALL_UNIT      = 370
-        _FORTIFIED_WALL_UNIT = 155
-        _CITY_GATE_X         = 1582   # X-orientation gate — the one with a build button
-        _GATE_X_SRC          = 488    # GTAX3, the Fortified Gate it replaces
-
-        # ── Prep: make City Wall a buildable stand-in for Fortified Wall ──────
-        civ_units  = dat.civs[civ_index].units
-        city_wall  = civ_units[_CITY_WALL_UNIT]
-        fort_wall  = civ_units[_FORTIFIED_WALL_UNIT]
-        if city_wall.creatable and fort_wall.creatable and fort_wall.creatable.train_locations:
-            src_loc = fort_wall.creatable.train_locations[0]
-            if city_wall.creatable.train_locations:
-                dst_loc = city_wall.creatable.train_locations[0]
-                dst_loc.unit_id    = src_loc.unit_id      # 118 = Villager build menu
-                dst_loc.button_id  = src_loc.button_id    # 8  = wall slot
-                dst_loc.hot_key_id = src_loc.hot_key_id
-                # Vanilla City Wall carries a 30 s build time left over from being
-                # an unused unit; a wall segment has to build as fast as the tier
-                # it replaces or walling off becomes unusable.
-                dst_loc.train_time = src_loc.train_time
-            else:
-                city_wall.creatable.train_locations = [deepcopy(src_loc)]
-            # Cost parity with Fortified Wall (5 stone) so walling stays affordable.
-            for dst_rc, src_rc in zip(city_wall.creatable.resource_costs,
-                                      fort_wall.creatable.resource_costs):
-                dst_rc.type   = src_rc.type
-                dst_rc.amount = src_rc.amount
-                dst_rc.flag   = src_rc.flag
-        # A wall takes its piece for each direction from its graphics' angles,
-        # and vanilla City Wall is placed and built on the palisade foundation
-        # (graphic 214), which has ONE: walls went up facing one way only
-        # (#152).  Fortified Wall's construction graphic has five, as both
-        # walls' standing graphics do; this civ's copy carries its architecture.
-        if city_wall.building and fort_wall.building:
-            city_wall.building.construction_graphic_id = fort_wall.building.construction_graphic_id
-        city_wall.hit_points          = 4800   # vs Fortified Wall 3000
-        city_wall.blast_defense_level = 2
-        if city_wall.type_50 and fort_wall.type_50:
-            city_wall.type_50.armours = deepcopy(fort_wall.type_50.armours)
-            # Vanilla City Wall ships with 100 pierce armour (effectively immune),
-            # so its armour list is replaced wholesale with Fortified Wall's and the
-            # three armour classes a wall actually uses are raised 12 -> 16.
-            for armour in city_wall.type_50.armours:
-                if armour.class_ in (4, 3, 31):   # melee / pierce / fire
-                    armour.amount = 16
-            city_wall.type_50.displayed_melee_armour = 16
-        if city_wall.creatable:
-            city_wall.creatable.displayed_pierce_armour = 16
-
-        # City Gate X keeps whatever button the Fortified Gate it replaces sits on,
-        # otherwise the gate button jumps slots the moment the upgrade fires.
-        gate_x, gate_x_src = civ_units[_CITY_GATE_X], civ_units[_GATE_X_SRC]
-        if (gate_x.creatable and gate_x.creatable.train_locations
-                and gate_x_src.creatable and gate_x_src.creatable.train_locations):
-            gate_x.creatable.train_locations[0].button_id = \
-                gate_x_src.creatable.train_locations[0].button_id
-
-        cmds: list[EffectCommand] = []
-        for stone_tier, fort_tier, city_tier in _WALL_UPGRADES:
-            cmds.append(EffectCommand(type=EC_UPGRADE, a=stone_tier, b=city_tier, c=-1, d=0.0))
-            cmds.append(EffectCommand(type=EC_UPGRADE, a=fort_tier,  b=city_tier, c=-1, d=0.0))
-
+        cmds = city_wall_commands(dat, civ_index, extra_unit_strings)
         eff = Effect(name="City Walls", effect_commands=cmds)
         dat.effects.append(eff)
         eff_id = len(dat.effects) - 1
@@ -6714,6 +6830,9 @@ def get_civ_bonuses(civ_def: dict) -> list:
     if PASTURE in _tree_building_ids(civ_def) and not any(
             isinstance(e, (list, tuple)) and e and e[0] == 356 for e in entries):
         entries.append([356, 1])                     # Pastures, from the tree (#162)
+    if FORTIFIED_CHURCH in _tree_building_ids(civ_def) and not any(
+            isinstance(e, (list, tuple)) and e and e[0] == 316 for e in entries):
+        entries.append([316, 1])                     # the Fortified Church, from the tree (#171)
     return entries
 
 def get_team_bonuses(civ_def: dict) -> list:
@@ -6948,7 +7067,9 @@ def _apply_bonuses(dat: DatFile, civ_index: int, civ_def: dict,
             _apply_unit_set_extensions(dat, civ_index, tech_ids, multiplier)
             continue
 
-        ec_entries = civ_bonus_ec_list(bonus_id)
+        # A hand-written handler that replaces the catalog's commands: run as
+        # well, 140's attribute-21 +50 would double the Wonder's new room.
+        ec_entries = [] if bonus_id in _HANDLER_OVER_CATALOG else civ_bonus_ec_list(bonus_id)
         if ec_entries:
             for ec_entry in ec_entries:
                 _apply_ec_list_entry(dat, civ_index, ec_entry, multiplier)
@@ -6991,7 +7112,9 @@ def _apply_bonuses(dat: DatFile, civ_index: int, civ_def: dict,
     bonus_result = {"applied": applied, "skipped": skipped, "unavailable": unavailable,
                     "extra_tech_strings": extra_strings,
                     "extra_unit_strings": extra_unit_strings, "bonus_tech_map": bonus_tech_map,
-                    "tech_cards": tech_cards}
+                    "tech_cards": tech_cards,
+                    # Global tech -> this civ's copy (the Pasture Mill upgrades: civ_overrides.pasture_ai).
+                    "tech_remaps": dict(tech_remaps)}
 
     # ── Team bonus ────────────────────────────────────────────────────────────
     # Every picked team bonus is merged into ONE effect, so the per-entry command
@@ -7074,6 +7197,12 @@ _FOOD_BUILDINGS = (
 # EffectCommands can set a slot's amount but never its type, so these need the
 # slot opened directly on the civ's unit copy before attribute 27 means anything.
 _FOOD_BUILDING_SLOT_FIXUPS = (1189, 1251)
+# Bonus 140 (#172): every Wonder the catalog names, and the unused resource
+# ("Ore Storage") KM's original spends to let one stand at a time.
+_WONDER_UNITS = (182, 276, 1096, 1367, 1368, 1369, 1622)
+_ONE_WONDER_RES = 56
+# Catalog bonuses whose _create_bonus_handler block replaces their ec_list.
+_HANDLER_OVER_CATALOG = {140}
 
 
 # Bonus 312 — "Wood and mining upgrades are 40% more effective, economic

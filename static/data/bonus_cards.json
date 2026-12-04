@@ -1240,7 +1240,7 @@
     "type": "desc",
     "lines": [
       "Wonders cost no wood",
-      "Wonders provide +50 population capacity"
+      "Wonders provide +50 population and +50 population limit (one Wonder at a time)"
     ]
   },
   "141": {
@@ -3615,5 +3615,11 @@
     "entity": "bombard_tower",
     "entity2": "cannon_galleon",
     "description": "Bombard Tower, Elite Cannon Galleon"
+  },
+  "464": {
+    "heading": "+25%",
+    "stat": "Wonders construct 25% faster",
+    "entity": "wonder",
+    "description": "Wonders"
   }
 }

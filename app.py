@@ -32,7 +32,7 @@ from flask import (Flask, flash, jsonify, redirect, render_template,
 from bonus_names import bonus_name, skip_reason
 import custom_bonus
 from voice_source import voice_values
-from build_all import (_build_combined_data_zip, _build_combined_ui_zip, dat_json_files,
+from build_all import (_build_combined_data_zip, _build_combined_ui_zip, ai_script_files, dat_json_files,
                        _ut_name, _ut_source, _BONUS_NAMES, _TEAM_BONUS_NAMES,
                        _UNIQUE_CASTLE_STRINGS, _UNIQUE_IMP_STRINGS,
                        _kv_text, ut_name_and_desc, ut_selection_text, ut_research_label,
@@ -234,6 +234,19 @@ def _run_update_check():
 # the one-time "what's new" modal. Add the newest version at the top.
 CHANGELOG: dict[str, list[str]] = {
     "2.8.0": [
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> Without the game's Enhanced Graphics pack, the Appearance scene and the unit previews drew everything at half size; they now match",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> Custom bonuses: melee damage reflection and accuracy say % beside the amount, not \"flat\" (they always were a percentage)",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> <strong>Wonders provide +50 population</strong> did nothing: a Wonder now houses 50 and raises the population limit by 50, one Wonder at a time, as Krakenmeister's original",
+        "<strong class=\"color-accent-2\">NEW:</strong> Custom bonuses can target <strong>Revetments</strong> and <strong>Fort Walls</strong>: cheaper, faster or free, once the civ has them from the tech tree",
+        "<strong class=\"color-accent-2\">NEW:</strong> The <strong>Fortified Church</strong> in the tech tree, beside the Monastery: click it to put it in the Monastery's place, as the Armenians and Georgians have it. Its card moves into the tree",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> An aura on the Hoplite, Hippeus or Pattiyodha boosted the unit itself, not the units it named: their own self-boosting auras now give way to yours",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> Turning the Palisade Wall back on in the tech tree (after Disable All, say) shows Revetments and Fort Walls again without reopening the editor",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> City Walls no longer turn to face one way when damaged: they show no damage stages, as in the scenario editor",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>City Walls</strong> in the tech tree, under the Fortified Wall: the third wall upgrade beside Revetments and Fort Walls, with its age, price and time yours to set. Its two cards (239 and 400) move into the tree",
+        "<strong class=\"color-accent-2\">NEW:</strong> Civ bonus card: <strong>Wonders construct 25% faster</strong>, a partner for the Wonders' +50 population",
+        "<strong class=\"color-accent-2\">NEW:</strong> The Fortified Palisade Wall, Fort Wall and City Wall can be edited like any wall in the tech tree: hit points, armour, cost and build time, under their upgrade's research",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> An AI playing a civ with Pastures builds them and researches their upgrades, in any civ's slot (the game's AI used Pastures only in the Khitans' slot)",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> The City Wall and City Gates have tooltips in game, and the tech tree viewer no longer draws the Fortified Palisade Wall over the Stone Wall",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Fort Walls</strong> after Revetments: Fortified Palisade Walls become the game's unused Fort Wall in the Castle Age (480 HP, 5 wood a piece) and Fort Gates rise to 800 HP. Revetments now sits in the tree under the Palisade Wall, crossed out until you switch it on",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Pastures</strong> in the tech tree, beside the Farm, with the Khitans' Mill upgrades",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Drop-off buildings.</strong> Let villagers drop resources at any building from its tree panel, as the Thracians drop at Castles and towers. A card can also free a villager job from dropping off at all, as Khmer farmers are",
@@ -1000,6 +1013,8 @@ def _run_build_job(job_id, sd, dat_path, civs_meta, ordered, replace_map, mod_na
                 "added_lines":       result.get("added_lines") or [],
                 # Drop-off buildings, for dropsites.json (civ_overrides.patch_dropsites).
                 "drop_offs":         result.get("drop_offs") or [],
+                # Its Pasture Mill upgrades, for the AI script (civ_overrides.patch_ai_pastures).
+                "pastures":          __import__("civ_overrides").pasture_ai(result),
                 "uu_name_sid":   uu_info["dll_name"] if uu_info else None,
                 "uu_desc_sid":   uu_info["dll_help"] if uu_info else None,
             }
@@ -1269,6 +1284,7 @@ def _run_build_job(job_id, sd, dat_path, civs_meta, ordered, replace_map, mod_na
         with contextlib.redirect_stdout(log_buf):
             data_zip = _build_combined_data_zip(dat, button_pngs, per_civ_tt, mod_name=mod_name,
                                                 dat_jsons=dat_jsons)
+            ai_stubs.update(ai_script_files(dat_path_obj, civs_overrides))   # the game's AI, patched (Pastures)
             ui_zip   = _build_combined_ui_zip(ai_stubs, button_pngs, combined_strings,
                                               mod_name=mod_name,
                                               lang_values=unique_lang_values,
@@ -1869,6 +1885,15 @@ def api_builder_custom_bonus_catalog():
         rel = f"aoe2techtree/img/Tech/{node.get('picture')}.png"
         techs.append({"id": tid, "name": name, "kind": "tech", "category": node.get("category", "other"),
                       "icon": url_for("static", filename=rel) if (static / rel).exists() else ""})
+    # Revetments and Fort Walls (#173): the tree's "+" makes them per civ, so a
+    # card names them by a placeholder the build swaps (added_lines.
+    # UPGRADE_CARD_TECHS), with Fortified Wall's picture as in the tree.
+    from added_lines import BUILDING_UPGRADES, UPGRADE_CARD_TECHS
+    wall = nodes.get(("tech", 194), {}).get("picture")
+    rel = f"aoe2techtree/img/Tech/{wall}.png"
+    for key, tid in UPGRADE_CARD_TECHS.items():
+        techs.append({"id": tid, "name": BUILDING_UPGRADES[key]["tech"], "kind": "tech", "category": "tc",
+                      "icon": url_for("static", filename=rel) if wall and (static / rel).exists() else ""})
     cat["techs"] = sorted(techs, key=lambda e: e["name"])
     cat["tech_categories"] = [{"id": k, "label": v} for k, v in _TECH_CATEGORIES.items()]
 
@@ -3108,12 +3133,13 @@ def api_unit_icon(unit_id: int):
     return send_file(cached, mimetype="image/webp", max_age=0)
 
 
-_PREVIEW_VERSION = "v6"        # bump when game_sprites' output changes;
+_PREVIEW_VERSION = "v7"        # bump when game_sprites' output changes;
                                # prune_caches() deletes the older folders
                                # (v2: kept blocks across a moved box — square holes;
                                #  v3: frames under 20 ms dropped — browsers slowed them;
                                #  v5: ships' kept blocks from the key — oar specks;
-                               #  v6: the scene's waypoint flag waves)
+                               #  v6: the scene's waypoint flag waves;
+                               #  v7: the scene doubles standard-graphics sprites)
 _PREVIEWS_WARMED: set[str] = set()
 
 
@@ -3804,7 +3830,9 @@ def api_builder_node_info():
     units = dat.civs[1].units
     if not (0 <= nid < len(units)) or units[nid] is None:
         return jsonify({"status": "error", "error": "unknown unit"}), 404
-    u = units[nid]
+    # A wall a building upgrade readies shows as the build leaves it (the
+    # City Wall's 4800 HP, not the unused unit's own).
+    u = co.upgraded_wall(dat, 1, nid) or units[nid]
     lines = _tree_lines(dat_path)
     # The upgrade that produces this unit (Cavalier for the Cavalier node).
     upgrade = None
@@ -3873,7 +3901,8 @@ def api_builder_node_info():
                      if u.type == 80 else None),
         # The game's own upgrades a "+" under this building offers (#141: Revetments).
         "building_upgrades": [{"id": k, **{f: v[f] for f in ("from", "to", "name", "tech", "age", "cost", "time", "summary")},
-                               "after": v.get("after"), "game": "template" in v}
+                               "after": v.get("after"), "game": "template" in v,
+                               "where": {109: "Town Center", 209: "University"}.get(v["at"], "Town Center")}
                               for k, v in __import__("added_lines").BUILDING_UPGRADES.items() if v["from"] == nid],
         # None: it houses others (a House, a Castle), or has no room to hold one.
         "pop": stats.get("pop"),

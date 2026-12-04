@@ -169,6 +169,24 @@ saved = [(t.class_id, round(t.work_value_1, 4), int(t.search_wait_time))
          for t in back.civs[SLOT].units[109].bird.tasks if t.action_type == 155]
 check("survives saving the DAT", saved == [(4, 0.15, 13)], saved)
 
+# #174: the Hippeus ships with Combat Ability 96 — 32 (auras on) and 64 (every
+# aura boosts the unit itself, near Polemarchs).  A card's regen aura on it
+# reached the Hippeus, not the villagers it named.  Its own inward auras and
+# bit 64 give way.
+dat = load_dat(str(dat_path))
+HIPPEUS = 2107
+check("the Hippeus ships with bits 32 and 64 and its own auras",
+      int(dat.civs[SLOT].units[HIPPEUS].type_50.break_off_combat) & 96 == 96 and len(auras(HIPPEUS, SLOT)) > 1)
+techs = build(SLOT, [card([{**AURA, "stat": "regen", "value": 30, "affects": "villagers", "range": 6}],
+                          target={"type": "unit", "id": HIPPEUS, "name": "Hippeus", "kind": "unit"})])
+hip = dat.civs[SLOT].units[HIPPEUS]
+mine = [(t.class_id, t.unit_id, int(t.search_wait_time), t.work_value_1) for t in auras(HIPPEUS, SLOT)]
+check("its own (Polemarch) auras are gone; only the card's, on the Villager class", mine == [(4, -1, 109, 30.0)], mine)
+check("bit 64 is off, so the aura points outward; 32 stays on",
+      int(hip.type_50.break_off_combat) & 96 == 32, hip.type_50.break_off_combat)
+sets = [cmd for t in techs for cmd in dat.effects[t.effect_id].effect_commands if int(cmd.c) == 63]
+check("...and no card command adds to it (32 + 32 would be 64)", not any(int(c.a) == HIPPEUS for c in sets), sets)
+
 # An aura and extra projectiles on one unit: both bits, neither wiping the other.
 dat = load_dat(str(dat_path))
 TOWER = {"type": "group", "id": "towers"}

@@ -27,8 +27,8 @@ from __future__ import annotations
 
 import copy
 
-from civ_appender import (CARD_UPGRADE_UNITS, FARM, KM_UNIT_CARDS, LINE_REPLACEMENTS, PASTURE, PASTURE_TECHS,
-                          REPLACEMENT_CARD_ALIASES, SIEGE_SHIP_REPLACEMENTS, _UNLOCK_UNIT_BONUSES)
+from civ_appender import (CARD_UPGRADE_UNITS, FARM, FORTIFIED_CHURCH, KM_UNIT_CARDS, LINE_REPLACEMENTS, MONASTERY,
+                          PASTURE, PASTURE_TECHS, REPLACEMENT_CARD_ALIASES, SIEGE_SHIP_REPLACEMENTS, _UNLOCK_UNIT_BONUSES)
 from civ_schema import RETIRED_INTO_TREE
 
 # Card -> the units it made trainable.  Replacements are REPLACEMENT_CARDS.
@@ -93,10 +93,16 @@ SEED_EXCLUDED_UNITS = frozenset(_SEEDED_BEFORE) | frozenset(
 
 # Card -> the tree's variant of a building (#162): Pastures is the Pasture in
 # the Farm's place, its Mill upgrades the Khitans' (civ_appender.PASTURE).
-BUILDING_CARDS: dict[int, tuple[int, int, dict]] = {356: (PASTURE, FARM, PASTURE_TECHS)}
+BUILDING_CARDS: dict[int, tuple[int, int, dict]] = {356: (PASTURE, FARM, PASTURE_TECHS),
+                                                    316: (FORTIFIED_CHURCH, MONASTERY, {})}   # #171
+
+# Card -> the tree's building upgrade it is (added_lines.BUILDING_UPGRADES):
+# City Walls, twice over in the catalog (KM's 239 and our 400), since 2.8.0.
+UPGRADE_TREE_CARDS: dict[int, str] = {239: "city_walls", 400: "city_walls"}
 
 RETIRED = frozenset(UNIT_CARDS) | frozenset(REPLACEMENT_CARDS) | frozenset(HERO_CARDS) | frozenset(LOOK_CARDS) \
-    | frozenset(UPGRADE_CARDS) | frozenset(RETIRED_INTO_TREE) | frozenset(BUILDING_CARDS)
+    | frozenset(UPGRADE_CARDS) | frozenset(RETIRED_INTO_TREE) | frozenset(BUILDING_CARDS) \
+    | frozenset(UPGRADE_TREE_CARDS)
 
 
 def _card_list(civ: dict) -> list | None:
@@ -213,6 +219,15 @@ def retire_cards(civ: dict, dat=None) -> list[str]:
             if tts is not None:
                 tts[:] = [techs.get(t, t) for t in tts]
             notes.append(f"Card {bid} is now in the tech tree (building {bld} in place of {gone})")
+        elif bid in UPGRADE_TREE_CARDS:
+            if not units:
+                continue                        # no tree: the card builds it (civ_appender.city_wall_commands)
+            key = UPGRADE_TREE_CARDS[bid]
+            ups = civ.setdefault("building_upgrades", [])
+            if not any(isinstance(e, dict) and e.get("id") == key for e in ups):
+                from civ_schema import norm_building_upgrades
+                ups.append(norm_building_upgrades([{"id": key}])[0])     # its age, cost and time
+            notes.append(f"Card {bid} is now in the tech tree ({key.replace('_', ' ')}, a building upgrade)")
         elif bid in HERO_CARDS:
             hero = HERO_CARDS[bid]
             have = (civ.get("hero_unit") or {}).get("base_unit_id")

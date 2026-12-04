@@ -1146,6 +1146,101 @@ _DROP_ATTRS = {"food": (0, 15, 16, 17), "wood": (1,), "stone": (2,), "gold": (3,
 _DROP_RES = {"food": 0, "wood": 1, "stone": 2, "gold": 3}
 
 
+# The game's AIs farm with Pastures only in the Khitans' slot: each script
+# decides it as it compiles, from the slot's civ symbol (civilizations.json's
+# data_name), inside `#load-if-defined KHITANS-CIV`.  A Pasture civ in any
+# other slot had an AI that never built one (a Discord report, 2026-12-04),
+# and a farming civ over the Khitans one that tried.  The Default AI is
+# Promi's (drs/gamedata_x2/PromiDE.per2 loads ai/Promisory/*): its constants
+# point the Mill upgrades at the Khitans' (1014-1012), and one Khitans-only
+# rule each builds Pastures (buildings.per) and researches their upgrades
+# (researches.per).  The elite and HD scripts instead rename `farm` to the
+# Pasture.  qa_35: patching only those two did nothing, nobody loads them by
+# default.  patch_ai_pastures rewrites all of them per slot; paths from _common.
+AI_SCRIPTS = ("ai/Promisory/customConstants.per", "ai/Promisory/buildings.per", "ai/Promisory/researches.per",
+              "drs/gamedata_x2/elite petersen constants.per2", "ai/AI (HD version).per")
+_KHITAN_MILL = (1014, 1013, 1012)            # ri-horse-collar, ri-heavy-plow, ri-crop-rotation
+_KHITANS_SLOT = 53
+_KHITANS_BLOCK = re.compile(r"#load-if-defined KHITANS-CIV\b(.*?)#end-if", re.S)
+_FARM_LINE = re.compile(r"[ \t]*\((?:defconst (?:ri-horse-collar 1014|ri-heavy-plow 1013|ri-crop-rotation 1012)"
+                        r"|defconst farm pasture)\)[^\n]*\n")
+_FARM_ELSE = re.compile(r"#load-if-not-defined KHITANS-CIV\s*\(defconst pasture farm\)\s*#end-if")
+_PASTURE_RULE = re.compile(r"\(defrule\b.*?\b(?:pasture|ri-horse-collar|ri-heavy-plow|ri-crop-rotation)\b", re.S)
+
+
+def pasture_ai(civ_result: dict) -> list[int] | None:
+    """This civ's own Pasture Mill upgrades, as the AI's ri-horse-collar,
+    ri-heavy-plow and ri-crop-rotation (bonus 356's copies of 1014-1012);
+    None for a civ that farms."""
+    remaps = ((civ_result or {}).get("bonus_results") or {}).get("tech_remaps") or {}
+    if not all(t in remaps for t in _KHITAN_MILL):
+        return None
+    return [remaps[t] for t in _KHITAN_MILL]
+
+
+def _pasture_slots(civ_list: list, civs_overrides: dict) -> dict[str, list[int]] | None:
+    """{civ symbol: its Mill upgrades} for every slot that farms with
+    Pastures in this mod, or None when that is just the game's (no custom
+    Pasture civ, the Khitans' slot not replaced)."""
+    slots: dict[int, list[int]] = {int(s): ov["pastures"] for s, ov in civs_overrides.items() if ov.get("pastures")}
+    # The Khitans keep theirs unless a civ of ours took the slot.
+    if _KHITANS_SLOT not in {int(s) for s in civs_overrides}:
+        slots[_KHITANS_SLOT] = list(_KHITAN_MILL)
+    if set(slots) == {_KHITANS_SLOT} and slots[_KHITANS_SLOT] == list(_KHITAN_MILL):
+        return None
+    return {civ_list[s]["data_name"]: slots[s] for s in sorted(slots)
+            if 0 <= s < len(civ_list) and civ_list[s].get("data_name")}
+
+
+def patch_ai_pastures(text: str, civ_list: list, civs_overrides: dict) -> str | None:
+    """An AI script with its Pastures per slot.  Constants: the farm lines
+    come out of every Khitans block (its other aliases stay) and one block
+    per Pasture slot takes their first place, with that civ's own Mill
+    upgrades and, where the game's had it, `farm` renamed; "every other civ
+    farms" names all those slots.  Rules: a Khitans block of Pasture rules
+    is repeated for each Pasture slot.  None when nothing changes, or the
+    script has neither shape."""
+    symbols = _pasture_slots(civ_list, civs_overrides)
+    if symbols is None:
+        return None
+    nl = "\r\n" if "\r\n" in text else "\n"
+    blocks = list(_KHITANS_BLOCK.finditer(text))
+    if any("#load-if" in m.group(1) for m in blocks):
+        return None
+    consts = [m for m in blocks if _FARM_LINE.search(m.group(1))]
+    rules = [m for m in blocks if m not in consts and _PASTURE_RULE.search(m.group(1))]
+    if not consts and not rules:
+        return None
+    if consts and len(_FARM_ELSE.findall(text)) > 1:
+        return None
+    renames = any("(defconst farm pasture)" in m.group(1) for m in consts)
+    mine = ["; Empire Forge: Pastures per slot, not only the Khitans' (civ_overrides.patch_ai_pastures)"]
+    for sym, (hc, hp, cr) in symbols.items():
+        mine += [f"#load-if-defined {sym}", f"(defconst ri-horse-collar {hc})", f"(defconst ri-heavy-plow {hp})",
+                 f"(defconst ri-crop-rotation {cr})"] + (["(defconst farm pasture)"] if renames else []) + ["#end-if"]
+    out, at = [], 0
+    for m in blocks:
+        if m not in consts and m not in rules:
+            continue
+        out.append(text[at:m.start()])
+        if m in consts:
+            if m is consts[0]:
+                out.append(nl.join(mine) + nl)
+            body = _FARM_LINE.sub("", m.group(1))
+            if body.strip():                     # its unit aliases stay the Khitans'
+                out.append(m.group(0).replace(m.group(1), body))
+        else:                                    # the same rules, for each Pasture slot
+            out.append("".join(f"#load-if-defined {sym}{m.group(1)}#end-if{nl}" for sym in symbols))
+        at = m.end()
+    out.append(text[at:])
+    result = "".join(out)
+    if consts:
+        farm_else = ([f"#load-if-not-defined {sym}" for sym in symbols] + ["(defconst pasture farm)"]
+                     + ["#end-if"] * len(symbols))
+        result = _FARM_ELSE.sub(lambda _: nl.join(farm_else), result, count=1)
+    return result
+
+
 def patch_dropsites(doc: dict, civs_overrides: dict) -> int:
     """dropsites.json for the drop-off buildings (#165).  The villagers' DAT
     drop-off list alone does nothing in game (qa_32: the Castle and Market were
@@ -1784,12 +1879,22 @@ def _apply_building_upgrades(dat, slot: int, overrides: dict, civ_def: dict, civ
         # One that comes after takes the button of the one it needs, which is
         # gone by then, as Fortified Wall follows Stone Wall (qa_32: a button
         # of its own landed under the Imperial Age's).
+        # Or the game tech it follows, whose button it takes (City Walls after
+        # Fortified Wall).
+        frees = spec.get("button_of")
         btn = made[after][1] if after else next(
+            (rl.button_id for rl in dat.techs[frees].research_locations if rl.location_id == spec["at"]), None) \
+            if frees is not None else next(
             (b for b in _ANY_BUTTONS if b not in used and (b - 1) % 20 >= 5), None)
         if btn is None:
             warnings.append(f"{spec['tech']}: no free button at the Town Center, so it was left out.")
             continue
-        if "effect" in spec:
+        if spec.get("city_walls"):
+            from civ_appender import city_wall_commands
+            names = civ_result.setdefault("bonus_results", {}).setdefault("extra_unit_strings", [])
+            cmds = city_wall_commands(dat, slot, names)
+            civ_result.setdefault("renamed_units", {})[spec["to"]] = names[-1]["sid"]
+        elif "effect" in spec:
             cmds = [deepcopy(c) for c in dat.effects[spec["effect"]].effect_commands]
         else:
             cmds = [EffectCommand(type=3, a=a, b=spec["to"], c=-1, d=0.0) for a in spec["upgrades"]]
@@ -1819,8 +1924,9 @@ def _apply_building_upgrades(dat, slot: int, overrides: dict, civ_def: dict, civ
                           button=btn, research_time=e["time"], icon_id=dat.techs[194].icon_id,
                           lang_name=name_sid, lang_desc=name_sid + 1000, lang_help=name_sid + 21000,
                           hot_key_id=_hotkey(_grid_hotkeys(dat), spec["at"], btn, -1))
-        if after:
-            tech.required_techs = (AGE_TECHS[e["age"]], made[after][0], -1, -1, -1, -1)
+        need = made[after][0] if after else spec.get("needs")
+        if need is not None:
+            tech.required_techs = (AGE_TECHS[e["age"]], need, -1, -1, -1, -1)
             tech.required_tech_count = 2
         tech.resource_costs = _costs({_RES[r]: a for r, a in e["cost"].items()})
         tid = _append_tech(dat, tech)
@@ -1828,8 +1934,41 @@ def _apply_building_upgrades(dat, slot: int, overrides: dict, civ_def: dict, civ
         taken.add(btn)
         done.append({"id": e["id"], "tech": tid, "from": spec["from"], "to": spec["to"],
                      "name": spec["name"], "age": e["age"], "at": spec["at"]})
-        print(f"       {spec['tech']}: {spec['name']} at the Town Center (age {e['age']}), tech {tid}")
+        print(f"       {spec['tech']}: {spec['name']} at building {spec['at']} (age {e['age']}), tech {tid}")
     return len(done)
+
+
+def retarget_upgrade_cards(dat, civ_result: dict) -> int:
+    """A custom bonus card on Revetments or Fort Walls (#173) was built before
+    their techs existed, naming added_lines.UPGRADE_CARD_TECHS' placeholder:
+    point its cost and time commands at this civ's own tech, or drop them
+    when the tree has no such upgrade — a command on a tech id the game
+    doesn't have must never reach it.  Cards are built per civ just before
+    this, so any placeholder left is this civ's.  Returns commands changed."""
+    from added_lines import BUILDING_UPGRADES, UPGRADE_CARD_TECHS
+    made = {UPGRADE_CARD_TECHS[d["id"]]: d["tech"] for d in civ_result.get("building_upgrades", [])
+            if d["id"] in UPGRADE_CARD_TECHS}
+    key_of = {v: k for k, v in UPGRADE_CARD_TECHS.items()}
+    changed, missing = 0, set()
+    for eff in dat.effects:
+        cmds = getattr(eff, "effect_commands", None)
+        if not cmds or not any(c.type in (101, 103) and c.a in key_of for c in cmds):
+            continue
+        kept = []
+        for c in cmds:
+            if c.type in (101, 103) and c.a in key_of:
+                changed += 1
+                if c.a not in made:
+                    missing.add(key_of[c.a])
+                    continue
+                c.a = made[c.a]
+            kept.append(c)
+        eff.effect_commands = kept
+    for key in sorted(missing):
+        civ_result.setdefault("warnings", []).append(
+            f"A custom bonus changes {BUILDING_UPGRADES[key]['tech']}, but this civ's tree doesn't have it, "
+            f"so that part does nothing. Add it from the tech tree's \"+\".")
+    return changed
 
 
 def _ready_wall(dat, slot: int, spec: dict, civ_result: dict) -> None:
@@ -1841,16 +1980,7 @@ def _ready_wall(dat, slot: int, spec: dict, civ_result: dict) -> None:
                               _help_sid)
     from build_civ import rich_unit_tooltip
     w, unit = spec["wall"], dat.civs[slot].units[spec["to"]]
-    unit.hit_points = w["hp"]
-    for a in unit.type_50.armours:
-        if a.class_ in w["armour"]:
-            a.amount = w["armour"][a.class_]
-    unit.type_50.displayed_melee_armour = w["armour"][4]
-    unit.creatable.displayed_pierce_armour = w["armour"][3]
-    res = {_RES_IDS[r]: a for r, a in w["cost"].items()}
-    for rc in unit.creatable.resource_costs:
-        if rc.type in res:
-            rc.amount = res.pop(rc.type)
+    _wall_stats(unit, w)
     sid = _editor_sid(dat)
     _OWN_STRING_NAMES[sid] = spec["name"]
     unit.language_dll_name, unit.language_dll_creation, unit.language_dll_help = (
@@ -1868,6 +1998,39 @@ def _ready_wall(dat, slot: int, spec: dict, civ_result: dict) -> None:
 
 
 _RES_IDS = {"food": 0, "wood": 1, "stone": 2, "gold": 3}
+
+
+def _wall_stats(unit, w: dict) -> None:
+    """A `wall` spec's HP, armour and price on the unit (the Fort Wall's)."""
+    unit.hit_points = w["hp"]
+    for a in unit.type_50.armours:
+        if a.class_ in w["armour"]:
+            a.amount = w["armour"][a.class_]
+    unit.type_50.displayed_melee_armour = w["armour"][4]
+    unit.creatable.displayed_pierce_armour = w["armour"][3]
+    res = {_RES_IDS[r]: a for r, a in w["cost"].items()}
+    for rc in unit.creatable.resource_costs:
+        if rc.type in res:
+            rc.amount = res.pop(rc.type)
+
+
+def upgraded_wall(dat, slot: int, uid: int):
+    """A copy of the wall a building upgrade readies (the Fort Wall, the City
+    Wall) as the build leaves it, for the tree editor's stats; None for any
+    other unit."""
+    from copy import deepcopy
+    from added_lines import BUILDING_UPGRADES
+    spec = next((v for v in BUILDING_UPGRADES.values() if v["to"] == uid), None)
+    if spec is None:
+        return None
+    units = dat.civs[slot].units
+    unit = deepcopy(units[uid])
+    if spec.get("wall"):
+        _wall_stats(unit, spec["wall"])
+    elif spec.get("city_walls"):
+        from civ_appender import ready_city_wall
+        ready_city_wall(unit, units[spec["from"]])
+    return unit
 
 
 def _gates_to_fort_gates(dat, slot: int, gates: dict, cmds: list, civ_result: dict) -> list:
@@ -1951,6 +2114,13 @@ def apply_civ_with_overrides(dat, civ_def: dict, slot: int,
     _apply_age_moves(dat, slot, overrides, civ_result)
     _apply_node_needs(dat, slot, overrides, civ_result)
     _apply_building_upgrades(dat, slot, overrides, civ_def, civ_result)
+    # Those ready their walls (the City Wall's 4800 HP) over the edits above;
+    # the tree's edits on one come after, so they win.
+    walls = {str(d["to"]) for d in civ_result.get("building_upgrades", [])}
+    own = {k: v for k, v in (overrides.get("unit_edits") or {}).items() if str(k) in walls}
+    if own:
+        _apply_unit_edits(dat, slot, {"unit_edits": own})
+    retarget_upgrade_cards(dat, civ_result)
     _apply_unit_skins(dat, slot, overrides, civ_result)
     _apply_unit_names(dat, slot, overrides, civ_result, uu_info)
     from civ_appender import refresh_mercenary_unit

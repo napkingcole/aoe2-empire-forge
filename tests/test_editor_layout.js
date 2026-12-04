@@ -51,6 +51,10 @@ const CAMP_TECHS = [202, 203, 221, 14, 13, 12, 55, 182, 278, 279].sort((a, b) =>
 const TECH_HOME = { 202: 562, 203: 562, 221: 562, 14: 68, 13: 68, 12: 68,
                     55: 584, 182: 584, 278: 584, 279: 584 };
 
+// The Fortified Church's swap (#171) takes the Monastery's techs.
+const MONASTERY = 104;
+const MONASTERY_TECHS = [45, 46, 230, 231, 233, 252, 316, 319, 438, 439, 441];
+
 const loadTree = (name) =>
   JSON.parse(fs.readFileSync(path.join(ROOT, `static/aoe2techtree/data/trees/${name}.json`), 'utf8'));
 
@@ -124,7 +128,8 @@ for (const s of T.SWAPS) {
   const selected = [s.id, ...CAMPS.filter(c => !s.replaces.includes(c))];
   const tree = render('FULL', selected);
   auditLayout(tree, `FULL ${s.label}`);
-  const want = CAMP_TECHS.filter(n => s.replaces.includes(TECH_HOME[n]));
+  const want = [...CAMP_TECHS, ...MONASTERY_TECHS].filter(n => s.replaces.includes(TECH_HOME[n] || MONASTERY))
+                                                .sort((a, b) => a - b);
   check(`${s.label} owns exactly the techs it replaces`,
         JSON.stringify(techsIn(tree, s.id)) === JSON.stringify(want), JSON.stringify(techsIn(tree, s.id)));
   check(`${s.label}: replaced camps emptied`,

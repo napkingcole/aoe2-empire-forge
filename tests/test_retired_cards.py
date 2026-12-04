@@ -28,7 +28,7 @@ def check(label, cond, extra=""):
         print(f"  FAIL {label}" + (f" — {extra}" if extra else ""))
 
 
-from retired_cards import (BUILDING_CARDS, HERO_CARDS, LOOK_CARDS, REPLACEMENT_CARDS, RETIRED,  # noqa: E402
+from retired_cards import (BUILDING_CARDS, UPGRADE_TREE_CARDS, HERO_CARDS, LOOK_CARDS, REPLACEMENT_CARDS, RETIRED,  # noqa: E402
                            TREE_VERSION, UNIT_CARDS, UPGRADE_CARDS, retire_cards)
 
 # The audit (memory: project_unlock_cards_retirement), by group.
@@ -39,6 +39,8 @@ AUDIT_RETIRED = {
     53, 286, 308, 309, 310,                                # upgrades past a line's end
     457,                                                   # Palintonon
     356,                                                   # Pastures: the Pasture in the tree (#162)
+    316,                                                   # the Fortified Church in the tree (#171)
+    239, 400,                                              # City Walls, a building upgrade in the tree
     282, 307, 416, 314, 417, 456, 362, 402,                # replacements (step 3)
 }
 STILL_CARDS = {103, 332, 360, 99, 283, 352, 221, 300}     # earlier-age cards: kept
@@ -93,6 +95,9 @@ def home_of(bid, d):
         bld, gone, _ = BUILDING_CARDS[bid]
         b = set(d["tree"].get("buildings") or [])
         return "tree" if bld in b and gone not in b else None
+    if bid in UPGRADE_TREE_CARDS:
+        return "building upgrade" if any(e.get("id") == UPGRADE_TREE_CARDS[bid]
+                                         for e in d.get("building_upgrades") or []) else None
     return None
 
 

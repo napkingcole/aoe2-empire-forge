@@ -70,8 +70,8 @@ SLOT, PALISADE, FORT_PALISADE, TC = 1, 72, 119, 109
 units, buildings, techs = json.loads(civ_file.read_text(encoding="utf-8"))["tree"]
 
 
-def build(blds, ups):
-    draft = to_draft({"format": FORMAT_KEY, "alias": "Wallers", "tree_version": TREE_VERSION, "architecture": 2,
+def build(blds, ups, unit_edits=None):
+    draft = to_draft({"unit_edits": unit_edits or {}, "format": FORMAT_KEY, "alias": "Wallers", "tree_version": TREE_VERSION, "architecture": 2,
                       "language": 0, "bonuses": [], "team_bonuses": [], "custom_bonuses": [],
                       "unique_unit": {"km_idx": 11},
                       "castle_ut": {"mode": "vanilla", "effects": [{"id": 3, "multiplier": 1}]},
@@ -200,6 +200,121 @@ if len(done) == 2:
 _, _, r3 = build(buildings, [{"id": "fort_walls"}])
 check("Fort Walls without Revetments: left out, with a warning", not r3.get("building_upgrades")
       and any("needs Revetments" in w for w in r3.get("warnings") or []), r3.get("warnings"))
+
+print("\n=== City Walls in the tree (cards 239/400 until 2.8.0) ===")
+from retired_cards import retire_cards                       # noqa: E402
+civ = {"bonuses": [{"id": 400, "multiplier": 1}, {"id": 239, "multiplier": 1}, {"id": 1, "multiplier": 1}],
+       "tree_version": TREE_VERSION, "tree": {"units": [83], "buildings": [155], "techs": [194]}}
+retire_cards(civ)
+check("cards 239 and 400 move into the tree as one City Walls upgrade, with its age, price and time",
+      [e["id"] for e in civ["bonuses"]] == [1]
+      and civ.get("building_upgrades") == [{"id": "city_walls", "age": 4, "cost": {"stone": 350}, "time": 50}],
+      (civ["bonuses"], civ.get("building_upgrades")))
+bare = {"bonuses": [{"id": 400, "multiplier": 1}]}
+retire_cards(bare)
+check("...a civ with no tree keeps the card, which builds it", [e["id"] for e in bare["bonuses"]] == [400])
+dat, civ_def, r = build(buildings, [{"id": "city_walls"}])
+cwu = next((b for b in r.get("building_upgrades") or [] if b["id"] == "city_walls"), None)
+check("built", cwu is not None, r.get("warnings"))
+if cwu:
+    t = dat.techs[cwu["tech"]]
+    fw = dat.techs[194]
+    check("a tech of this civ's own at the University, on Fortified Wall's button, after it in the Imperial Age",
+          t.civ == SLOT and [(rl.location_id, rl.button_id, rl.research_time) for rl in t.research_locations]
+          == [(209, fw.research_locations[0].button_id, 50)] and tuple(t.required_techs[:2]) == (103, 194)
+          and t.required_tech_count == 2, ([(rl.location_id, rl.button_id) for rl in t.research_locations], t.required_techs))
+    check("350 stone", [(c.type, c.amount) for c in t.resource_costs if c.type >= 0] == [(2, 350)])
+    cmds = {(c.type, int(c.a), int(c.b)) for c in dat.effects[t.effect_id].effect_commands}
+    check("both wall tiers and all 16 gate pieces upgrade into the City ones (34)",
+          len(cmds) == 34 and (3, 117, 370) in cmds and (3, 155, 370) in cmds and (3, 488, 1582) in cmds, len(cmds))
+    U = dat.civs[SLOT].units
+    check("this civ's City Wall is buildable from the Villager's wall slot, five angles, no damage stages",
+          [(tl.unit_id, tl.button_id) for tl in U[370].creatable.train_locations][:1]
+          == [(tl.unit_id, tl.button_id) for tl in U[155].creatable.train_locations][:1]
+          and U[370].building.construction_graphic_id == U[155].building.construction_graphic_id
+          and not U[370].damage_graphics)
+    check("another civ's City Wall is the game's", not dat.civs[2].units[370].creatable.train_locations
+          or dat.civs[2].units[370].creatable.train_locations[0].unit_id != 118)
+    game_json = Path(dat_path).parent / "CivTechTrees" / "BRITONS.json"
+    with contextlib.redirect_stdout(io.StringIO()):
+        out = json.loads(_patch_per_civ_techtree(game_json, civ_def, dat, SLOT, r))
+    node = next((n for n in out["civ_techs_buildings"] if n.get("Node ID") == 370), None)
+    res = next((n for n in out["civ_techs_units"] if n.get("Node ID") == cwu["tech"]), None)
+    check("F2: City Wall under the Fortified Wall, needing the tech; City Walls at the University",
+          node is not None and node["Building upgraded from ID"] == 155 and node["Age ID"] == 4
+          and node["Prerequisite IDs"][0] == cwu["tech"] and res is not None and res["Building ID"] == 209, (node, res))
+
+print("\n=== all three, the F2 tree and the walls' own edits (qa_34) ===")
+dat, civ_def, r = build(buildings, [{"id": "revetments"}, {"id": "fort_walls"}, {"id": "city_walls"}],
+                        {"370": {"hp": 6000}, "2678": {"hp": 700}})
+U = dat.civs[SLOT].units
+check("built, all three", len(r.get("building_upgrades") or []) == 3, r.get("warnings"))
+check("an edit on the City Wall and the Fort Wall wins over what the upgrade sets",
+      U[370].hit_points == 6000 and U[2678].hit_points == 700, (U[370].hit_points, U[2678].hit_points))
+strings = {e["sid"]: e for e in (r.get("bonus_results") or {}).get("extra_unit_strings") or []}
+check("the City Wall has a name of our own with a build tooltip (the game has none: blank in F2)",
+      U[370].language_dll_name in strings and "City Wall" in strings[U[370].language_dll_name]["help_text"]
+      and strings[U[370].language_dll_name]["ext_sid"] == U[370].language_dll_name + 21000,
+      strings.get(U[370].language_dll_name))
+check("the City Gates take the Fortified Gate's tooltip", all(
+    U[1579 + i].language_dll_help == U[g].language_dll_help
+    for i, g in enumerate((63, 67, 80, 488, 85, 90, 92, 491, 660, 662, 664, 666, 668, 670, 672, 674))))
+with contextlib.redirect_stdout(io.StringIO()):
+    out = json.loads(_patch_per_civ_techtree(Path(dat_path).parent / "CivTechTrees" / "BRITONS.json",
+                                             civ_def, dat, SLOT, r))
+order = [n["Node ID"] for n in out["civ_techs_buildings"]]
+walls = [i for i in order if i in (72, 792, 487, 117, 155, 370, 119, 2678)]
+check("F2: City Wall in the stone walls' stack, then the Fortified Palisade Wall and Fort Wall in a column "
+      "of their own (the game starts one when the age goes back)",
+      walls == [72, 792, 487, 117, 155, 370, 119, 2678] and order.index(2678) + 1 == order.index(82), order)
+node = next(n for n in out["civ_techs_buildings"] if n["Node ID"] == 370)
+check("F2: the City Wall's tooltip is its own name + 100000",
+      node["Name String ID"] == U[370].language_dll_name and node["Help String ID"] == U[370].language_dll_name + 100000)
+
+print("\n=== custom bonus cards on the upgrades (#173) ===")
+# The techs are made after the cards, so a card names a placeholder
+# (added_lines.UPGRADE_CARD_TECHS) that the build swaps for the civ's own.
+import custom_bonus as cb                                    # noqa: E402
+from added_lines import UPGRADE_CARD_TECHS                   # noqa: E402
+REV, FW = UPGRADE_CARD_TECHS["revetments"], UPGRADE_CARD_TECHS["fort_walls"]
+cards = cb.normalize([
+    {"targets": [{"type": "tech", "id": REV, "name": "Revetments"}],
+     "effects": [{"attr": "tech_cost", "op": "add", "value": -100, "resource": "food"}]},
+    {"targets": [{"type": "tech", "id": FW, "name": "Fort Walls"}], "effects": [{"attr": "free", "op": "set"}]},
+])
+check("the cards keep their placeholder targets", len(cards) == 2, cards)
+
+
+def build_cards(ups):
+    draft = to_draft({"format": FORMAT_KEY, "alias": "Wallers", "tree_version": TREE_VERSION, "architecture": 2,
+                      "language": 0, "bonuses": [], "team_bonuses": [], "custom_bonuses": cards,
+                      "unique_unit": {"km_idx": 11},
+                      "castle_ut": {"mode": "vanilla", "effects": [{"id": 3, "multiplier": 1}]},
+                      "imperial_ut": {"mode": "vanilla", "effects": [{"id": 12, "multiplier": 1}]},
+                      "tree": {"units": units, "buildings": buildings, "techs": techs}, "building_upgrades": ups})
+    d = load_dat(str(dat_path))
+    with contextlib.redirect_stdout(io.StringIO()):
+        res, _ = apply_civ_with_overrides(d, _draft_to_civ_def(draft), SLOT, draft)
+    tech_cmds = [(c.type, int(c.a), int(c.b), int(c.c), c.d) for e in d.effects if e
+                 for c in e.effect_commands if c.type in (101, 103)]
+    return d, res, tech_cmds
+
+
+d4, r4, cmds4 = build_cards([{"id": "revetments"}, {"id": "fort_walls"}])
+own = {x["id"]: x["tech"] for x in r4.get("building_upgrades") or []}
+check("no placeholder reaches the game", not any(a in (REV, FW) for _, a, *_ in cmds4),
+      [c for c in cmds4 if c[1] in (REV, FW)])
+check("Revetments -100 food lands on the civ's own Revetments (150 food -> 50), and on nothing else",
+      [c for c in cmds4 if c[1] == own.get("revetments")] == [(101, own.get("revetments"), 0, 1, -100.0)],
+      [c for c in cmds4 if c[1] == own.get("revetments")])
+check("Fort Walls free and instant on the civ's own Fort Walls",
+      {(101, own.get("fort_walls"), r, 0, 0.0) for r in range(4)} | {(103, own.get("fort_walls"), -1, 0, 0.0)}
+      <= set(cmds4), [c for c in cmds4 if c[1] == own.get("fort_walls")])
+d5, r5, cmds5 = build_cards([{"id": "revetments"}])
+check("without Fort Walls in the tree, its card's commands are dropped, with a warning",
+      not any(a in (REV, FW) for _, a, *_ in cmds5)
+      and any("Fort Walls" in w and "tree doesn't have it" in w for w in r5.get("warnings") or []),
+      r5.get("warnings"))
 
 print("\n=== a civ with no Palisade Walls ===")
 _, _, r2 = build([b for b in buildings if b != PALISADE], [{"id": "revetments"}])

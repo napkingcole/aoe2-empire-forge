@@ -82,7 +82,24 @@ BUILDING_UPGRADES: dict[str, dict] = {
                             "(480 HP), and makes your Fort Gates stronger (800 HP).",
                    "summary": "every Fortified Palisade Wall becomes a Fort Wall (480 HP, 3/7 armour, "
                               "5 wood a piece), and every Fort Gate goes to 800 HP. Needs Revetments"},
+    # The game's unused City Wall (cards 239 and 400 until 2.8.0, which move
+    # here): researched at the University after Fortified Wall (194), on the
+    # button that frees; civ_appender.city_wall_commands readies the wall and
+    # its 16 gate pieces and upgrades both tiers into them.
+    "city_walls": {"from": 155, "to": 370, "at": 209, "needs": 194, "button_of": 194, "city_walls": True,
+                   "name": "City Wall", "tech": "City Walls",
+                   "age": 4, "cost": {"stone": 350}, "time": 50,
+                   "hover": "Upgrades your Stone and Fortified Walls and Gates to City Walls and Gates "
+                            "(4800 HP, 16 armour).",
+                   "summary": "every Stone and Fortified Wall becomes a City Wall (4800 HP, 16/16 armour, "
+                              "5 stone a piece), and every gate a City Gate. Needs Fortified Wall"},
 }
+# Tech ids a custom bonus card names these upgrades by (#173): their techs
+# are made at build time (civ_overrides._apply_building_upgrades), after the
+# cards, so a card carries a placeholder that civ_overrides.retarget_upgrade_cards
+# swaps for this civ's own tech, or drops when the tree has no such upgrade.
+# Past every tech id the game ships, and inside an effect command's 16 bits.
+UPGRADE_CARD_TECHS = {"revetments": 32001, "fort_walls": 32002, "city_walls": 32003}
 _AGE_OF_TECH = {v: k for k, v in AGE_TECHS.items()}
 ELITE_UPGRADE_ICON = 105                         # the gold medal every elite UU tech uses
 # An upgrade's default cost and time when the role has no vanilla upgrade at

@@ -510,6 +510,37 @@ def dat_json_files(dat_path, civs_overrides: dict,
     return out
 
 
+def ai_script_files(dat_path, civs_overrides: dict) -> dict[str, bytes]:
+    """The game's AI scripts, patched for this mod's civs, keyed by their
+    path in the mod — for the UI mod: qa_35 (2026-12-04) saw the Default
+    AI load them from there.  Today only the Pastures
+    (civ_overrides.patch_ai_pastures), and only when some slot farms
+    differently from the game's."""
+    from build_civ import _find_adjacent_json
+    from civ_overrides import AI_SCRIPTS, patch_ai_pastures
+    out: dict[str, bytes] = {}
+    base_civs = _find_adjacent_json(Path(dat_path), "civilizations.json") if civs_overrides else None
+    if base_civs is None or not base_civs.exists():
+        return out
+    civ_list = json.loads(base_civs.read_text(encoding="utf-8")).get("civilization_list", [])
+    for rel in AI_SCRIPTS:
+        ai_path = base_civs.parent.parent / rel
+        if not ai_path.exists():
+            continue
+        try:
+            patched = patch_ai_pastures(ai_path.read_bytes().decode("latin-1"), civ_list, civs_overrides)
+        except Exception as e:                               # noqa: BLE001
+            print(f"  WARNING: Could not patch {ai_path.name}: {e}")
+            continue
+        if patched is not None:
+            out[f"resources/_common/{rel}"] = patched.encode("latin-1")
+            print(f"  {ai_path.name}: Pastures for slot(s) "
+                  f"{sorted(int(s) for s, ov in civs_overrides.items() if ov.get('pastures')) or 'none'}")
+    if not out and any(ov.get("pastures") for ov in civs_overrides.values()):
+        print("  WARNING: no AI script of the shape we know; the AI of a Pasture civ won't build Pastures")
+    return out
+
+
 def _build_combined_data_zip(dat,
                               button_pngs: dict[str, bytes],
                               per_civ_tt: dict[str, bytes],
@@ -885,6 +916,8 @@ def build_mod(config_path: Path, dat_path: Path, out_path: Path) -> None:
             "added_lines":       civ_result.get("added_lines") or [],
             # Drop-off buildings, for dropsites.json (civ_overrides.patch_dropsites).
             "drop_offs":         civ_result.get("drop_offs") or [],
+            # Its Pasture Mill upgrades, for the AI script (civ_overrides.patch_ai_pastures).
+            "pastures":          __import__("civ_overrides").pasture_ai(civ_result),
             "uu_name_sid":   uu_info["dll_name"] if uu_info else None,
             "uu_desc_sid":   uu_info["dll_help"] if uu_info else None,
         }
@@ -1207,6 +1240,7 @@ def build_mod(config_path: Path, dat_path: Path, out_path: Path) -> None:
     data_zip = _build_combined_data_zip(dat, button_pngs, per_civ_tt, mod_name=mod_name,
                                          dat_jsons=dat_jsons)
     unique_lang_values = {lang_val for _, lang_val in lang_assignments}
+    ai_stubs.update(ai_script_files(dat_path, civs_overrides))       # the game's AI, patched (Pastures)
     ui_zip   = _build_combined_ui_zip(ai_stubs, button_pngs, combined_strings, mod_name=mod_name,
                                       lang_values=unique_lang_values, dat_path=dat_path,
                                       icon_ids={ov.get("icon_id") for ov in civs_overrides.values()})
