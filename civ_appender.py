@@ -4312,6 +4312,12 @@ def _upgrade_line(neighbours: dict[int, set[int]], unit_id: int) -> set[int]:
 _AURA_ACTION = 155
 _CARAVANSERAI = 1754
 _AURA_MULTIPLY, _AURA_SHOWN = 1, 2 | 4 | 32
+# Combat Ability bit 64 turns every aura on the unit inward, to boost itself
+# (the Monaspa; the Hoplites, Hippeus and Pattiyodha ship with it): the bit is
+# the unit's, not a task's, so a card's aura there reached the unit, not the
+# villagers it named (#174).  Ours point outward, so a unit taking one drops
+# its own inward auras and the bit.
+_SELF_AURA_BIT = 64
 
 
 def aura_aims(target: dict, line_of, resolve) -> list[tuple[int, int]]:
@@ -4348,11 +4354,16 @@ def drop_dormant_auras(unit) -> None:
     Center's +15 HP/min, a Chu Ko Nu's hero aura.  Bit 32 wakes all of them,
     so a unit that lacks it drops them before ours go on."""
     import custom_bonus
-    if int(unit.type_50.break_off_combat or 0) & custom_bonus._AURA_BIT:
+    ca = int(unit.type_50.break_off_combat or 0)
+    if ca & custom_bonus._AURA_BIT and not ca & _SELF_AURA_BIT:
         return
+    if ca & _SELF_AURA_BIT:
+        print(f"       Unit {unit.id}: its own auras boosted itself (Combat Ability 64); "
+              "they give way to the new one, which reaches the units it names (#174)")
     unit.bird.tasks[:] = [t for t in unit.bird.tasks if t.action_type != _AURA_ACTION]
     for k, t in enumerate(unit.bird.tasks):
         t.id = k
+    unit.type_50.break_off_combat = ca & ~_SELF_AURA_BIT
 
 
 def _aura_template(dat: DatFile):
@@ -4716,20 +4727,17 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
         if cleared is None:
             cleared = dat._ef_aura_cleared = set()
         for uid in ids:
-            tasks = units[uid].bird.tasks
             # Sources often carry auras the game keeps switched off — the Town
             # Center's +15 HP/min, a Chu Ko Nu's hero aura, the Ports' before
             # Delian League.  The bit wakes all of them, so this civ's copy
             # drops them first: only the aura on the card comes on.  Once per
             # source, or a second card would drop the first's.
-            if not int(units[uid].type_50.break_off_combat or 0) & custom_bonus._AURA_BIT \
-                    and (civ_index, uid) not in cleared:
-                tasks[:] = [t for t in tasks if t.action_type != _AURA_ACTION]
-                for k, t in enumerate(tasks):
-                    t.id = k
+            # A unit whose auras boost itself (bit 64) gives them up too (#174).
+            if (civ_index, uid) not in cleared:
+                drop_dormant_auras(units[uid])
             cleared.add((civ_index, uid))
             add_aura_tasks(units[uid], template, eff, aims)
-            ca = int(units[uid].type_50.break_off_combat or 0) | custom_bonus._AURA_BIT
+            ca = (int(units[uid].type_50.break_off_combat or 0) | custom_bonus._AURA_BIT) & ~_SELF_AURA_BIT
             out.append((uid, ca))
         reg[key] = out
         return out
