@@ -1168,6 +1168,18 @@ function _toggleNode(item, element_height) {
 
     const key = _useTypeKey(item.use_type);
     if (!key) return;
+    // A building upgrade's node is placed with the layout, under its building
+    // while that is on (_applyBuildingUpgrades): when a click turns such a
+    // building on or off, lay the tree out again, or Revetments stayed hidden
+    // until the editor was reopened (#175: a new civ after Disable All).
+    const upgradeHomes = () => Object.keys(_BUILDING_UPGRADES).map(Number)
+        .filter(id => _localtree.buildings.includes(id)).join();
+    const homesBefore = upgradeHomes();
+    _toggleSelection(item, key, element_height);
+    if (upgradeHomes() !== homesBefore) _refreshAfterVariantChange();
+}
+
+function _toggleSelection(item, key, element_height) {
     const arr = _localtree[key];
     const idx = arr.indexOf(item.node_id);
     if (idx === -1) {
