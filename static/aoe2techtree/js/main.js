@@ -1744,6 +1744,11 @@ const _SIEGE_ONLY_BUILDINGS = new Set([82]);
 const _BUILDING_UPGRADES = {
     72: { id: 'revetments', to: 119, name: 'Fortified Palisade Wall', picture: 30, age: 2 },
     119: { id: 'fort_walls', to: 2678, name: 'Fort Wall', picture: 30, age: 3, after: 'revetments' },
+    // City Walls (cards 239/400 until 2.8.0): the game's City Wall, after
+    // Fortified Wall at the University.  Its picture is the Fortified Wall's,
+    // as its icon is.  Stacked under the Fortified Wall, as the upgrade after it
+// (the user, 2026-12-04), the way Fort Wall stacks under Revetments' wall.
+    155: { id: 'city_walls', to: 370, name: 'City Wall', picture: 32, age: 4, stack: true },
 };
 window._ttBuildingUpgrades = _BUILDING_UPGRADES;
 
@@ -1756,13 +1761,13 @@ function _applyBuildingUpgrades(treeData) {
         const from = Number(fromKey);
         const bu = added.find(b => b.id === spec.id);
         if (!bu && !_canEdit) continue;
-        const age = bu ? bu.age : spec.age;
+        const age = (bu && bu.age) || spec.age;            // a bare {id} (a retired card) has none
         const at = treeData.buildings.findIndex(b => b.node_id === from && b.use_type === 'Building');
         if (at < 0) continue;
         const parent = treeData.buildings[at];
         // Under an upgrade node, drawn whenever that is (crossed out with it).
         if (!parent.bupgrade && _canEdit && !_isSelected(parent)) continue;
-        if (parent.bupgrade) {
+        if (parent.bupgrade || spec.stack) {
             treeData.buildings.splice(at + 1, 0, {
                 age_id: age, building_id: spec.to, building_in_new_column: null, stack_under: true,
                 building_upgraded_from_id: from, help_string_id: -1, id: `Building_${spec.to}_${spec.to}`,

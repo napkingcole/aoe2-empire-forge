@@ -242,6 +242,7 @@ CHANGELOG: dict[str, list[str]] = {
         "<strong class=\"color-accent-2\">BUG FIX:</strong> An aura on the Hoplite, Hippeus or Pattiyodha boosted the unit itself, not the units it named: their own self-boosting auras now give way to yours",
         "<strong class=\"color-accent-2\">BUG FIX:</strong> Turning the Palisade Wall back on in the tech tree (after Disable All, say) shows Revetments and Fort Walls again without reopening the editor",
         "<strong class=\"color-accent-2\">BUG FIX:</strong> City Walls no longer turn to face one way when damaged: they show no damage stages, as in the scenario editor",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>City Walls</strong> in the tech tree, under the Fortified Wall: the third wall upgrade beside Revetments and Fort Walls, with its age, price and time yours to set. Its two cards (239 and 400) move into the tree",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Fort Walls</strong> after Revetments: Fortified Palisade Walls become the game's unused Fort Wall in the Castle Age (480 HP, 5 wood a piece) and Fort Gates rise to 800 HP. Revetments now sits in the tree under the Palisade Wall, crossed out until you switch it on",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Pastures</strong> in the tech tree, beside the Farm, with the Khitans' Mill upgrades",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Drop-off buildings.</strong> Let villagers drop resources at any building from its tree panel, as the Thracians drop at Castles and towers. A card can also free a villager job from dropping off at all, as Khmer farmers are",
@@ -3891,7 +3892,8 @@ def api_builder_node_info():
                      if u.type == 80 else None),
         # The game's own upgrades a "+" under this building offers (#141: Revetments).
         "building_upgrades": [{"id": k, **{f: v[f] for f in ("from", "to", "name", "tech", "age", "cost", "time", "summary")},
-                               "after": v.get("after"), "game": "template" in v}
+                               "after": v.get("after"), "game": "template" in v,
+                               "where": {109: "Town Center", 209: "University"}.get(v["at"], "Town Center")}
                               for k, v in __import__("added_lines").BUILDING_UPGRADES.items() if v["from"] == nid],
         # None: it houses others (a House, a Castle), or has no room to hold one.
         "pop": stats.get("pop"),

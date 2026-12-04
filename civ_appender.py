@@ -1849,11 +1849,14 @@ def _apply_tree_wiring(dat: DatFile, civ_index: int, civ_def: dict,
     if _ARMORED_ELEPHANT_MAKE_AVAIL in keep_enabled:
         keep_enabled -= _RAM_TECHS
 
-    # City Walls (bonus 400) requires Fortified Wall (tech 194) to be researchable.
-    # Keep 194 out of to_disable so City Walls can appear and be researched at the
+    # City Walls (the tree's building upgrade, or cards 239/400 on a civ with
+    # no tree) requires Fortified Wall (tech 194) to be researchable.  Keep 194
+    # out of to_disable so City Walls can appear and be researched at the
     # University even if the user didn't explicitly add it to tree_techs.
     _FORTIFIED_WALL_TECH_ID = 194
-    if 400 in _civ_bonus_ids_early and _FORTIFIED_WALL_TECH_ID in all_disableable:
+    _city_walls = {239, 400} & _civ_bonus_ids_early or any(
+        isinstance(e, dict) and e.get("id") == "city_walls" for e in civ_def.get("building_upgrades") or [])
+    if _city_walls and _FORTIFIED_WALL_TECH_ID in all_disableable:
         keep_enabled.add(_FORTIFIED_WALL_TECH_ID)
 
     # ── Step 3d: Switch off editor-visible units/buildings the user unticked.
@@ -5436,6 +5439,112 @@ HANDLED_BONUS_IDS = {
 }
 
 
+def city_wall_commands(dat: DatFile, civ_index: int) -> list:
+    """City Walls' work, shared by the tree's building upgrade (civ_overrides,
+    added_lines.BUILDING_UPGRADES["city_walls"]) and cards 239/400 on a civ
+    with no tree: this civ's City Wall and Gates readied, and the 34
+    EC_UPGRADEs from the Stone and Fortified tiers."""
+    # City Wall (370) and the 16 City Gate variants (1579-1594) are real vanilla
+    # units that no shipped civ can build.  The upgrade works exactly the way
+    # tech 194 (Fortified Wall) does: one EC_UPGRADE per wall/gate orientation,
+    # from BOTH the Stone-Wall-tier and Fortified-Wall-tier source unit onto the
+    # city-tier unit.  EC_UPGRADE converts placed instances AND redirects the
+    # villager build button, because the target unit's train_location points at
+    # the same (villager 118, button) slot as the unit it replaces — which is why
+    # the prep block below is required: vanilla City Wall has no train location
+    # at all, so without it the upgrade fires and nothing becomes buildable.
+    # Source: KM civbuilder.cpp "Create City Walls" + CIV_BONUS_239.
+    _WALL_UPGRADES = (
+        # (stone-wall tier, fortified tier, city tier)
+        (117, 155, 370),    # WALL2  / WALL3  -> CWAL
+        ( 64,  63, 1579),   # GTAA2  / GTAA3  -> CGTAA
+        ( 78,  67, 1580),   # GTAB2  / GTAB3  -> CGTAB
+        ( 81,  80, 1581),   # GTAC2  / GTAC3  -> CGTAC
+        (487, 488, 1582),   # GTAX2  / GTAX3  -> CGTAX
+        ( 88,  85, 1583),   # GTBA2  / GTBA3  -> CGTBA
+        ( 91,  90, 1584),   # GTBB2  / GTBB3  -> CGTBB
+        ( 95,  92, 1585),   # GTBC2  / GTBC3  -> CGTBC
+        (490, 491, 1586),   # GTBX2  / GTBX3  -> CGTBX
+        (659, 660, 1587),   # GTCA2  / GTCA3  -> CGTCA
+        (661, 662, 1588),   # GTCB2  / GTCB3  -> CGTCB
+        (663, 664, 1589),   # GTCC2  / GTCC3  -> CGTCC
+        (665, 666, 1590),   # GTCX2  / GTCX3  -> CGTCX
+        (667, 668, 1591),   # GTDA2  / GTDA3  -> CGTDA
+        (669, 670, 1592),   # GTDB2  / GTDB3  -> CGTDB
+        (671, 672, 1593),   # GTDC2  / GTDC3  -> CGTDC
+        (673, 674, 1594),   # GTDX2  / GTDX3  -> CGTDX
+    )
+    _CITY_WALL_UNIT      = 370
+    _FORTIFIED_WALL_UNIT = 155
+    _CITY_GATE_X         = 1582   # X-orientation gate — the one with a build button
+    _GATE_X_SRC          = 488    # GTAX3, the Fortified Gate it replaces
+
+    # ── Prep: make City Wall a buildable stand-in for Fortified Wall ──────
+    civ_units  = dat.civs[civ_index].units
+    city_wall  = civ_units[_CITY_WALL_UNIT]
+    fort_wall  = civ_units[_FORTIFIED_WALL_UNIT]
+    if city_wall.creatable and fort_wall.creatable and fort_wall.creatable.train_locations:
+        src_loc = fort_wall.creatable.train_locations[0]
+        if city_wall.creatable.train_locations:
+            dst_loc = city_wall.creatable.train_locations[0]
+            dst_loc.unit_id    = src_loc.unit_id      # 118 = Villager build menu
+            dst_loc.button_id  = src_loc.button_id    # 8  = wall slot
+            dst_loc.hot_key_id = src_loc.hot_key_id
+            # Vanilla City Wall carries a 30 s build time left over from being
+            # an unused unit; a wall segment has to build as fast as the tier
+            # it replaces or walling off becomes unusable.
+            dst_loc.train_time = src_loc.train_time
+        else:
+            city_wall.creatable.train_locations = [deepcopy(src_loc)]
+        # Cost parity with Fortified Wall (5 stone) so walling stays affordable.
+        for dst_rc, src_rc in zip(city_wall.creatable.resource_costs,
+                                  fort_wall.creatable.resource_costs):
+            dst_rc.type   = src_rc.type
+            dst_rc.amount = src_rc.amount
+            dst_rc.flag   = src_rc.flag
+    # A wall takes its piece for each direction from its graphics' angles,
+    # and vanilla City Wall is placed and built on the palisade foundation
+    # (graphic 214), which has ONE: walls went up facing one way only
+    # (#152).  Fortified Wall's construction graphic has five, as both
+    # walls' standing graphics do; this civ's copy carries its architecture.
+    if city_wall.building and fort_wall.building:
+        city_wall.building.construction_graphic_id = fort_wall.building.construction_graphic_id
+    # Its damage stages are the scenario wall's one-angle art (TWAL0D1-3):
+    # a damaged City Wall would turn to face one way.  The game has no
+    # five-angle damaged City Wall, so it shows none, as the scenario
+    # editor's own City Wall (the user's call, 2026-12-04).  The City
+    # Gates have their own, in every direction, and keep them.
+    city_wall.damage_graphics = []
+    city_wall.hit_points          = 4800   # vs Fortified Wall 3000
+    city_wall.blast_defense_level = 2
+    if city_wall.type_50 and fort_wall.type_50:
+        city_wall.type_50.armours = deepcopy(fort_wall.type_50.armours)
+        # Vanilla City Wall ships with 100 pierce armour (effectively immune),
+        # so its armour list is replaced wholesale with Fortified Wall's and the
+        # three armour classes a wall actually uses are raised 12 -> 16.
+        for armour in city_wall.type_50.armours:
+            if armour.class_ in (4, 3, 31):   # melee / pierce / fire
+                armour.amount = 16
+        city_wall.type_50.displayed_melee_armour = 16
+    if city_wall.creatable:
+        city_wall.creatable.displayed_pierce_armour = 16
+
+    # City Gate X keeps whatever button the Fortified Gate it replaces sits on,
+    # otherwise the gate button jumps slots the moment the upgrade fires.
+    gate_x, gate_x_src = civ_units[_CITY_GATE_X], civ_units[_GATE_X_SRC]
+    if (gate_x.creatable and gate_x.creatable.train_locations
+            and gate_x_src.creatable and gate_x_src.creatable.train_locations):
+        gate_x.creatable.train_locations[0].button_id = \
+            gate_x_src.creatable.train_locations[0].button_id
+
+    cmds: list[EffectCommand] = []
+    for stone_tier, fort_tier, city_tier in _WALL_UPGRADES:
+        cmds.append(EffectCommand(type=EC_UPGRADE, a=stone_tier, b=city_tier, c=-1, d=0.0))
+        cmds.append(EffectCommand(type=EC_UPGRADE, a=fort_tier,  b=city_tier, c=-1, d=0.0))
+
+    return cmds
+
+
 def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
                           multiplier: int, extra_strings: list[dict],
                           extra_unit_strings: list[dict] | None = None,
@@ -6318,104 +6427,7 @@ def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
     if bonus_id == 400:          # City Walls — researchable Imperial Age upgrade for Fortified Walls/Gates
         _FORTIFIED_WALL_TECH = 194  # cloned for button/hotkey/icon/location inheritance
 
-        # City Wall (370) and the 16 City Gate variants (1579-1594) are real vanilla
-        # units that no shipped civ can build.  The upgrade works exactly the way
-        # tech 194 (Fortified Wall) does: one EC_UPGRADE per wall/gate orientation,
-        # from BOTH the Stone-Wall-tier and Fortified-Wall-tier source unit onto the
-        # city-tier unit.  EC_UPGRADE converts placed instances AND redirects the
-        # villager build button, because the target unit's train_location points at
-        # the same (villager 118, button) slot as the unit it replaces — which is why
-        # the prep block below is required: vanilla City Wall has no train location
-        # at all, so without it the upgrade fires and nothing becomes buildable.
-        # Source: KM civbuilder.cpp "Create City Walls" + CIV_BONUS_239.
-        _WALL_UPGRADES = (
-            # (stone-wall tier, fortified tier, city tier)
-            (117, 155, 370),    # WALL2  / WALL3  -> CWAL
-            ( 64,  63, 1579),   # GTAA2  / GTAA3  -> CGTAA
-            ( 78,  67, 1580),   # GTAB2  / GTAB3  -> CGTAB
-            ( 81,  80, 1581),   # GTAC2  / GTAC3  -> CGTAC
-            (487, 488, 1582),   # GTAX2  / GTAX3  -> CGTAX
-            ( 88,  85, 1583),   # GTBA2  / GTBA3  -> CGTBA
-            ( 91,  90, 1584),   # GTBB2  / GTBB3  -> CGTBB
-            ( 95,  92, 1585),   # GTBC2  / GTBC3  -> CGTBC
-            (490, 491, 1586),   # GTBX2  / GTBX3  -> CGTBX
-            (659, 660, 1587),   # GTCA2  / GTCA3  -> CGTCA
-            (661, 662, 1588),   # GTCB2  / GTCB3  -> CGTCB
-            (663, 664, 1589),   # GTCC2  / GTCC3  -> CGTCC
-            (665, 666, 1590),   # GTCX2  / GTCX3  -> CGTCX
-            (667, 668, 1591),   # GTDA2  / GTDA3  -> CGTDA
-            (669, 670, 1592),   # GTDB2  / GTDB3  -> CGTDB
-            (671, 672, 1593),   # GTDC2  / GTDC3  -> CGTDC
-            (673, 674, 1594),   # GTDX2  / GTDX3  -> CGTDX
-        )
-        _CITY_WALL_UNIT      = 370
-        _FORTIFIED_WALL_UNIT = 155
-        _CITY_GATE_X         = 1582   # X-orientation gate — the one with a build button
-        _GATE_X_SRC          = 488    # GTAX3, the Fortified Gate it replaces
-
-        # ── Prep: make City Wall a buildable stand-in for Fortified Wall ──────
-        civ_units  = dat.civs[civ_index].units
-        city_wall  = civ_units[_CITY_WALL_UNIT]
-        fort_wall  = civ_units[_FORTIFIED_WALL_UNIT]
-        if city_wall.creatable and fort_wall.creatable and fort_wall.creatable.train_locations:
-            src_loc = fort_wall.creatable.train_locations[0]
-            if city_wall.creatable.train_locations:
-                dst_loc = city_wall.creatable.train_locations[0]
-                dst_loc.unit_id    = src_loc.unit_id      # 118 = Villager build menu
-                dst_loc.button_id  = src_loc.button_id    # 8  = wall slot
-                dst_loc.hot_key_id = src_loc.hot_key_id
-                # Vanilla City Wall carries a 30 s build time left over from being
-                # an unused unit; a wall segment has to build as fast as the tier
-                # it replaces or walling off becomes unusable.
-                dst_loc.train_time = src_loc.train_time
-            else:
-                city_wall.creatable.train_locations = [deepcopy(src_loc)]
-            # Cost parity with Fortified Wall (5 stone) so walling stays affordable.
-            for dst_rc, src_rc in zip(city_wall.creatable.resource_costs,
-                                      fort_wall.creatable.resource_costs):
-                dst_rc.type   = src_rc.type
-                dst_rc.amount = src_rc.amount
-                dst_rc.flag   = src_rc.flag
-        # A wall takes its piece for each direction from its graphics' angles,
-        # and vanilla City Wall is placed and built on the palisade foundation
-        # (graphic 214), which has ONE: walls went up facing one way only
-        # (#152).  Fortified Wall's construction graphic has five, as both
-        # walls' standing graphics do; this civ's copy carries its architecture.
-        if city_wall.building and fort_wall.building:
-            city_wall.building.construction_graphic_id = fort_wall.building.construction_graphic_id
-        # Its damage stages are the scenario wall's one-angle art (TWAL0D1-3):
-        # a damaged City Wall would turn to face one way.  The game has no
-        # five-angle damaged City Wall, so it shows none, as the scenario
-        # editor's own City Wall (the user's call, 2026-12-04).  The City
-        # Gates have their own, in every direction, and keep them.
-        city_wall.damage_graphics = []
-        city_wall.hit_points          = 4800   # vs Fortified Wall 3000
-        city_wall.blast_defense_level = 2
-        if city_wall.type_50 and fort_wall.type_50:
-            city_wall.type_50.armours = deepcopy(fort_wall.type_50.armours)
-            # Vanilla City Wall ships with 100 pierce armour (effectively immune),
-            # so its armour list is replaced wholesale with Fortified Wall's and the
-            # three armour classes a wall actually uses are raised 12 -> 16.
-            for armour in city_wall.type_50.armours:
-                if armour.class_ in (4, 3, 31):   # melee / pierce / fire
-                    armour.amount = 16
-            city_wall.type_50.displayed_melee_armour = 16
-        if city_wall.creatable:
-            city_wall.creatable.displayed_pierce_armour = 16
-
-        # City Gate X keeps whatever button the Fortified Gate it replaces sits on,
-        # otherwise the gate button jumps slots the moment the upgrade fires.
-        gate_x, gate_x_src = civ_units[_CITY_GATE_X], civ_units[_GATE_X_SRC]
-        if (gate_x.creatable and gate_x.creatable.train_locations
-                and gate_x_src.creatable and gate_x_src.creatable.train_locations):
-            gate_x.creatable.train_locations[0].button_id = \
-                gate_x_src.creatable.train_locations[0].button_id
-
-        cmds: list[EffectCommand] = []
-        for stone_tier, fort_tier, city_tier in _WALL_UPGRADES:
-            cmds.append(EffectCommand(type=EC_UPGRADE, a=stone_tier, b=city_tier, c=-1, d=0.0))
-            cmds.append(EffectCommand(type=EC_UPGRADE, a=fort_tier,  b=city_tier, c=-1, d=0.0))
-
+        cmds = city_wall_commands(dat, civ_index)
         eff = Effect(name="City Walls", effect_commands=cmds)
         dat.effects.append(eff)
         eff_id = len(dat.effects) - 1

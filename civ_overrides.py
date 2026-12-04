@@ -1784,12 +1784,20 @@ def _apply_building_upgrades(dat, slot: int, overrides: dict, civ_def: dict, civ
         # One that comes after takes the button of the one it needs, which is
         # gone by then, as Fortified Wall follows Stone Wall (qa_32: a button
         # of its own landed under the Imperial Age's).
+        # Or the game tech it follows, whose button it takes (City Walls after
+        # Fortified Wall).
+        frees = spec.get("button_of")
         btn = made[after][1] if after else next(
+            (rl.button_id for rl in dat.techs[frees].research_locations if rl.location_id == spec["at"]), None) \
+            if frees is not None else next(
             (b for b in _ANY_BUTTONS if b not in used and (b - 1) % 20 >= 5), None)
         if btn is None:
             warnings.append(f"{spec['tech']}: no free button at the Town Center, so it was left out.")
             continue
-        if "effect" in spec:
+        if spec.get("city_walls"):
+            from civ_appender import city_wall_commands
+            cmds = city_wall_commands(dat, slot)
+        elif "effect" in spec:
             cmds = [deepcopy(c) for c in dat.effects[spec["effect"]].effect_commands]
         else:
             cmds = [EffectCommand(type=3, a=a, b=spec["to"], c=-1, d=0.0) for a in spec["upgrades"]]
@@ -1819,8 +1827,9 @@ def _apply_building_upgrades(dat, slot: int, overrides: dict, civ_def: dict, civ
                           button=btn, research_time=e["time"], icon_id=dat.techs[194].icon_id,
                           lang_name=name_sid, lang_desc=name_sid + 1000, lang_help=name_sid + 21000,
                           hot_key_id=_hotkey(_grid_hotkeys(dat), spec["at"], btn, -1))
-        if after:
-            tech.required_techs = (AGE_TECHS[e["age"]], made[after][0], -1, -1, -1, -1)
+        need = made[after][0] if after else spec.get("needs")
+        if need is not None:
+            tech.required_techs = (AGE_TECHS[e["age"]], need, -1, -1, -1, -1)
             tech.required_tech_count = 2
         tech.resource_costs = _costs({_RES[r]: a for r, a in e["cost"].items()})
         tid = _append_tech(dat, tech)

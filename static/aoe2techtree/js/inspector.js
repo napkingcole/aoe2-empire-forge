@@ -1227,8 +1227,8 @@
     }
     // What it does, for its panel.
     const buildingUpgradeNote = up => up.game
-        ? `The game's own ${esc(up.tech || '')}, which no civilization in the game has: researched at the Town Center, ${esc(up.summary || '')}.`
-        : `${esc(up.tech || '')}, researched at the Town Center: ${esc(up.summary || '')}. The Fort Wall is the game's, unused by any civilization.`;
+        ? `The game's own ${esc(up.tech || '')}, which no civilization in the game has: researched at the ${esc(up.where || 'Town Center')}, ${esc(up.summary || '')}.`
+        : `${esc(up.tech || '')}, researched at the ${esc(up.where || 'Town Center')}: ${esc(up.summary || '')}. The ${esc(up.name || '')} is the game's, unused by any civilization.`;
 
     // Off: what it would do, and a button to add it.
     function renderBuildingUpgradeOff(item) {
@@ -1258,6 +1258,10 @@
         info('building', item.bupgrade.from).then(inf => {
             if (!current || current.item !== item) return;
             const up = (inf && inf.building_upgrades || []).find(u => u.id === bu.id) || {};
+            // A card that retired into it arrives as a bare {id}: the game's age, price and time.
+            if (bu.age == null) bu.age = up.age;
+            if (bu.cost == null) bu.cost = { ...(up.cost || {}) };
+            if (bu.time == null) bu.time = up.time;
             const ages = [1, 2, 3, 4].map(a => `<option value="${a}" ${a === bu.age ? 'selected' : ''}>${AGE_NAMES[a - 1]}${a === up.age ? ' (suggested)' : ''}</option>`);
             panel.innerHTML = `<div class="tt-insp-head">
                     <img class="tt-insp-icon" src="${_imgroot}/Building/${item.picture_index}.png" alt="">

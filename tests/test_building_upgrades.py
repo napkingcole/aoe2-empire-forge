@@ -201,6 +201,49 @@ _, _, r3 = build(buildings, [{"id": "fort_walls"}])
 check("Fort Walls without Revetments: left out, with a warning", not r3.get("building_upgrades")
       and any("needs Revetments" in w for w in r3.get("warnings") or []), r3.get("warnings"))
 
+print("\n=== City Walls in the tree (cards 239/400 until 2.8.0) ===")
+from retired_cards import retire_cards                       # noqa: E402
+civ = {"bonuses": [{"id": 400, "multiplier": 1}, {"id": 239, "multiplier": 1}, {"id": 1, "multiplier": 1}],
+       "tree_version": TREE_VERSION, "tree": {"units": [83], "buildings": [155], "techs": [194]}}
+retire_cards(civ)
+check("cards 239 and 400 move into the tree as one City Walls upgrade, with its age, price and time",
+      [e["id"] for e in civ["bonuses"]] == [1]
+      and civ.get("building_upgrades") == [{"id": "city_walls", "age": 4, "cost": {"stone": 350}, "time": 50}],
+      (civ["bonuses"], civ.get("building_upgrades")))
+bare = {"bonuses": [{"id": 400, "multiplier": 1}]}
+retire_cards(bare)
+check("...a civ with no tree keeps the card, which builds it", [e["id"] for e in bare["bonuses"]] == [400])
+dat, civ_def, r = build(buildings, [{"id": "city_walls"}])
+cwu = next((b for b in r.get("building_upgrades") or [] if b["id"] == "city_walls"), None)
+check("built", cwu is not None, r.get("warnings"))
+if cwu:
+    t = dat.techs[cwu["tech"]]
+    fw = dat.techs[194]
+    check("a tech of this civ's own at the University, on Fortified Wall's button, after it in the Imperial Age",
+          t.civ == SLOT and [(rl.location_id, rl.button_id, rl.research_time) for rl in t.research_locations]
+          == [(209, fw.research_locations[0].button_id, 50)] and tuple(t.required_techs[:2]) == (103, 194)
+          and t.required_tech_count == 2, ([(rl.location_id, rl.button_id) for rl in t.research_locations], t.required_techs))
+    check("350 stone", [(c.type, c.amount) for c in t.resource_costs if c.type >= 0] == [(2, 350)])
+    cmds = {(c.type, int(c.a), int(c.b)) for c in dat.effects[t.effect_id].effect_commands}
+    check("both wall tiers and all 16 gate pieces upgrade into the City ones (34)",
+          len(cmds) == 34 and (3, 117, 370) in cmds and (3, 155, 370) in cmds and (3, 488, 1582) in cmds, len(cmds))
+    U = dat.civs[SLOT].units
+    check("this civ's City Wall is buildable from the Villager's wall slot, five angles, no damage stages",
+          [(tl.unit_id, tl.button_id) for tl in U[370].creatable.train_locations][:1]
+          == [(tl.unit_id, tl.button_id) for tl in U[155].creatable.train_locations][:1]
+          and U[370].building.construction_graphic_id == U[155].building.construction_graphic_id
+          and not U[370].damage_graphics)
+    check("another civ's City Wall is the game's", not dat.civs[2].units[370].creatable.train_locations
+          or dat.civs[2].units[370].creatable.train_locations[0].unit_id != 118)
+    game_json = Path(dat_path).parent / "CivTechTrees" / "BRITONS.json"
+    with contextlib.redirect_stdout(io.StringIO()):
+        out = json.loads(_patch_per_civ_techtree(game_json, civ_def, dat, SLOT, r))
+    node = next((n for n in out["civ_techs_buildings"] if n.get("Node ID") == 370), None)
+    res = next((n for n in out["civ_techs_units"] if n.get("Node ID") == cwu["tech"]), None)
+    check("F2: City Wall under the Fortified Wall, needing the tech; City Walls at the University",
+          node is not None and node["Building upgraded from ID"] == 155 and node["Age ID"] == 4
+          and node["Prerequisite IDs"][0] == cwu["tech"] and res is not None and res["Building ID"] == 209, (node, res))
+
 print("\n=== custom bonus cards on the upgrades (#173) ===")
 # The techs are made after the cards, so a card names a placeholder
 # (added_lines.UPGRADE_CARD_TECHS) that the build swaps for the civ's own.
