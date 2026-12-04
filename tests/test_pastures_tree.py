@@ -106,5 +106,43 @@ check("its upgrades on at the Mill, the farm ones off",
       and all(tstat.get(t, ("NotAvailable",))[0] == "NotAvailable" for t in FARM_TECHS),
       {t: tstat.get(t) for t in (*PASTURE_TECHS, *FARM_TECHS)})
 
+print("\n=== the AI (AI (HD version).per farms with Pastures only in the Khitans' slot) ===")
+import re                                                    # noqa: E402
+from civ_overrides import AI_SCRIPT, pasture_ai, patch_ai_pastures   # noqa: E402
+mill = pasture_ai(r)
+check("the build knows this civ's own Pasture upgrades", mill is not None and len(mill) == 3
+      and all(dat.techs[t].civ == SLOT for t in mill)
+      and [dat.techs[t].language_dll_name for t in mill] == [dat.techs[k].language_dll_name for k in PASTURE_TECHS], mill)
+civs_json = Path(dat_path).parent / "civilizations.json"
+ai_file = Path(dat_path).parent.parent / "ai" / AI_SCRIPT
+if not (civs_json.exists() and ai_file.exists()):
+    print("  skip  no civilizations.json or AI script beside the DAT")
+else:
+    civ_list = json.loads(civs_json.read_text(encoding="utf-8"))["civilization_list"]
+    text = ai_file.read_bytes().decode("latin-1")
+    out_ai = patch_ai_pastures(text, civ_list, {SLOT: {"pastures": mill}})
+    check("the game's AI script has the block it rewrites", out_ai is not None)
+    if out_ai:
+        def block(sym):
+            m = re.search(r"#load-if-defined " + sym + r"\s*(.*?)#end-if", out_ai, re.S)
+            return m.group(1) if m else ""
+        b = block("BRITON-CIV")
+        check("the Britons' slot farms with Pastures and researches its own Mill upgrades",
+              "(defconst farm pasture)" in b and f"(defconst ri-horse-collar {mill[0]})" in b
+              and f"(defconst ri-crop-rotation {mill[2]})" in b, b)
+        check("the Khitans keep theirs", "(defconst ri-horse-collar 1014)" in block("KHITANS-CIV"))
+        check("every other slot keeps the Farm",
+              re.search(r"#load-if-not-defined BRITON-CIV\s*#load-if-not-defined KHITANS-CIV\s*"
+                        r"\(defconst pasture farm\)\s*#end-if\s*#end-if", out_ai) is not None)
+        from civ_overrides import _AI_PASTURE_BLOCK              # noqa: E402
+        m = _AI_PASTURE_BLOCK.search(text)
+        check("nothing else in the script changes",
+              out_ai.startswith(text[:m.start()]) and out_ai.endswith(text[m.end():]))
+    farmer = patch_ai_pastures(text, civ_list, {53: {"pastures": None}})
+    check("a farming civ over the Khitans farms", farmer is not None and "KHITANS-CIV" not in
+          farmer[farmer.index("; Empire Forge"):farmer.index("; Empire Forge") + 300], farmer and farmer[farmer.index("; Empire Forge"):][:300])
+    check("no Pasture civ and the Khitans kept: the script isn't shipped",
+          patch_ai_pastures(text, civ_list, {SLOT: {"pastures": None}}) is None)
+
 print("\nPASS" if not failures else "\nFAIL", f"({failures} failure(s))")
 sys.exit(1 if failures else 0)

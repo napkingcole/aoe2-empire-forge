@@ -7112,7 +7112,9 @@ def _apply_bonuses(dat: DatFile, civ_index: int, civ_def: dict,
     bonus_result = {"applied": applied, "skipped": skipped, "unavailable": unavailable,
                     "extra_tech_strings": extra_strings,
                     "extra_unit_strings": extra_unit_strings, "bonus_tech_map": bonus_tech_map,
-                    "tech_cards": tech_cards}
+                    "tech_cards": tech_cards,
+                    # Global tech -> this civ's copy (the Pasture Mill upgrades: civ_overrides.pasture_ai).
+                    "tech_remaps": dict(tech_remaps)}
 
     # ── Team bonus ────────────────────────────────────────────────────────────
     # Every picked team bonus is merged into ONE effect, so the per-entry command

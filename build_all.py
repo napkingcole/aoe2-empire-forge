@@ -451,6 +451,7 @@ def dat_json_files(dat_path, civs_overrides: dict,
     from build_civ import _find_adjacent_json
     from added_lines import patch_unitline_roles
     from civ_appender import patch_future_units, patch_unitlines
+    from civ_overrides import AI_SCRIPT, patch_ai_pastures
     out: dict[str, bytes] = {}
     if not civs_overrides:
         return out
@@ -505,6 +506,21 @@ def dat_json_files(dat_path, civs_overrides: dict,
                 out["futuravailableunits.json"] = json.dumps(future, ensure_ascii=False).encode("utf-8")
         except Exception as e:                               # noqa: BLE001
             print(f"  WARNING: Could not patch futuravailableunits.json: {e}")
+    # The AI's Pastures, per slot (civ_overrides.patch_ai_pastures): shipped
+    # only when some slot's farming differs from the game's.
+    ai_path = base_civs.parent.parent / "ai" / AI_SCRIPT
+    if ai_path.exists():
+        try:
+            text = ai_path.read_bytes().decode("latin-1")
+            patched = patch_ai_pastures(text, shipped_civ_list, civs_overrides)
+            if patched is not None:
+                out[f"ai/{AI_SCRIPT}"] = patched.encode("latin-1")
+                print(f"  {AI_SCRIPT}: Pastures for slot(s) "
+                      f"{sorted(int(s) for s, ov in civs_overrides.items() if ov.get('pastures')) or 'none'}")
+            elif any(ov.get("pastures") for ov in civs_overrides.values()):
+                print(f"  WARNING: {AI_SCRIPT} isn't the shape we know; the AI of a Pasture civ won't farm")
+        except Exception as e:                               # noqa: BLE001
+            print(f"  WARNING: Could not patch {AI_SCRIPT}: {e}")
     out["civilizations.json"] = json.dumps({"civilization_list": civ_list},
                                            separators=(",", ":")).encode("utf-8")
     return out
@@ -549,7 +565,8 @@ def _build_combined_data_zip(dat,
         # bundled futuravailableunits.json shipped until 2026-10-21 was June's,
         # without the three Viking Sagas civs.
         for name, data in (dat_jsons or {}).items():
-            zf.writestr(f"resources/_common/dat/{name}", data)
+            # "ai/…" (the AI script) sits beside dat/, not in it.
+            zf.writestr(f"resources/_common/{name}" if "/" in name else f"resources/_common/dat/{name}", data)
         for name, data in per_civ_tt.items():
             zf.writestr(f"resources/_common/dat/CivTechTrees/{name}", data)
         for fname, png in button_pngs.items():
@@ -885,6 +902,8 @@ def build_mod(config_path: Path, dat_path: Path, out_path: Path) -> None:
             "added_lines":       civ_result.get("added_lines") or [],
             # Drop-off buildings, for dropsites.json (civ_overrides.patch_dropsites).
             "drop_offs":         civ_result.get("drop_offs") or [],
+            # Its Pasture Mill upgrades, for the AI script (civ_overrides.patch_ai_pastures).
+            "pastures":          __import__("civ_overrides").pasture_ai(civ_result),
             "uu_name_sid":   uu_info["dll_name"] if uu_info else None,
             "uu_desc_sid":   uu_info["dll_help"] if uu_info else None,
         }

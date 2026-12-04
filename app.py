@@ -245,6 +245,7 @@ CHANGELOG: dict[str, list[str]] = {
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>City Walls</strong> in the tech tree, under the Fortified Wall: the third wall upgrade beside Revetments and Fort Walls, with its age, price and time yours to set. Its two cards (239 and 400) move into the tree",
         "<strong class=\"color-accent-2\">NEW:</strong> Civ bonus card: <strong>Wonders construct 25% faster</strong>, a partner for the Wonders' +50 population",
         "<strong class=\"color-accent-2\">NEW:</strong> The Fortified Palisade Wall, Fort Wall and City Wall can be edited like any wall in the tech tree: hit points, armour, cost and build time, under their upgrade's research",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> An AI playing a civ with Pastures builds them and researches their upgrades, in any civ's slot (the game's AI used Pastures only in the Khitans' slot)",
         "<strong class=\"color-accent-2\">BUG FIX:</strong> The City Wall and City Gates have tooltips in game, and the tech tree viewer no longer draws the Fortified Palisade Wall over the Stone Wall",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Fort Walls</strong> after Revetments: Fortified Palisade Walls become the game's unused Fort Wall in the Castle Age (480 HP, 5 wood a piece) and Fort Gates rise to 800 HP. Revetments now sits in the tree under the Palisade Wall, crossed out until you switch it on",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Pastures</strong> in the tech tree, beside the Farm, with the Khitans' Mill upgrades",
@@ -1012,6 +1013,8 @@ def _run_build_job(job_id, sd, dat_path, civs_meta, ordered, replace_map, mod_na
                 "added_lines":       result.get("added_lines") or [],
                 # Drop-off buildings, for dropsites.json (civ_overrides.patch_dropsites).
                 "drop_offs":         result.get("drop_offs") or [],
+                # Its Pasture Mill upgrades, for the AI script (civ_overrides.patch_ai_pastures).
+                "pastures":          __import__("civ_overrides").pasture_ai(result),
                 "uu_name_sid":   uu_info["dll_name"] if uu_info else None,
                 "uu_desc_sid":   uu_info["dll_help"] if uu_info else None,
             }

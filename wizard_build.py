@@ -257,6 +257,8 @@ def build_wizard_mod(draft: dict, dat_path: str, replace_civ: str) -> bytes:
             "added_lines":       civ_result.get("added_lines") or [],
             # Drop-off buildings, for dropsites.json (civ_overrides.patch_dropsites).
             "drop_offs":         civ_result.get("drop_offs") or [],
+            # Its Pasture Mill upgrades, for the AI script (civ_overrides.patch_ai_pastures).
+            "pastures":          __import__("civ_overrides").pasture_ai(civ_result),
             "uu_name_sid":        uu_info["dll_name"] if uu_info else None,
             "uu_desc_sid":        uu_info["dll_help"] if uu_info else None,
         }
