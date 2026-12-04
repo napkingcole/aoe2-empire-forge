@@ -1146,20 +1146,22 @@ _DROP_ATTRS = {"food": (0, 15, 16, 17), "wood": (1,), "stone": (2,), "gold": (3,
 _DROP_RES = {"food": 0, "wood": 1, "stone": 2, "gold": 3}
 
 
-# The game's AI farms with Pastures only in the Khitans' slot: AI (HD
-# version).per decides it as the script compiles, from the slot's civ
-# symbol (civilizations.json's data_name), with `farm` renamed to the
-# Pasture and the Mill upgrades pointed at the Khitans' (1014-1012).  A
-# Pasture civ in any other slot had an AI that couldn't farm (a Discord
+# The game's AIs farm with Pastures only in the Khitans' slot: each script
+# decides it as it compiles, from the slot's civ symbol (civilizations.json's
+# data_name), with `farm` renamed to the Pasture and the Mill upgrades
+# pointed at the Khitans' (1014-1012) inside `#load-if-defined KHITANS-CIV`.
+# A Pasture civ in any other slot had an AI that couldn't farm (a Discord
 # report, 2026-12-04), and a farming civ over the Khitans one that built
-# Pastures it hasn't.  patch_ai_pastures rewrites that one block per slot.
-AI_SCRIPT = "AI (HD version).per"
+# Pastures it hasn't.  patch_ai_pastures rewrites that per slot, in the
+# default AI (randomgame.per2 loads "elite petersen constants", qa_35: the
+# first fix patched only the HD AI) and the HD AI; paths from _common.
+AI_SCRIPTS = ("drs/gamedata_x2/elite petersen constants.per2", "ai/AI (HD version).per")
 _KHITAN_MILL = (1014, 1013, 1012)            # ri-horse-collar, ri-heavy-plow, ri-crop-rotation
 _KHITANS_SLOT = 53
-_AI_PASTURE_BLOCK = re.compile(
-    r"#load-if-not-defined KHITANS-CIV\s*\(defconst pasture farm\)\s*#end-if\s*"
-    r"#load-if-defined KHITANS-CIV\s*\(defconst ri-horse-collar 1014\)\s*\(defconst ri-heavy-plow 1013\)\s*"
-    r"\(defconst ri-crop-rotation 1012\)\s*\(defconst farm pasture\)\s*#end-if")
+_KHITANS_BLOCK = re.compile(r"#load-if-defined KHITANS-CIV\b(.*?)#end-if", re.S)
+_FARM_LINE = re.compile(r"[ \t]*\((?:defconst (?:ri-horse-collar 1014|ri-heavy-plow 1013|ri-crop-rotation 1012)"
+                        r"|defconst farm pasture)\)[^\n]*\n")
+_FARM_ELSE = re.compile(r"#load-if-not-defined KHITANS-CIV\s*\(defconst pasture farm\)\s*#end-if")
 
 
 def pasture_ai(civ_result: dict) -> list[int] | None:
@@ -1173,38 +1175,47 @@ def pasture_ai(civ_result: dict) -> list[int] | None:
 
 
 def patch_ai_pastures(text: str, civ_list: list, civs_overrides: dict) -> str | None:
-    """AI (HD version).per with the Pasture block per slot: each Pasture
-    civ's slot gets the Khitans' aliases with its own Mill upgrades, every
-    other slot keeps the Farm.  `civ_list` is the game's civilizations.json
-    list (a slot's data_name is its symbol).  None when nothing changes —
-    no custom Pasture civ and the Khitans' slot not replaced — or the block
-    isn't the one this was written against."""
-    if not _AI_PASTURE_BLOCK.search(text):
-        return None
-    pastures: dict[int, list[int]] = {}
-    for slot, ov in civs_overrides.items():
-        if ov.get("pastures"):
-            pastures[int(slot)] = ov["pastures"]
-    # The Khitans keep theirs unless a civ of ours took the slot (a farming
-    # one then farms: no entry).
+    """An AI script with its Pastures per slot: the farm lines come out of
+    every Khitans block (its other aliases stay), one block per Pasture slot
+    takes their first place with that civ's own Mill upgrades, and "every
+    other civ farms" names all of those slots.  `civ_list` is the game's
+    civilizations.json list.  None when nothing changes — no custom Pasture
+    civ and the Khitans' slot not replaced — or the script isn't the shape
+    this was written against (no farm lines in a Khitans block, or no
+    single "pasture farm" block)."""
+    pastures: dict[int, list[int]] = {int(s): ov["pastures"] for s, ov in civs_overrides.items()
+                                      if ov.get("pastures")}
+    # The Khitans keep theirs unless a civ of ours took the slot.
     if _KHITANS_SLOT not in {int(s) for s in civs_overrides}:
         pastures[_KHITANS_SLOT] = list(_KHITAN_MILL)
     if set(pastures) == {_KHITANS_SLOT} and pastures[_KHITANS_SLOT] == list(_KHITAN_MILL):
         return None
-    symbols = {}
-    for slot in pastures:
-        name = civ_list[slot].get("data_name") if 0 <= slot < len(civ_list) else None
-        if name:
-            symbols[slot] = name
-    out = ["; Empire Forge: Pastures per slot, not only the Khitans' (civ_overrides.patch_ai_pastures)"]
-    out += [f"#load-if-not-defined {symbols[s]}" for s in sorted(symbols)]
-    out += ["(defconst pasture farm)"] + ["#end-if"] * len(symbols)
-    for s in sorted(symbols):
+    if len(_FARM_ELSE.findall(text)) != 1:
+        return None
+    blocks = [m for m in _KHITANS_BLOCK.finditer(text) if _FARM_LINE.search(m.group(1))]
+    if not blocks or any("#load-if" in m.group(1) for m in blocks):
+        return None
+    nl = "\r\n" if "\r\n" in text else "\n"
+    symbols = {s: civ_list[s]["data_name"] for s in sorted(pastures)
+               if 0 <= s < len(civ_list) and civ_list[s].get("data_name")}
+    mine = ["; Empire Forge: Pastures per slot, not only the Khitans' (civ_overrides.patch_ai_pastures)"]
+    for s, sym in symbols.items():
         hc, hp, cr = pastures[s]
-        out += [f"#load-if-defined {symbols[s]}", f"(defconst ri-horse-collar {hc})", f"(defconst ri-heavy-plow {hp})",
-                f"(defconst ri-crop-rotation {cr})", "(defconst farm pasture)", "#end-if"]
-    block = "\r\n".join(out) if "\r\n" in text else "\n".join(out)
-    return _AI_PASTURE_BLOCK.sub(lambda _: block, text, count=1)
+        mine += [f"#load-if-defined {sym}", f"(defconst ri-horse-collar {hc})", f"(defconst ri-heavy-plow {hp})",
+                 f"(defconst ri-crop-rotation {cr})", "(defconst farm pasture)", "#end-if"]
+    farm_else = ([f"#load-if-not-defined {sym}" for sym in symbols.values()] + ["(defconst pasture farm)"]
+                 + ["#end-if"] * len(symbols))
+    out, at = [], 0
+    for i, m in enumerate(blocks):
+        out.append(text[at:m.start()])
+        if i == 0:
+            out.append(nl.join(mine) + nl)
+        body = _FARM_LINE.sub("", m.group(1))
+        if body.strip():                         # its unit aliases stay the Khitans'
+            out.append(m.group(0).replace(m.group(1), body))
+        at = m.end()
+    out.append(text[at:])
+    return _FARM_ELSE.sub(lambda _: nl.join(farm_else), "".join(out), count=1)
 
 
 def patch_dropsites(doc: dict, civs_overrides: dict) -> int:

@@ -451,7 +451,7 @@ def dat_json_files(dat_path, civs_overrides: dict,
     from build_civ import _find_adjacent_json
     from added_lines import patch_unitline_roles
     from civ_appender import patch_future_units, patch_unitlines
-    from civ_overrides import AI_SCRIPT, patch_ai_pastures
+    from civ_overrides import AI_SCRIPTS, patch_ai_pastures
     out: dict[str, bytes] = {}
     if not civs_overrides:
         return out
@@ -506,21 +506,23 @@ def dat_json_files(dat_path, civs_overrides: dict,
                 out["futuravailableunits.json"] = json.dumps(future, ensure_ascii=False).encode("utf-8")
         except Exception as e:                               # noqa: BLE001
             print(f"  WARNING: Could not patch futuravailableunits.json: {e}")
-    # The AI's Pastures, per slot (civ_overrides.patch_ai_pastures): shipped
+    # The AIs' Pastures, per slot (civ_overrides.patch_ai_pastures): shipped
     # only when some slot's farming differs from the game's.
-    ai_path = base_civs.parent.parent / "ai" / AI_SCRIPT
-    if ai_path.exists():
+    for rel in AI_SCRIPTS:
+        ai_path = base_civs.parent.parent / rel
+        if not ai_path.exists():
+            continue
         try:
             text = ai_path.read_bytes().decode("latin-1")
             patched = patch_ai_pastures(text, shipped_civ_list, civs_overrides)
             if patched is not None:
-                out[f"ai/{AI_SCRIPT}"] = patched.encode("latin-1")
-                print(f"  {AI_SCRIPT}: Pastures for slot(s) "
+                out[rel] = patched.encode("latin-1")
+                print(f"  {ai_path.name}: Pastures for slot(s) "
                       f"{sorted(int(s) for s, ov in civs_overrides.items() if ov.get('pastures')) or 'none'}")
             elif any(ov.get("pastures") for ov in civs_overrides.values()):
-                print(f"  WARNING: {AI_SCRIPT} isn't the shape we know; the AI of a Pasture civ won't farm")
+                print(f"  WARNING: {ai_path.name} isn't the shape we know; its AI won't farm with Pastures")
         except Exception as e:                               # noqa: BLE001
-            print(f"  WARNING: Could not patch {AI_SCRIPT}: {e}")
+            print(f"  WARNING: Could not patch {ai_path.name}: {e}")
     out["civilizations.json"] = json.dumps({"civilization_list": civ_list},
                                            separators=(",", ":")).encode("utf-8")
     return out
@@ -565,7 +567,7 @@ def _build_combined_data_zip(dat,
         # bundled futuravailableunits.json shipped until 2026-10-21 was June's,
         # without the three Viking Sagas civs.
         for name, data in (dat_jsons or {}).items():
-            # "ai/…" (the AI script) sits beside dat/, not in it.
+            # "ai/…" and "drs/…" (the AI scripts) sit beside dat/, not in it.
             zf.writestr(f"resources/_common/{name}" if "/" in name else f"resources/_common/dat/{name}", data)
         for name, data in per_civ_tt.items():
             zf.writestr(f"resources/_common/dat/CivTechTrees/{name}", data)
