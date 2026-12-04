@@ -2009,12 +2009,26 @@ def ut_problem(card: dict) -> str | None:
 
 def dat_only_units(card: dict, line_of, resolve=None) -> list[int]:
     """The units a card's `dat_only` effects were written onto (the build's
-    resolver writes them) — no effect commands, so card_steps has none."""
-    if not resolve or not any(ATTRS[e["attr"]].get("dat_only") for e in card["effects"]):
+    resolver writes them) — no effect commands, so card_steps has none.  An
+    aura or on-hit effect also lands here when every unit it went onto
+    already had its switch on (the Hippeus ships with auras): its tasks are
+    in the units, with no command left to write (qa_34 called that card
+    empty, "this civ has none")."""
+    if not resolve:
         return []
-    sel = _selectors(card, line_of, resolve)
-    return [u for e in card["effects"] if ATTRS[e["attr"]].get("dat_only")
-            for u in resolve(e["attr"], sel)]
+    sel = None
+    out = []
+    for e in card["effects"]:
+        spec = ATTRS[e["attr"]]
+        if not (spec.get("dat_only") or spec.get("aura") or spec.get("stinger")):
+            continue
+        sel = sel if sel is not None else _selectors(card, line_of, resolve)
+        if spec.get("dat_only"):
+            out += list(resolve(e["attr"], sel))
+        else:
+            got = resolve("aura" if spec.get("aura") else "stinger", (sel, e))
+            out += [x[0] if isinstance(x, tuple) else x for x in got]      # auras: (uid, ability)
+    return out
 
 
 def card_key(card: dict) -> str:

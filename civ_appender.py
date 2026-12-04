@@ -5139,6 +5139,15 @@ def _apply_placed_cards(dat: DatFile, civ_index: int, civ_def: dict, warnings: l
                 _msg = _cost_slot_warning(custom_bonus.card_text(card), resolve.problems[n_problems:])
                 print(f"  WARNING: {_msg}")
                 warnings.append(_msg)
+            if not cmds and custom_bonus.dat_only_units(card, line_of, resolve):
+                # In the units already (an aura on a unit whose auras were on):
+                # from the start, not when the tech is researched.
+                _msg = (f"{label} bonus \"{custom_bonus.card_text(card)}\" is built into the units, "
+                        "so it works from the start rather than once researched.")
+                print(f"  WARNING: {_msg}")
+                warnings.append(_msg)
+                out[which] += 1
+                continue
             if not cmds:
                 if not cost_skipped:
                     _msg = _empty_card_message(f"{label} bonus", card)

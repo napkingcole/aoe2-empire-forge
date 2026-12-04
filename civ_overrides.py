@@ -1837,7 +1837,7 @@ def _apply_building_upgrades(dat, slot: int, overrides: dict, civ_def: dict, civ
         taken.add(btn)
         done.append({"id": e["id"], "tech": tid, "from": spec["from"], "to": spec["to"],
                      "name": spec["name"], "age": e["age"], "at": spec["at"]})
-        print(f"       {spec['tech']}: {spec['name']} at the Town Center (age {e['age']}), tech {tid}")
+        print(f"       {spec['tech']}: {spec['name']} at building {spec['at']} (age {e['age']}), tech {tid}")
     return len(done)
 
 
