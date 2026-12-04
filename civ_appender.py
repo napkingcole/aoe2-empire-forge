@@ -5401,6 +5401,7 @@ HANDLED_BONUS_IDS = {
     222, 356, 401,
     286,
     339,   # Military buildings + Docks give food (vanilla hit every building)
+    140,   # Wonders: no wood, +50 population and limit, one at a time (#172)
     403,   # Settlement unlock (handled via Step 5b of _apply_tree_wiring)
     404,   # Mining Camp techs free (Bohemians)
     _ELEVATION_BONUS, _FORT_AURA_BONUS,   # 458/459: Thracians (Chronicles, #74)
@@ -5488,6 +5489,34 @@ def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
                             name="C-Bonus, military buildings + Docks give food")
         print(f"       Food buildings: {len(cmds)} buildings give +{amount:g} food "
               f"({len(_FOOD_BUILDING_SLOT_FIXUPS)} storage slots opened)")
+        return True
+
+    if bonus_id == 140:          # Wonders cost no wood and provide +50 population
+        # The catalog's EC_ADD attribute 21 +50 changed an EMPTY storage slot:
+        # every Wonder ships with all three typed -1, and an effect can't type
+        # one, so the card did nothing (#172).  Written on this civ's own
+        # Wonders as the game's Rock Church holds its population: type 4 (room,
+        # like a House) and type 32 (bonus population cap, Goths' +10), flag 4
+        # = while it stands.  One Wonder counts, as in KM's original: the civ
+        # starts with 1.1 of the unused resource 56, a Wonder needs 1 of it
+        # where its wood was (flag 0: checked, not paid — the card's "no
+        # wood"), and holds -1 from its foundation on (flag 2), given back if
+        # it falls.  The user chose room + cap and one Wonder (2026-12-04).
+        amount = 50.0 * multiplier
+        civ = dat.civs[civ_index]
+        for uid in _WONDER_UNITS:
+            u = civ.units[uid] if uid < len(civ.units) else None
+            if u is None or u.creatable is None or len(u.resource_storages) < 3:
+                continue
+            u.resource_storages = (ResourceStorage(type=4, amount=amount, flag=4),
+                                   ResourceStorage(type=32, amount=amount, flag=4),
+                                   ResourceStorage(type=_ONE_WONDER_RES, amount=-1.0, flag=2))
+            costs = [c for c in u.creatable.resource_costs if c.type != 1]      # no wood
+            costs = [ResourceCost(type=_ONE_WONDER_RES, amount=1, flag=0), *costs]
+            costs += [ResourceCost(type=-1, amount=0, flag=0)] * (3 - len(costs))
+            u.creatable.resource_costs = tuple(costs[:3])
+        civ.resources[_ONE_WONDER_RES] = 1.1
+        print(f"       Wonders: +{amount:g} population and population limit, no wood, one at a time")
         return True
 
     if bonus_id == _ELEVATION_BONUS:     # Buildings on any elevation (Thracians, #74)
@@ -6948,7 +6977,9 @@ def _apply_bonuses(dat: DatFile, civ_index: int, civ_def: dict,
             _apply_unit_set_extensions(dat, civ_index, tech_ids, multiplier)
             continue
 
-        ec_entries = civ_bonus_ec_list(bonus_id)
+        # A hand-written handler that replaces the catalog's commands: run as
+        # well, 140's attribute-21 +50 would double the Wonder's new room.
+        ec_entries = [] if bonus_id in _HANDLER_OVER_CATALOG else civ_bonus_ec_list(bonus_id)
         if ec_entries:
             for ec_entry in ec_entries:
                 _apply_ec_list_entry(dat, civ_index, ec_entry, multiplier)
@@ -7074,6 +7105,12 @@ _FOOD_BUILDINGS = (
 # EffectCommands can set a slot's amount but never its type, so these need the
 # slot opened directly on the civ's unit copy before attribute 27 means anything.
 _FOOD_BUILDING_SLOT_FIXUPS = (1189, 1251)
+# Bonus 140 (#172): every Wonder the catalog names, and the unused resource
+# ("Ore Storage") KM's original spends to let one stand at a time.
+_WONDER_UNITS = (182, 276, 1096, 1367, 1368, 1369, 1622)
+_ONE_WONDER_RES = 56
+# Catalog bonuses whose _create_bonus_handler block replaces their ec_list.
+_HANDLER_OVER_CATALOG = {140}
 
 
 # Bonus 312 — "Wood and mining upgrades are 40% more effective, economic

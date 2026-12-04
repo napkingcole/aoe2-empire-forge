@@ -149,13 +149,27 @@ stray_hp = [c.a for c in all_cmds
 check("bonus 52 no longer hands out +25% HP instead of the discount",
       not stray_hp, f"still boosting HP on {stray_hp}")
 
-# ── 140: the wood cost is actually removed ───────────────────────────────────
+# ── 140: no wood, +50 population and limit, one Wonder at a time (#172) ─────
+# The catalog's EC_ADD attribute 21 +50 changed an empty storage slot (every
+# Wonder ships them typed -1), so the card did nothing in game while an older
+# version of this test, which checked for that command, passed.  Read the
+# built Wonders instead.
 WONDERS = (182, 276, 1096, 1367, 1368, 1369, 1622)
-nowood = {c.a for c in all_cmds if c.type == 0 and c.c == 104 and c.d == 0.0}
-check("bonus 140 zeroes the wood cost on every Wonder",
-      set(WONDERS) <= nowood, f"missing {sorted(set(WONDERS) - nowood)}")
-pop = {c.a for c in all_cmds if c.type == 4 and c.c == 21 and c.d == 50.0}
-check("bonus 140 still grants +50 population", set(WONDERS) <= pop)
+civ = dat.civs[1]
+bad = {}
+for uid in WONDERS:
+    u = civ.units[uid]
+    st = [(r.type, r.amount, r.flag) for r in u.resource_storages]
+    cost = {r.type: (r.amount, r.flag) for r in u.creatable.resource_costs if r.type != -1}
+    if st != [(4, 50.0, 4), (32, 50.0, 4), (56, -1.0, 2)] or 1 in cost or cost.get(56) != (1, 0):
+        bad[uid] = (st, cost)
+check("bonus 140: every Wonder houses 50, raises the limit 50, costs no wood, needs the one-Wonder token",
+      not bad, bad)
+check("bonus 140: the civ starts with one Wonder token (resource 56 = 1.1)",
+      abs(civ.resources[56] - 1.1) < 1e-6, civ.resources[56])
+check("bonus 140: another civ's Wonder is untouched",
+      dat.civs[2].units[276].resource_storages[0].type == -1
+      and any(r.type == 1 for r in dat.civs[2].units[276].creatable.resource_costs))
 
 # ── 191: demolition ships are class 22, so they need explicit ids ────────────
 hp2 = [(c.a, c.b) for c in all_cmds if c.type == 5 and c.c == 0 and c.d == 2.0]

@@ -1240,7 +1240,7 @@
     "type": "desc",
     "lines": [
       "Wonders cost no wood",
-      "Wonders provide +50 population capacity"
+      "Wonders provide +50 population and +50 population limit (one Wonder at a time)"
     ]
   },
   "141": {

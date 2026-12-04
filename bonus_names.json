@@ -130,7 +130,7 @@
   "137": "-50% food blacksmith+siege techs",
   "138": "-50% cost stable techs",
   "139": "New Town Centers spawn 2 sheep starting in the Castle Age",
-  "140": "Wonders don't cost wood and provide +50 to population limit (max 1)",
+  "140": "Wonders don't cost wood and provide +50 population and +50 population limit (one Wonder at a time)",
   "141": "Villagers +3 HP for eco tech",
   "142": "Villagers regenerate 10 HP/min in Feudal, 15 in Castle, 20 in Imperial Age",
   "143": "Military buildings built 100% faster",
