@@ -451,7 +451,6 @@ def dat_json_files(dat_path, civs_overrides: dict,
     from build_civ import _find_adjacent_json
     from added_lines import patch_unitline_roles
     from civ_appender import patch_future_units, patch_unitlines
-    from civ_overrides import AI_SCRIPTS, patch_ai_pastures
     out: dict[str, bytes] = {}
     if not civs_overrides:
         return out
@@ -506,25 +505,39 @@ def dat_json_files(dat_path, civs_overrides: dict,
                 out["futuravailableunits.json"] = json.dumps(future, ensure_ascii=False).encode("utf-8")
         except Exception as e:                               # noqa: BLE001
             print(f"  WARNING: Could not patch futuravailableunits.json: {e}")
-    # The AIs' Pastures, per slot (civ_overrides.patch_ai_pastures): shipped
-    # only when some slot's farming differs from the game's.
+    out["civilizations.json"] = json.dumps({"civilization_list": civ_list},
+                                           separators=(",", ":")).encode("utf-8")
+    return out
+
+
+def ai_script_files(dat_path, civs_overrides: dict) -> dict[str, bytes]:
+    """The game's AI scripts, patched for this mod's civs, keyed by their
+    path in the mod — for the UI mod: qa_35 (2026-12-04) saw the Default
+    AI load them from there.  Today only the Pastures
+    (civ_overrides.patch_ai_pastures), and only when some slot farms
+    differently from the game's."""
+    from build_civ import _find_adjacent_json
+    from civ_overrides import AI_SCRIPTS, patch_ai_pastures
+    out: dict[str, bytes] = {}
+    base_civs = _find_adjacent_json(Path(dat_path), "civilizations.json") if civs_overrides else None
+    if base_civs is None or not base_civs.exists():
+        return out
+    civ_list = json.loads(base_civs.read_text(encoding="utf-8")).get("civilization_list", [])
     for rel in AI_SCRIPTS:
         ai_path = base_civs.parent.parent / rel
         if not ai_path.exists():
             continue
         try:
-            text = ai_path.read_bytes().decode("latin-1")
-            patched = patch_ai_pastures(text, shipped_civ_list, civs_overrides)
-            if patched is not None:
-                out[rel] = patched.encode("latin-1")
-                print(f"  {ai_path.name}: Pastures for slot(s) "
-                      f"{sorted(int(s) for s, ov in civs_overrides.items() if ov.get('pastures')) or 'none'}")
-            elif any(ov.get("pastures") for ov in civs_overrides.values()):
-                print(f"  WARNING: {ai_path.name} isn't the shape we know; its AI won't farm with Pastures")
+            patched = patch_ai_pastures(ai_path.read_bytes().decode("latin-1"), civ_list, civs_overrides)
         except Exception as e:                               # noqa: BLE001
             print(f"  WARNING: Could not patch {ai_path.name}: {e}")
-    out["civilizations.json"] = json.dumps({"civilization_list": civ_list},
-                                           separators=(",", ":")).encode("utf-8")
+            continue
+        if patched is not None:
+            out[f"resources/_common/{rel}"] = patched.encode("latin-1")
+            print(f"  {ai_path.name}: Pastures for slot(s) "
+                  f"{sorted(int(s) for s, ov in civs_overrides.items() if ov.get('pastures')) or 'none'}")
+    if not out and any(ov.get("pastures") for ov in civs_overrides.values()):
+        print("  WARNING: no AI script of the shape we know; the AI of a Pasture civ won't build Pastures")
     return out
 
 
@@ -567,8 +580,7 @@ def _build_combined_data_zip(dat,
         # bundled futuravailableunits.json shipped until 2026-10-21 was June's,
         # without the three Viking Sagas civs.
         for name, data in (dat_jsons or {}).items():
-            # "ai/…" and "drs/…" (the AI scripts) sit beside dat/, not in it.
-            zf.writestr(f"resources/_common/{name}" if "/" in name else f"resources/_common/dat/{name}", data)
+            zf.writestr(f"resources/_common/dat/{name}", data)
         for name, data in per_civ_tt.items():
             zf.writestr(f"resources/_common/dat/CivTechTrees/{name}", data)
         for fname, png in button_pngs.items():
@@ -1228,6 +1240,7 @@ def build_mod(config_path: Path, dat_path: Path, out_path: Path) -> None:
     data_zip = _build_combined_data_zip(dat, button_pngs, per_civ_tt, mod_name=mod_name,
                                          dat_jsons=dat_jsons)
     unique_lang_values = {lang_val for _, lang_val in lang_assignments}
+    ai_stubs.update(ai_script_files(dat_path, civs_overrides))       # the game's AI, patched (Pastures)
     ui_zip   = _build_combined_ui_zip(ai_stubs, button_pngs, combined_strings, mod_name=mod_name,
                                       lang_values=unique_lang_values, dat_path=dat_path,
                                       icon_ids={ov.get("icon_id") for ov in civs_overrides.values()})

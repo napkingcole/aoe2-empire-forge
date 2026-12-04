@@ -10,7 +10,7 @@ AI (HD version).per with a block per slot.
     The Khitans' slot with Farms.  An AI playing it must build Farms and
     research Horse Collar, Heavy Plow and Crop Rotation.
 
-    venv/bin/python scripts/build_qa_mod_35.py   # writes ignore/qa_35/
+    venv/bin/python scripts/build_qa_mod_35.py [--chat]   # writes ignore/qa_35/
 """
 import json
 import sys
@@ -61,7 +61,8 @@ def main() -> None:
     cfg.write_text(json.dumps({"mod_name": "QA 3.5", "prefix": "qa_35", "civs": entries}, indent=2),
                    encoding="utf-8")
     build_all.build_mod(cfg, Path(dat_path), OUT / "qa_35.zip")
-    add_ai_chat(OUT / "qa_35.zip")
+    if "--chat" in sys.argv:                     # the diagnostics that found the UI mod (qa_35 round 3)
+        add_ai_chat(OUT / "qa_35.zip")
     print(f"\nWrote {OUT / 'qa_35.zip'}.")
 
 
@@ -111,7 +112,8 @@ def add_ai_chat(mod_zip: Path) -> None:
     data_name = next(n for n in files if n.endswith("-data.zip"))
     ui_name = next(n for n in files if n.endswith("-ui.zip"))
     data, ui = read(data_name), read(ui_name)
-    scripts = {n: d for n, d in data.items() if n.startswith("resources/_common/") and n.endswith((".per", ".per2"))}
+    scripts = {n: d for src in (data, ui) for n, d in src.items()
+               if n.startswith("resources/_common/") and n.endswith((".per", ".per2")) and d}
     n = 0
     for name, body in scripts.items():
         tag = _DIAG.get(Path(name).name)

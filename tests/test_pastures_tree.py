@@ -167,5 +167,14 @@ for rel in AI_SCRIPTS if civs_json.exists() else ():
         check(f"{name}: nothing else changes", rest(out_ai.replace(kh[0], "", 2)) == rest(text.replace(kh[0], "")))
         check(f"{name}: a farming civ over the Khitans has no Pasture rules", farmer is not None and kh[0] not in farmer)
 
+from build_all import ai_script_files                         # noqa: E402
+with contextlib.redirect_stdout(io.StringIO()):
+    shipped = ai_script_files(dat_path, {SLOT: {"pastures": mill}})
+    none = ai_script_files(dat_path, {SLOT: {"pastures": None}})
+check("the mod ships Promi's three scripts, by their path in the mod (the UI mod: qa_35)",
+      {"resources/_common/ai/Promisory/customConstants.per", "resources/_common/ai/Promisory/buildings.per",
+       "resources/_common/ai/Promisory/researches.per"} <= set(shipped), sorted(shipped))
+check("...and none for a civ that farms", none == {}, sorted(none))
+
 print("\nPASS" if not failures else "\nFAIL", f"({failures} failure(s))")
 sys.exit(1 if failures else 0)

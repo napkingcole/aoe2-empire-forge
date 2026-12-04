@@ -32,7 +32,7 @@ from flask import (Flask, flash, jsonify, redirect, render_template,
 from bonus_names import bonus_name, skip_reason
 import custom_bonus
 from voice_source import voice_values
-from build_all import (_build_combined_data_zip, _build_combined_ui_zip, dat_json_files,
+from build_all import (_build_combined_data_zip, _build_combined_ui_zip, ai_script_files, dat_json_files,
                        _ut_name, _ut_source, _BONUS_NAMES, _TEAM_BONUS_NAMES,
                        _UNIQUE_CASTLE_STRINGS, _UNIQUE_IMP_STRINGS,
                        _kv_text, ut_name_and_desc, ut_selection_text, ut_research_label,
@@ -1284,6 +1284,7 @@ def _run_build_job(job_id, sd, dat_path, civs_meta, ordered, replace_map, mod_na
         with contextlib.redirect_stdout(log_buf):
             data_zip = _build_combined_data_zip(dat, button_pngs, per_civ_tt, mod_name=mod_name,
                                                 dat_jsons=dat_jsons)
+            ai_stubs.update(ai_script_files(dat_path_obj, civs_overrides))   # the game's AI, patched (Pastures)
             ui_zip   = _build_combined_ui_zip(ai_stubs, button_pngs, combined_strings,
                                               mod_name=mod_name,
                                               lang_values=unique_lang_values,
