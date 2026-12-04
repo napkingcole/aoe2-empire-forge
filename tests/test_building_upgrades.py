@@ -201,6 +201,51 @@ _, _, r3 = build(buildings, [{"id": "fort_walls"}])
 check("Fort Walls without Revetments: left out, with a warning", not r3.get("building_upgrades")
       and any("needs Revetments" in w for w in r3.get("warnings") or []), r3.get("warnings"))
 
+print("\n=== custom bonus cards on the upgrades (#173) ===")
+# The techs are made after the cards, so a card names a placeholder
+# (added_lines.UPGRADE_CARD_TECHS) that the build swaps for the civ's own.
+import custom_bonus as cb                                    # noqa: E402
+from added_lines import UPGRADE_CARD_TECHS                   # noqa: E402
+REV, FW = UPGRADE_CARD_TECHS["revetments"], UPGRADE_CARD_TECHS["fort_walls"]
+cards = cb.normalize([
+    {"targets": [{"type": "tech", "id": REV, "name": "Revetments"}],
+     "effects": [{"attr": "tech_cost", "op": "add", "value": -100, "resource": "food"}]},
+    {"targets": [{"type": "tech", "id": FW, "name": "Fort Walls"}], "effects": [{"attr": "free", "op": "set"}]},
+])
+check("the cards keep their placeholder targets", len(cards) == 2, cards)
+
+
+def build_cards(ups):
+    draft = to_draft({"format": FORMAT_KEY, "alias": "Wallers", "tree_version": TREE_VERSION, "architecture": 2,
+                      "language": 0, "bonuses": [], "team_bonuses": [], "custom_bonuses": cards,
+                      "unique_unit": {"km_idx": 11},
+                      "castle_ut": {"mode": "vanilla", "effects": [{"id": 3, "multiplier": 1}]},
+                      "imperial_ut": {"mode": "vanilla", "effects": [{"id": 12, "multiplier": 1}]},
+                      "tree": {"units": units, "buildings": buildings, "techs": techs}, "building_upgrades": ups})
+    d = load_dat(str(dat_path))
+    with contextlib.redirect_stdout(io.StringIO()):
+        res, _ = apply_civ_with_overrides(d, _draft_to_civ_def(draft), SLOT, draft)
+    tech_cmds = [(c.type, int(c.a), int(c.b), int(c.c), c.d) for e in d.effects if e
+                 for c in e.effect_commands if c.type in (101, 103)]
+    return d, res, tech_cmds
+
+
+d4, r4, cmds4 = build_cards([{"id": "revetments"}, {"id": "fort_walls"}])
+own = {x["id"]: x["tech"] for x in r4.get("building_upgrades") or []}
+check("no placeholder reaches the game", not any(a in (REV, FW) for _, a, *_ in cmds4),
+      [c for c in cmds4 if c[1] in (REV, FW)])
+check("Revetments -100 food lands on the civ's own Revetments (150 food -> 50), and on nothing else",
+      [c for c in cmds4 if c[1] == own.get("revetments")] == [(101, own.get("revetments"), 0, 1, -100.0)],
+      [c for c in cmds4 if c[1] == own.get("revetments")])
+check("Fort Walls free and instant on the civ's own Fort Walls",
+      {(101, own.get("fort_walls"), r, 0, 0.0) for r in range(4)} | {(103, own.get("fort_walls"), -1, 0, 0.0)}
+      <= set(cmds4), [c for c in cmds4 if c[1] == own.get("fort_walls")])
+d5, r5, cmds5 = build_cards([{"id": "revetments"}])
+check("without Fort Walls in the tree, its card's commands are dropped, with a warning",
+      not any(a in (REV, FW) for _, a, *_ in cmds5)
+      and any("Fort Walls" in w and "tree doesn't have it" in w for w in r5.get("warnings") or []),
+      r5.get("warnings"))
+
 print("\n=== a civ with no Palisade Walls ===")
 _, _, r2 = build([b for b in buildings if b != PALISADE], [{"id": "revetments"}])
 check("left out, with a warning", not r2.get("building_upgrades")

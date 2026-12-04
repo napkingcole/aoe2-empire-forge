@@ -1832,6 +1832,39 @@ def _apply_building_upgrades(dat, slot: int, overrides: dict, civ_def: dict, civ
     return len(done)
 
 
+def retarget_upgrade_cards(dat, civ_result: dict) -> int:
+    """A custom bonus card on Revetments or Fort Walls (#173) was built before
+    their techs existed, naming added_lines.UPGRADE_CARD_TECHS' placeholder:
+    point its cost and time commands at this civ's own tech, or drop them
+    when the tree has no such upgrade — a command on a tech id the game
+    doesn't have must never reach it.  Cards are built per civ just before
+    this, so any placeholder left is this civ's.  Returns commands changed."""
+    from added_lines import BUILDING_UPGRADES, UPGRADE_CARD_TECHS
+    made = {UPGRADE_CARD_TECHS[d["id"]]: d["tech"] for d in civ_result.get("building_upgrades", [])
+            if d["id"] in UPGRADE_CARD_TECHS}
+    key_of = {v: k for k, v in UPGRADE_CARD_TECHS.items()}
+    changed, missing = 0, set()
+    for eff in dat.effects:
+        cmds = getattr(eff, "effect_commands", None)
+        if not cmds or not any(c.type in (101, 103) and c.a in key_of for c in cmds):
+            continue
+        kept = []
+        for c in cmds:
+            if c.type in (101, 103) and c.a in key_of:
+                changed += 1
+                if c.a not in made:
+                    missing.add(key_of[c.a])
+                    continue
+                c.a = made[c.a]
+            kept.append(c)
+        eff.effect_commands = kept
+    for key in sorted(missing):
+        civ_result.setdefault("warnings", []).append(
+            f"A custom bonus changes {BUILDING_UPGRADES[key]['tech']}, but this civ's tree doesn't have it, "
+            f"so that part does nothing. Add it from the tech tree's \"+\".")
+    return changed
+
+
 def _ready_wall(dat, slot: int, spec: dict, civ_result: dict) -> None:
     """Fort Walls' wall (BUILDING_UPGRADES' note): this civ's Fort Wall takes
     `wall`'s HP, armour and price, and a name of our own with the Fortified
@@ -1951,6 +1984,7 @@ def apply_civ_with_overrides(dat, civ_def: dict, slot: int,
     _apply_age_moves(dat, slot, overrides, civ_result)
     _apply_node_needs(dat, slot, overrides, civ_result)
     _apply_building_upgrades(dat, slot, overrides, civ_def, civ_result)
+    retarget_upgrade_cards(dat, civ_result)
     _apply_unit_skins(dat, slot, overrides, civ_result)
     _apply_unit_names(dat, slot, overrides, civ_result, uu_info)
     from civ_appender import refresh_mercenary_unit

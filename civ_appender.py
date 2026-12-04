@@ -4851,6 +4851,12 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
         if kind == "uts":
             return {t for t in ut_ids if t is not None and t >= 0}
         if kind == "tech_costs":
+            if arg in upgrade_of:                      # the price the tree gave it, else the game's
+                from civ_schema import norm_building_upgrades
+                key = upgrade_of[arg]
+                cost = next((e["cost"] for e in norm_building_upgrades((civ_def or {}).get("building_upgrades"))
+                             if e["id"] == key), BUILDING_UPGRADES[key]["cost"])
+                return {custom_bonus._RES_INDEX[r]: int(v) for r, v in cost.items() if v > 0}
             return {int(c.type): int(c.amount) for c in dat.techs[arg].resource_costs
                     if c.amount > 0 and 0 <= c.type <= 3}
         if kind == "trained_at":
@@ -4874,9 +4880,15 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
         if t.civ == civ_index:
             by_name.setdefault((t.name, t.language_dll_name), set()).add(i)
 
+    from added_lines import BUILDING_UPGRADES, UPGRADE_CARD_TECHS
+    upgrade_of = {v: k for k, v in UPGRADE_CARD_TECHS.items()}
+
     def tech_copies(tids) -> set[int]:
         out: set[int] = set()
         for tid in tids:
+            if tid in upgrade_of:                      # made later: civ_overrides swaps it (#173)
+                out.add(tid)
+                continue
             if not (0 <= tid < len(dat.techs)):
                 continue
             t = dat.techs[tid]

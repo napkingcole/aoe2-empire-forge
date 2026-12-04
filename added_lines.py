@@ -83,6 +83,12 @@ BUILDING_UPGRADES: dict[str, dict] = {
                    "summary": "every Fortified Palisade Wall becomes a Fort Wall (480 HP, 3/7 armour, "
                               "5 wood a piece), and every Fort Gate goes to 800 HP. Needs Revetments"},
 }
+# Tech ids a custom bonus card names these upgrades by (#173): their techs
+# are made at build time (civ_overrides._apply_building_upgrades), after the
+# cards, so a card carries a placeholder that civ_overrides.retarget_upgrade_cards
+# swaps for this civ's own tech, or drops when the tree has no such upgrade.
+# Past every tech id the game ships, and inside an effect command's 16 bits.
+UPGRADE_CARD_TECHS = {"revetments": 32001, "fort_walls": 32002}
 _AGE_OF_TECH = {v: k for k, v in AGE_TECHS.items()}
 ELITE_UPGRADE_ICON = 105                         # the gold medal every elite UU tech uses
 # An upgrade's default cost and time when the role has no vanilla upgrade at

@@ -237,6 +237,7 @@ CHANGELOG: dict[str, list[str]] = {
         "<strong class=\"color-accent-2\">BUG FIX:</strong> Without the game's Enhanced Graphics pack, the Appearance scene and the unit previews drew everything at half size; they now match",
         "<strong class=\"color-accent-2\">BUG FIX:</strong> Custom bonuses: melee damage reflection and accuracy say % beside the amount, not \"flat\" (they always were a percentage)",
         "<strong class=\"color-accent-2\">BUG FIX:</strong> <strong>Wonders provide +50 population</strong> did nothing: a Wonder now houses 50 and raises the population limit by 50, one Wonder at a time, as Krakenmeister's original",
+        "<strong class=\"color-accent-2\">NEW:</strong> Custom bonuses can target <strong>Revetments</strong> and <strong>Fort Walls</strong>: cheaper, faster or free, once the civ has them from the tech tree",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Fort Walls</strong> after Revetments: Fortified Palisade Walls become the game's unused Fort Wall in the Castle Age (480 HP, 5 wood a piece) and Fort Gates rise to 800 HP. Revetments now sits in the tree under the Palisade Wall, crossed out until you switch it on",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Pastures</strong> in the tech tree, beside the Farm, with the Khitans' Mill upgrades",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Drop-off buildings.</strong> Let villagers drop resources at any building from its tree panel, as the Thracians drop at Castles and towers. A card can also free a villager job from dropping off at all, as Khmer farmers are",
@@ -1872,6 +1873,15 @@ def api_builder_custom_bonus_catalog():
         rel = f"aoe2techtree/img/Tech/{node.get('picture')}.png"
         techs.append({"id": tid, "name": name, "kind": "tech", "category": node.get("category", "other"),
                       "icon": url_for("static", filename=rel) if (static / rel).exists() else ""})
+    # Revetments and Fort Walls (#173): the tree's "+" makes them per civ, so a
+    # card names them by a placeholder the build swaps (added_lines.
+    # UPGRADE_CARD_TECHS), with Fortified Wall's picture as in the tree.
+    from added_lines import BUILDING_UPGRADES, UPGRADE_CARD_TECHS
+    wall = nodes.get(("tech", 194), {}).get("picture")
+    rel = f"aoe2techtree/img/Tech/{wall}.png"
+    for key, tid in UPGRADE_CARD_TECHS.items():
+        techs.append({"id": tid, "name": BUILDING_UPGRADES[key]["tech"], "kind": "tech", "category": "tc",
+                      "icon": url_for("static", filename=rel) if wall and (static / rel).exists() else ""})
     cat["techs"] = sorted(techs, key=lambda e: e["name"])
     cat["tech_categories"] = [{"id": k, "label": v} for k, v in _TECH_CATEGORIES.items()]
 
