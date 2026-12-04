@@ -1775,7 +1775,7 @@ function _applyBuildingUpgrades(treeData) {
                 node_id: spec.to, node_status: 'ResearchRequired', node_type: 'BuildingNonTech',
                 picture_index: spec.picture, row: Math.max((age - 1) * 2, parent.row + 1),
                 use_type: 'Building', grid: Array.from({ length: 8 }, () => [null]),
-                bupgrade: { id: spec.id, from, after: spec.after, off: !bu },
+                bupgrade: { id: spec.id, from, to: spec.to, after: spec.after, off: !bu },
             });
             continue;
         }
@@ -1790,7 +1790,7 @@ function _applyBuildingUpgrades(treeData) {
             link_id: from, link_node_type: 'BuildingNonTech', name: spec.name, name_string_id: -1,
             node_id: spec.to, node_status: 'ResearchRequired', node_type: 'BuildingNonTech',
             picture_index: spec.picture, row: Math.max((age - 1) * 2, parent.row),
-            use_type: 'Building', grid: Array.from({ length: 8 }, () => [null]), bupgrade: { id: spec.id, from, off: !bu },
+            use_type: 'Building', grid: Array.from({ length: 8 }, () => [null]), bupgrade: { id: spec.id, from, to: spec.to, off: !bu },
         });
     }
 }

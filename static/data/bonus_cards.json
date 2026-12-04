@@ -3615,5 +3615,11 @@
     "entity": "bombard_tower",
     "entity2": "cannon_galleon",
     "description": "Bombard Tower, Elite Cannon Galleon"
+  },
+  "464": {
+    "heading": "+25%",
+    "stat": "Wonders construct 25% faster",
+    "entity": "wonder",
+    "description": "Wonders"
   }
 }

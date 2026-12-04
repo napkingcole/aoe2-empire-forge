@@ -1300,11 +1300,33 @@ def _patch_per_civ_techtree(civ_json_path: Path, civ_def: dict,
     # Wall, needing Revetments at the Town Center, and the Fort Wall under it,
     # needing Fort Walls — the shape of the game's Fortified Wall nodes (155
     # under 117, tech 194 at the University).
+    # Where each goes matters (qa_34: the game's viewer drew the Fortified
+    # Palisade Wall over the Stone Wall when they came last).  The game
+    # stacks consecutive wall nodes in one column, one age under another,
+    # and starts a new column when the age goes back — the Palisade Wall's
+    # after the Bombard Tower's.  So the City Wall follows the Fortified Wall
+    # in its stack; the Fortified Palisade Wall comes after that stack, a
+    # Feudal node after an Imperial one, in a column of its own; and the Fort
+    # Wall follows it.
+    nodes = data.setdefault("civ_techs_buildings", [])
+
+    def _place(bu) -> int:
+        ids = [n.get("Node ID") for n in nodes]
+        if bu["from"] not in ids:
+            return len(nodes)
+        at = ids.index(bu["from"])
+        if bu["from"] in {d["to"] for d in civ_result["building_upgrades"]} or bu["id"] == "city_walls":
+            return at + 1
+        while at + 1 < len(nodes) and nodes[at + 1].get("Node Type") == "BuildingNonTech" \
+                and nodes[at + 1].get("Building in new column") is False:
+            at += 1
+        return at + 1
+
     for bu in (civ_result or {}).get("building_upgrades") or []:
         if dat is None:
             break
         to, tech = dat.civs[slot].units[bu["to"]], dat.techs[bu["tech"]]
-        data.setdefault("civ_techs_buildings", []).append({
+        nodes.insert(_place(bu), {
             "Name": bu.get("name", "Fortified Palisade Wall"), "Node Type": "BuildingNonTech",
             "Link Node Type": "BuildingNonTech", "Draw Node Type": "Building", "Use Type": "Building",
             "Node Status": "ResearchRequired", "Name String ID": to.language_dll_name,

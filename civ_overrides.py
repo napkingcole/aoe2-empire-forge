@@ -1796,7 +1796,9 @@ def _apply_building_upgrades(dat, slot: int, overrides: dict, civ_def: dict, civ
             continue
         if spec.get("city_walls"):
             from civ_appender import city_wall_commands
-            cmds = city_wall_commands(dat, slot)
+            names = civ_result.setdefault("bonus_results", {}).setdefault("extra_unit_strings", [])
+            cmds = city_wall_commands(dat, slot, names)
+            civ_result.setdefault("renamed_units", {})[spec["to"]] = names[-1]["sid"]
         elif "effect" in spec:
             cmds = [deepcopy(c) for c in dat.effects[spec["effect"]].effect_commands]
         else:
@@ -1883,16 +1885,7 @@ def _ready_wall(dat, slot: int, spec: dict, civ_result: dict) -> None:
                               _help_sid)
     from build_civ import rich_unit_tooltip
     w, unit = spec["wall"], dat.civs[slot].units[spec["to"]]
-    unit.hit_points = w["hp"]
-    for a in unit.type_50.armours:
-        if a.class_ in w["armour"]:
-            a.amount = w["armour"][a.class_]
-    unit.type_50.displayed_melee_armour = w["armour"][4]
-    unit.creatable.displayed_pierce_armour = w["armour"][3]
-    res = {_RES_IDS[r]: a for r, a in w["cost"].items()}
-    for rc in unit.creatable.resource_costs:
-        if rc.type in res:
-            rc.amount = res.pop(rc.type)
+    _wall_stats(unit, w)
     sid = _editor_sid(dat)
     _OWN_STRING_NAMES[sid] = spec["name"]
     unit.language_dll_name, unit.language_dll_creation, unit.language_dll_help = (
@@ -1910,6 +1903,39 @@ def _ready_wall(dat, slot: int, spec: dict, civ_result: dict) -> None:
 
 
 _RES_IDS = {"food": 0, "wood": 1, "stone": 2, "gold": 3}
+
+
+def _wall_stats(unit, w: dict) -> None:
+    """A `wall` spec's HP, armour and price on the unit (the Fort Wall's)."""
+    unit.hit_points = w["hp"]
+    for a in unit.type_50.armours:
+        if a.class_ in w["armour"]:
+            a.amount = w["armour"][a.class_]
+    unit.type_50.displayed_melee_armour = w["armour"][4]
+    unit.creatable.displayed_pierce_armour = w["armour"][3]
+    res = {_RES_IDS[r]: a for r, a in w["cost"].items()}
+    for rc in unit.creatable.resource_costs:
+        if rc.type in res:
+            rc.amount = res.pop(rc.type)
+
+
+def upgraded_wall(dat, slot: int, uid: int):
+    """A copy of the wall a building upgrade readies (the Fort Wall, the City
+    Wall) as the build leaves it, for the tree editor's stats; None for any
+    other unit."""
+    from copy import deepcopy
+    from added_lines import BUILDING_UPGRADES
+    spec = next((v for v in BUILDING_UPGRADES.values() if v["to"] == uid), None)
+    if spec is None:
+        return None
+    units = dat.civs[slot].units
+    unit = deepcopy(units[uid])
+    if spec.get("wall"):
+        _wall_stats(unit, spec["wall"])
+    elif spec.get("city_walls"):
+        from civ_appender import ready_city_wall
+        ready_city_wall(unit, units[spec["from"]])
+    return unit
 
 
 def _gates_to_fort_gates(dat, slot: int, gates: dict, cmds: list, civ_result: dict) -> list:
@@ -1993,6 +2019,12 @@ def apply_civ_with_overrides(dat, civ_def: dict, slot: int,
     _apply_age_moves(dat, slot, overrides, civ_result)
     _apply_node_needs(dat, slot, overrides, civ_result)
     _apply_building_upgrades(dat, slot, overrides, civ_def, civ_result)
+    # Those ready their walls (the City Wall's 4800 HP) over the edits above;
+    # the tree's edits on one come after, so they win.
+    walls = {str(d["to"]) for d in civ_result.get("building_upgrades", [])}
+    own = {k: v for k, v in (overrides.get("unit_edits") or {}).items() if str(k) in walls}
+    if own:
+        _apply_unit_edits(dat, slot, {"unit_edits": own})
     retarget_upgrade_cards(dat, civ_result)
     _apply_unit_skins(dat, slot, overrides, civ_result)
     _apply_unit_names(dat, slot, overrides, civ_result, uu_info)

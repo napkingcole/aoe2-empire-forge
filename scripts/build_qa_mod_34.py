@@ -36,6 +36,7 @@ HUSKARL, HIPPEUS = 2, 99                                     # km indices
 MONASTERY, CHURCH = 104, 1806
 MILITIA = 74
 WONDER_POP = 140
+WONDER_SPEED = 464
 
 
 def tech(key, name):
@@ -55,7 +56,7 @@ def main() -> None:
             "QA Walls", "Walls",
             share_description="Test: Revetments, Fort Walls and City Walls from the tree, their cards, "
                               "the Wonder's population, the Fortified Church, reflecting Militia.",
-            tree_version=TREE_VERSION, architecture=2, bonuses=B(WONDER_POP),
+            tree_version=TREE_VERSION, architecture=2, bonuses=B(WONDER_POP, WONDER_SPEED),
             castle_ut=preset(2, "castle"), imperial_ut=preset(0, "imperial"),
             unique_unit={"km_idx": HUSKARL, "name": "", "description": ""},
             tree=walls_tree,

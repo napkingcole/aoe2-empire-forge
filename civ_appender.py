@@ -5448,50 +5448,10 @@ HANDLED_BONUS_IDS = {
 }
 
 
-def city_wall_commands(dat: DatFile, civ_index: int) -> list:
-    """City Walls' work, shared by the tree's building upgrade (civ_overrides,
-    added_lines.BUILDING_UPGRADES["city_walls"]) and cards 239/400 on a civ
-    with no tree: this civ's City Wall and Gates readied, and the 34
-    EC_UPGRADEs from the Stone and Fortified tiers."""
-    # City Wall (370) and the 16 City Gate variants (1579-1594) are real vanilla
-    # units that no shipped civ can build.  The upgrade works exactly the way
-    # tech 194 (Fortified Wall) does: one EC_UPGRADE per wall/gate orientation,
-    # from BOTH the Stone-Wall-tier and Fortified-Wall-tier source unit onto the
-    # city-tier unit.  EC_UPGRADE converts placed instances AND redirects the
-    # villager build button, because the target unit's train_location points at
-    # the same (villager 118, button) slot as the unit it replaces — which is why
-    # the prep block below is required: vanilla City Wall has no train location
-    # at all, so without it the upgrade fires and nothing becomes buildable.
-    # Source: KM civbuilder.cpp "Create City Walls" + CIV_BONUS_239.
-    _WALL_UPGRADES = (
-        # (stone-wall tier, fortified tier, city tier)
-        (117, 155, 370),    # WALL2  / WALL3  -> CWAL
-        ( 64,  63, 1579),   # GTAA2  / GTAA3  -> CGTAA
-        ( 78,  67, 1580),   # GTAB2  / GTAB3  -> CGTAB
-        ( 81,  80, 1581),   # GTAC2  / GTAC3  -> CGTAC
-        (487, 488, 1582),   # GTAX2  / GTAX3  -> CGTAX
-        ( 88,  85, 1583),   # GTBA2  / GTBA3  -> CGTBA
-        ( 91,  90, 1584),   # GTBB2  / GTBB3  -> CGTBB
-        ( 95,  92, 1585),   # GTBC2  / GTBC3  -> CGTBC
-        (490, 491, 1586),   # GTBX2  / GTBX3  -> CGTBX
-        (659, 660, 1587),   # GTCA2  / GTCA3  -> CGTCA
-        (661, 662, 1588),   # GTCB2  / GTCB3  -> CGTCB
-        (663, 664, 1589),   # GTCC2  / GTCC3  -> CGTCC
-        (665, 666, 1590),   # GTCX2  / GTCX3  -> CGTCX
-        (667, 668, 1591),   # GTDA2  / GTDA3  -> CGTDA
-        (669, 670, 1592),   # GTDB2  / GTDB3  -> CGTDB
-        (671, 672, 1593),   # GTDC2  / GTDC3  -> CGTDC
-        (673, 674, 1594),   # GTDX2  / GTDX3  -> CGTDX
-    )
-    _CITY_WALL_UNIT      = 370
-    _FORTIFIED_WALL_UNIT = 155
-    _CITY_GATE_X         = 1582   # X-orientation gate — the one with a build button
-    _GATE_X_SRC          = 488    # GTAX3, the Fortified Gate it replaces
-
-    # ── Prep: make City Wall a buildable stand-in for Fortified Wall ──────
-    civ_units  = dat.civs[civ_index].units
-    city_wall  = civ_units[_CITY_WALL_UNIT]
-    fort_wall  = civ_units[_FORTIFIED_WALL_UNIT]
+def ready_city_wall(city_wall, fort_wall) -> None:
+    """The City Wall (370) made a buildable stand-in for this civ's Fortified
+    Wall (155): its button, build time, price, construction art and stats.
+    city_wall_commands' prep, and what the tree editor shows for it."""
     if city_wall.creatable and fort_wall.creatable and fort_wall.creatable.train_locations:
         src_loc = fort_wall.creatable.train_locations[0]
         if city_wall.creatable.train_locations:
@@ -5538,6 +5498,56 @@ def city_wall_commands(dat: DatFile, civ_index: int) -> list:
     if city_wall.creatable:
         city_wall.creatable.displayed_pierce_armour = 16
 
+
+def city_wall_commands(dat: DatFile, civ_index: int, extra_unit_strings: list | None = None) -> list:
+    """City Walls' work, shared by the tree's building upgrade (civ_overrides,
+    added_lines.BUILDING_UPGRADES["city_walls"]) and cards 239/400 on a civ
+    with no tree: this civ's City Wall and Gates readied, and the 34
+    EC_UPGRADEs from the Stone and Fortified tiers.  With `extra_unit_strings`,
+    the City Wall gets a name of our own and its tooltip goes there.
+    Returns the commands; the City Wall's new name id is in
+    `extra_unit_strings[-1]["sid"]`."""
+    # City Wall (370) and the 16 City Gate variants (1579-1594) are real vanilla
+    # units that no shipped civ can build.  The upgrade works exactly the way
+    # tech 194 (Fortified Wall) does: one EC_UPGRADE per wall/gate orientation,
+    # from BOTH the Stone-Wall-tier and Fortified-Wall-tier source unit onto the
+    # city-tier unit.  EC_UPGRADE converts placed instances AND redirects the
+    # villager build button, because the target unit's train_location points at
+    # the same (villager 118, button) slot as the unit it replaces — which is why
+    # the prep block below is required: vanilla City Wall has no train location
+    # at all, so without it the upgrade fires and nothing becomes buildable.
+    # Source: KM civbuilder.cpp "Create City Walls" + CIV_BONUS_239.
+    _WALL_UPGRADES = (
+        # (stone-wall tier, fortified tier, city tier)
+        (117, 155, 370),    # WALL2  / WALL3  -> CWAL
+        ( 64,  63, 1579),   # GTAA2  / GTAA3  -> CGTAA
+        ( 78,  67, 1580),   # GTAB2  / GTAB3  -> CGTAB
+        ( 81,  80, 1581),   # GTAC2  / GTAC3  -> CGTAC
+        (487, 488, 1582),   # GTAX2  / GTAX3  -> CGTAX
+        ( 88,  85, 1583),   # GTBA2  / GTBA3  -> CGTBA
+        ( 91,  90, 1584),   # GTBB2  / GTBB3  -> CGTBB
+        ( 95,  92, 1585),   # GTBC2  / GTBC3  -> CGTBC
+        (490, 491, 1586),   # GTBX2  / GTBX3  -> CGTBX
+        (659, 660, 1587),   # GTCA2  / GTCA3  -> CGTCA
+        (661, 662, 1588),   # GTCB2  / GTCB3  -> CGTCB
+        (663, 664, 1589),   # GTCC2  / GTCC3  -> CGTCC
+        (665, 666, 1590),   # GTCX2  / GTCX3  -> CGTCX
+        (667, 668, 1591),   # GTDA2  / GTDA3  -> CGTDA
+        (669, 670, 1592),   # GTDB2  / GTDB3  -> CGTDB
+        (671, 672, 1593),   # GTDC2  / GTDC3  -> CGTDC
+        (673, 674, 1594),   # GTDX2  / GTDX3  -> CGTDX
+    )
+    _CITY_WALL_UNIT      = 370
+    _FORTIFIED_WALL_UNIT = 155
+    _CITY_GATE_X         = 1582   # X-orientation gate — the one with a build button
+    _GATE_X_SRC          = 488    # GTAX3, the Fortified Gate it replaces
+
+    # ── Prep: make City Wall a buildable stand-in for Fortified Wall ──────
+    civ_units  = dat.civs[civ_index].units
+    city_wall  = civ_units[_CITY_WALL_UNIT]
+    fort_wall  = civ_units[_FORTIFIED_WALL_UNIT]
+    ready_city_wall(city_wall, fort_wall)
+
     # City Gate X keeps whatever button the Fortified Gate it replaces sits on,
     # otherwise the gate button jumps slots the moment the upgrade fires.
     gate_x, gate_x_src = civ_units[_CITY_GATE_X], civ_units[_GATE_X_SRC]
@@ -5545,6 +5555,31 @@ def city_wall_commands(dat: DatFile, civ_index: int) -> list:
             and gate_x_src.creatable and gate_x_src.creatable.train_locations):
         gate_x.creatable.train_locations[0].button_id = \
             gate_x_src.creatable.train_locations[0].button_id
+
+    # Tooltips (qa_34: blank in game and F2).  The game builds a hover from
+    # language_dll_help - 79000, and has none for the unused City Wall
+    # (26000) or City Gates (26044..): the gates take the Fortified Gate's
+    # "Build Gate", as every vanilla gate tier shares one, and the wall a
+    # name of our own with the Fortified Wall's tooltip, as the Fort Wall.
+    for i in range(16):
+        gate, fort_gate = civ_units[1579 + i], civ_units[_WALL_UPGRADES[i + 1][1]]
+        gate.language_dll_creation = fort_gate.language_dll_creation
+        gate.language_dll_help = fort_gate.language_dll_help
+    if extra_unit_strings is not None:
+        from build_civ import rich_unit_tooltip
+        sid = _editor_sid(dat)
+        _OWN_STRING_NAMES[sid] = "City Wall"
+        city_wall.language_dll_name, city_wall.language_dll_creation, city_wall.language_dll_help = (
+            sid, _creation_sid(sid), _help_sid(sid))
+        rich = rich_unit_tooltip(dat, _FORTIFIED_WALL_UNIT, "City Wall")
+        if rich:
+            rich = rich.replace("Fortified stone wall", "Massive stone wall")
+        extra_unit_strings.append({
+            "sid": sid, "name": "City Wall", "desc_sid": _help_sid(sid),
+            "help_text": rich or format_unit_tooltip_help(city_wall, "City Wall"),
+            "ext_sid": _extended_tooltip_sid(sid),
+            "ext_text": rich or format_unit_extended_tooltip(city_wall, "City Wall"),
+        })
 
     cmds: list[EffectCommand] = []
     for stone_tier, fort_tier, city_tier in _WALL_UPGRADES:
@@ -6436,7 +6471,7 @@ def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
     if bonus_id == 400:          # City Walls — researchable Imperial Age upgrade for Fortified Walls/Gates
         _FORTIFIED_WALL_TECH = 194  # cloned for button/hotkey/icon/location inheritance
 
-        cmds = city_wall_commands(dat, civ_index)
+        cmds = city_wall_commands(dat, civ_index, extra_unit_strings)
         eff = Effect(name="City Walls", effect_commands=cmds)
         dat.effects.append(eff)
         eff_id = len(dat.effects) - 1

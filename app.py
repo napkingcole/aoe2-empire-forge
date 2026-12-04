@@ -243,6 +243,9 @@ CHANGELOG: dict[str, list[str]] = {
         "<strong class=\"color-accent-2\">BUG FIX:</strong> Turning the Palisade Wall back on in the tech tree (after Disable All, say) shows Revetments and Fort Walls again without reopening the editor",
         "<strong class=\"color-accent-2\">BUG FIX:</strong> City Walls no longer turn to face one way when damaged: they show no damage stages, as in the scenario editor",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>City Walls</strong> in the tech tree, under the Fortified Wall: the third wall upgrade beside Revetments and Fort Walls, with its age, price and time yours to set. Its two cards (239 and 400) move into the tree",
+        "<strong class=\"color-accent-2\">NEW:</strong> Civ bonus card: <strong>Wonders construct 25% faster</strong>, a partner for the Wonders' +50 population",
+        "<strong class=\"color-accent-2\">NEW:</strong> The Fortified Palisade Wall, Fort Wall and City Wall can be edited like any wall in the tech tree: hit points, armour, cost and build time, under their upgrade's research",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> The City Wall and City Gates have tooltips in game, and the tech tree viewer no longer draws the Fortified Palisade Wall over the Stone Wall",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Fort Walls</strong> after Revetments: Fortified Palisade Walls become the game's unused Fort Wall in the Castle Age (480 HP, 5 wood a piece) and Fort Gates rise to 800 HP. Revetments now sits in the tree under the Palisade Wall, crossed out until you switch it on",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Pastures</strong> in the tech tree, beside the Farm, with the Khitans' Mill upgrades",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Drop-off buildings.</strong> Let villagers drop resources at any building from its tree panel, as the Thracians drop at Castles and towers. A card can also free a villager job from dropping off at all, as Khmer farmers are",
@@ -3823,7 +3826,9 @@ def api_builder_node_info():
     units = dat.civs[1].units
     if not (0 <= nid < len(units)) or units[nid] is None:
         return jsonify({"status": "error", "error": "unknown unit"}), 404
-    u = units[nid]
+    # A wall a building upgrade readies shows as the build leaves it (the
+    # City Wall's 4800 HP, not the unused unit's own).
+    u = co.upgraded_wall(dat, 1, nid) or units[nid]
     lines = _tree_lines(dat_path)
     # The upgrade that produces this unit (Cavalier for the Cavalier node).
     upgrade = None
