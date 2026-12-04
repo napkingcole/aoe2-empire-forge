@@ -307,6 +307,39 @@ const _REGIONAL_BUILDING_SWAPS = [
         },
     },
 ];
+// The Fortified Church (#171) in the Monastery's place, as the Armenians and
+// Georgians have it: the Monastery's Monk and techs move under it, and the
+// build runs card 316 for it (civ_appender._UPGRADE_ONLY_BUILDINGS).  Not a
+// camp, so the Monastery can still be switched off on its own.
+const _MONASTERY = 104, _FORTIFIED_CHURCH = 1806;
+_REGIONAL_BUILDING_SWAPS.push({
+    id: _FORTIFIED_CHURCH,
+    label: 'Fortified Church',
+    replaced_label: 'Monastery',
+    replaces: [_MONASTERY],
+    // The Monastery's columns in FULL.json.
+    standard_columns: { [_MONASTERY]: [[125], [46, 45], [316, 233], [319, 230], [441, 438], [439], [231], [252]] },
+    farm: null,
+    // Copy of Building_1806_1806 from ARMENIANS.json.
+    node: {
+        age_id: 3, building_id: 1806, building_in_new_column: null,
+        building_upgraded_from_id: -1, help_string_id: 105038,
+        id: 'Building_1806_1806', link_id: null, link_node_type: 'BuildingTech',
+        name: 'Fortified Church', name_string_id: 14038, node_id: 1806,
+        node_status: 'ResearchedCompleted', node_type: 'RegionalBuilding',
+        picture_index: 88, row: 4, use_type: 'Building',
+    },
+});
+// Where the Monastery goes back in a layout that has none (the Armenians' and
+// Georgians' have only the church).  FULL.json's.
+const _MONASTERY_NODE = {
+    age_id: 3, building_id: 104, building_in_new_column: null,
+    building_upgraded_from_id: -1, help_string_id: 105138,
+    id: 'Building_104_104', link_id: null, link_node_type: 'BuildingTech',
+    name: 'Monastery', name_string_id: 14138, node_id: 104,
+    node_status: 'ResearchedCompleted', node_type: 'BuildingTech',
+    picture_index: 10, row: 4, use_type: 'Building',
+};
 const _REGIONAL_BUILDING_IDS = new Set(_REGIONAL_BUILDING_SWAPS.map(s => s.id));
 
 // ── Utility ───────────────────────────────────────────────────────────────────
@@ -705,6 +738,11 @@ function _handleBuildingVariantClick(nodeId) {
         }
         return true;
     }
+    if (nodeId === _MONASTERY && _swapOwningCamp(_MONASTERY)) {
+        _clearSwap(_swapOwningCamp(_MONASTERY));
+        _refreshAfterVariantChange('Monastery restored.');
+        return true;
+    }
     if (_CAMP_BUILDING_IDS.has(nodeId)) {
         // Camps can't be turned off on their own — clicking one only means
         // "give me this camp back" when a regional building has taken it over.
@@ -952,6 +990,10 @@ function _applySiegeShipLayout(treeData) {
 function _applyBuildingVariantLayout(treeData) {
     // Every camp needs a column to fold techs back into before anything moves.
     for (const campId of _CAMP_BUILDING_IDS) _ensureCampColumn(treeData, campId);
+    if (!_findBuilding(treeData, _MONASTERY)) {
+        const church = treeData.buildings.findIndex(b => b.node_id === _FORTIFIED_CHURCH);
+        _insertStub(treeData, _MONASTERY_NODE, church === -1 ? treeData.buildings.length : church);
+    }
     for (const swap of _REGIONAL_BUILDING_SWAPS) {
         _foldRegionalColumn(treeData, swap);
         _ensureRegionalStub(treeData, swap);
@@ -1260,6 +1302,9 @@ function _variantHint(item) {
         return owner
             ? `Replaced by the ${owner.label} — click to restore.`
             : 'Always available.';
+    }
+    if (item.node_id === _MONASTERY && _swapOwningCamp(_MONASTERY)) {
+        return 'Replaced by the Fortified Church — click to restore.';
     }
     if (HARD_ALWAYS_ON_BUILDINGS.has(item.node_id)) return 'Always available.';
     return '';

@@ -1441,6 +1441,7 @@ _PROTECTED_UNITS     = {83}              # Villager
 # (issues #40/#41).  Legacy bonus ids are honoured like Step 5b's table.
 _UPGRADE_ONLY_BUILDINGS = {
     1734: {"from": (68,), "bonus_ids": {280}},   # Folwark ← Mill
+    1806: {"from": (104,), "bonus_ids": {316}},  # Fortified Church ← Monastery (#171)
 }
 
 # Civ-unique buildings we do NOT know how to grant.  Each belongs to one vanilla
@@ -1458,7 +1459,6 @@ UNSUPPORTED_UNIQUE_BUILDINGS = {
     1189,  # Harbor           — Malay
     1665,  # Donjon           — Sicilians
     1754,  # Caravanserai     — Hindustanis, Persians
-    1806,  # Fortified Church — Armenians, Georgians
 }
 # The Pasture (#162) is the Farm's variant in the tree: a tree holding it
 # builds bonus 356 (get_civ_bonuses), with the Khitan Mill upgrades in place of
@@ -1466,6 +1466,11 @@ UNSUPPORTED_UNIQUE_BUILDINGS = {
 # (retired_cards), as the Folwark's 280 did.
 PASTURE, FARM = 1889, 50
 PASTURE_TECHS = {14: 1014, 13: 1013, 12: 1012}     # Horse Collar .. Crop Rotation -> the Khitans'
+# The Fortified Church (#171) is the Monastery's variant in the tree, as the
+# Pasture is the Farm's: a tree holding it builds card 316 (get_civ_bonuses),
+# which upgrades the Monastery into it and gives it its tower upgrades; the
+# Monastery stays enabled under it (_UPGRADE_ONLY_BUILDINGS).
+FORTIFIED_CHURCH, MONASTERY = 1806, 104
 
 
 
@@ -6755,6 +6760,9 @@ def get_civ_bonuses(civ_def: dict) -> list:
     if PASTURE in _tree_building_ids(civ_def) and not any(
             isinstance(e, (list, tuple)) and e and e[0] == 356 for e in entries):
         entries.append([356, 1])                     # Pastures, from the tree (#162)
+    if FORTIFIED_CHURCH in _tree_building_ids(civ_def) and not any(
+            isinstance(e, (list, tuple)) and e and e[0] == 316 for e in entries):
+        entries.append([316, 1])                     # the Fortified Church, from the tree (#171)
     return entries
 
 def get_team_bonuses(civ_def: dict) -> list:

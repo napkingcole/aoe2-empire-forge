@@ -108,6 +108,7 @@ TESTS: list[tuple[str, str, str]] = [
     ("building upgrades (Revetments)",   "test_building_upgrades.py", "build"),
     ("no drop-off (#164)",              "test_no_drop_off.py", "build"),
     ("Pastures in the tech tree (#162)", "test_pastures_tree.py", "build"),
+    ("Fortified Church in the tech tree (#171)", "test_fortified_church_tree.py", "build"),
     ("per-age stat gains (#160)",       "test_age_gains.py", "build"),
     ("drop-off buildings (#165)",       "test_drop_off.py", "build"),
     ("attack delay as a bonus (#148)",  "test_attack_delay_card.py", "data"),

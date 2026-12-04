@@ -27,8 +27,8 @@ from __future__ import annotations
 
 import copy
 
-from civ_appender import (CARD_UPGRADE_UNITS, FARM, KM_UNIT_CARDS, LINE_REPLACEMENTS, PASTURE, PASTURE_TECHS,
-                          REPLACEMENT_CARD_ALIASES, SIEGE_SHIP_REPLACEMENTS, _UNLOCK_UNIT_BONUSES)
+from civ_appender import (CARD_UPGRADE_UNITS, FARM, FORTIFIED_CHURCH, KM_UNIT_CARDS, LINE_REPLACEMENTS, MONASTERY,
+                          PASTURE, PASTURE_TECHS, REPLACEMENT_CARD_ALIASES, SIEGE_SHIP_REPLACEMENTS, _UNLOCK_UNIT_BONUSES)
 from civ_schema import RETIRED_INTO_TREE
 
 # Card -> the units it made trainable.  Replacements are REPLACEMENT_CARDS.
@@ -93,7 +93,8 @@ SEED_EXCLUDED_UNITS = frozenset(_SEEDED_BEFORE) | frozenset(
 
 # Card -> the tree's variant of a building (#162): Pastures is the Pasture in
 # the Farm's place, its Mill upgrades the Khitans' (civ_appender.PASTURE).
-BUILDING_CARDS: dict[int, tuple[int, int, dict]] = {356: (PASTURE, FARM, PASTURE_TECHS)}
+BUILDING_CARDS: dict[int, tuple[int, int, dict]] = {356: (PASTURE, FARM, PASTURE_TECHS),
+                                                    316: (FORTIFIED_CHURCH, MONASTERY, {})}   # #171
 
 RETIRED = frozenset(UNIT_CARDS) | frozenset(REPLACEMENT_CARDS) | frozenset(HERO_CARDS) | frozenset(LOOK_CARDS) \
     | frozenset(UPGRADE_CARDS) | frozenset(RETIRED_INTO_TREE) | frozenset(BUILDING_CARDS)

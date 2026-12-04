@@ -39,6 +39,7 @@ AUDIT_RETIRED = {
     53, 286, 308, 309, 310,                                # upgrades past a line's end
     457,                                                   # Palintonon
     356,                                                   # Pastures: the Pasture in the tree (#162)
+    316,                                                   # the Fortified Church in the tree (#171)
     282, 307, 416, 314, 417, 456, 362, 402,                # replacements (step 3)
 }
 STILL_CARDS = {103, 332, 360, 99, 283, 352, 221, 300}     # earlier-age cards: kept
