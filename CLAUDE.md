@@ -119,6 +119,8 @@ What follows is the always-in-context summary of the most critical facts.
 
     The candidate universe is `_editor_nodes()` (parsed from `FULL.json`), because those are exactly the ids whose absence means "the user turned this off". `_PROTECTED_TECHS` (101/102/103 age advances), `_PROTECTED_BUILDINGS` (109 Town Center) and `_PROTECTED_UNITS` (83 Villager) are never disabled — the editor offers them but no playable civ wants them gone. Houses deliberately ARE removable (the Huns bonus is exactly that). Watch the ~189 effect-command cap: the sweep emits a command per unticked node, and `apply_civ` now surfaces the soft-limit warning to the user rather than only the console.
 
+16. **The AI's per-civ logic is keyed on the slot, not the civ.** The Default AI is Promi's (`drs/gamedata_x2/PromiDE.per2` → `ai/Promisory/*`), and its civ-specific code sits in `#load-if-defined <data_name>` blocks (`BRITON-CIV`, `KHITANS-CIV`). A custom civ inherits its slot's blocks and no others: a civ with Pastures outside the Khitans' slot never built them. The fix is to patch the scripts per slot (`civ_overrides.patch_ai_pastures`) and ship them in the **UI mod** (`build_all.ai_script_files`, all three routes). Confirmed in game 2026-12-04. Grep the `.per2` files too when you look for what loads a script. See `llm/ai_scripts.md`.
+
 ### Key Files
 - `civ_appender.py` — main dat-writing logic; bonus handlers, TT effect building, tech allocation
 - `bonus_catalog.py` — bonus ID → EC list definitions
