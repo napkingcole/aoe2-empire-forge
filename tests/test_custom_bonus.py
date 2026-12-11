@@ -610,6 +610,17 @@ check("...and only on farms: not All buildings, not a Fish Trap",
       farm({"type": "group", "id": "buildings"}, "add", 50) is None
       and farm({"type": "unit", "id": 199, "kind": "building", "name": "Fish Trap"}, "add", 50) is None)
 
+# #168: high ground, player-wide as the game's own: the Tatars' +0.25 on 211,
+# the Georgians' -0.15 on 273, the Macedonians' -0.1 on 272.
+hg = cb.normalize([{"targets": [{"type": "civ"}], "effects": [
+    {"attr": "high_ground_attack", "op": "add", "value": 25}, {"attr": "high_ground_defense", "op": "add", "value": 15},
+    {"attr": "low_ground_defense", "op": "add", "value": 10}]}])
+hg_cmds = [(x.type, int(x.a), int(x.b), round(x.d, 3)) for st in cb.civ_steps(hg[0]) for x in st["cmds"]] if hg else None
+check("high ground: 211 +0.25, 273 -0.15, 272 -0.1, as the Tatars, Georgians and Macedonians write them (#168)",
+      hg_cmds == [(1, 211, 1, 0.25), (1, 273, 1, -0.15), (1, 272, 1, -0.1)], hg_cmds)
+check("...and only raised: a negative amount is dropped",
+      not cb.normalize([{"targets": [{"type": "civ"}], "effects": [{"attr": "high_ground_attack", "op": "add", "value": -5}]}]))
+
 print()
 if failures:
     print(f"{failures} check(s) FAILED")

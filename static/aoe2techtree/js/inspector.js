@@ -16,6 +16,7 @@
     const RES_LABEL = { food: 'Food', wood: 'Wood', stone: 'Stone', gold: 'Gold' };
     const SHORT = 32767;
     // The Monastery, or the Fortified Church that is it upgraded (#186).
+    const _RANGED_CLASSES = new Set([0, 44, 36, 23]);     // archers, gunners, cav archers, mounted gunners
     const _monastery = id => (window._ttHome ? window._ttHome(id) : id) === 104;
 
     // field, label, step, min, max, which nodes show it
@@ -36,6 +37,8 @@
         ['accuracy', 'Accuracy %', 1, 0, 100, i => i.fights && i.range > 0 && i.accuracy != null],
         // #181: how fast its shot flies (an arrow 7, a Mangonel's rock 4.5).
         ['proj_speed', 'Projectile speed', 0.5, 0.5, 50, i => i.fights && i.range > 0 && i.proj_speed != null],
+        // #193: more damage the more hurt the target (Kona, War Dog: 100); 0 = none.
+        ['injured_bonus', 'Vs injured %', 5, 0, 300, i => i.fights && i.injured_bonus != null],
         ['speed',  'Speed',         0.01, 0,      10,    i => i.moves],
         ['los',    'Line of sight', 1,    0,      100,   () => true],
         // Population taken (#121): 0.5 as the Karambit Warrior, 2 as the Sannahya.
@@ -52,12 +55,14 @@
         attack_delay: 'Seconds into the attack animation before the shot leaves',
         min_range: 'Minimum range: too close and it can\'t attack',
         accuracy: 'Chance each shot hits its target, in percent (Archer: 80)',
+        injured_bonus: 'Deals more damage the more hurt its target is, up to this much more (Kona, War Dog: 100). 0 takes it away',
         proj_speed: 'How fast its shots fly: faster is harder to dodge (an arrow: 7, a Mangonel\'s rock: 4.5)',
     };
     // The game's stat icons (static/icons/properties, as on the review step).
     const STAT_ICON = { hp: 'heart', attack: 'attack', melee: 'armor', pierce: 'pierce_armor',
                         range: 'range', min_range: 'range', reload: 'reload_time', attack_delay: 'reload_time', speed: 'speed',
                         accuracy: 'fa-solid fa-crosshairs', proj_speed: 'fa-solid fa-angles-right',
+                        injured_bonus: 'fa-solid fa-droplet',
                         los: 'line_of_sight', pop: 'fa-solid fa-people-group', reflect: 'fa-solid fa-rotate-left',
                         convert_resist: 'fa-solid fa-hand-sparkles' };
     const statIcon = f => STAT_ICON[f].startsWith('fa-')
@@ -1605,6 +1610,9 @@
                     : esc(lookName(own, line.tiers[n].appearance_civ))}</span>
                 <button type="button" class="tt-insp-link" id="tt-tier-look">change</button></div>`;
             })() : ''}
+            ${keepProjectileBox((line.appearance != null || line.tiers.some(t => t.appearance != null))
+                && tierBases(line).some(b => _RANGED_CLASSES.has((catalog.byId[b] || {}).cls)),
+                line.keep_projectile, 'tt-line-keep-proj')}
             <button type="button" class="tt-insp-reset" id="tt-line-save"><i class="fa-solid fa-bookmark me-1"></i>Save to your units</button>
             <button type="button" class="tt-insp-reset" id="tt-line-remove">${swap ? `Undo: back to the ${esc(was)}` : 'Remove this line'}</button>
         </div>`;
@@ -1653,6 +1661,10 @@
         });
         panel.querySelector('#tt-line-role')?.addEventListener('change', e => {
             line.role = e.target.value === '' ? null : +e.target.value;
+            later();
+        });
+        panel.querySelector('#tt-line-keep-proj')?.addEventListener('change', e => {
+            if (e.target.checked) line.keep_projectile = true; else delete line.keep_projectile;
             later();
         });
         panel.querySelector('#tt-line-as-monk')?.addEventListener('change', e => {
@@ -2348,7 +2360,15 @@
         return `<div class="tt-insp-lookrow"><span class="tt-insp-label">Look</span>
                 ${img ? `<img class="tt-insp-lookimg" src="${esc(img)}" alt="">` : ''}
                 <span class="tt-insp-basename">${esc(now)}</span>
-                <button type="button" class="tt-insp-link" id="tt-insp-look">change</button></div>`;
+                <button type="button" class="tt-insp-link" id="tt-insp-look">change</button></div>
+                ${keepProjectileBox(e.appearance != null && !skin && inf.range > 0, e.keep_projectile, 'tt-insp-keep-proj')}`;
+    }
+
+    // #200: under another ranged kind's look (a bow on a gun, the Gastraphetoros
+    // on an archer) the unit fires the look's shot unless this is ticked.
+    function keepProjectileBox(show, on, id) {
+        return show ? `<label class="tt-insp-include" title="Under a look of the other ranged kind (a bow or a gun), the unit fires the look's projectile. Tick to keep its own.">
+                <input type="checkbox" id="${id}" ${on ? 'checked' : ''}> Keep its own projectile</label>` : '';
     }
 
     function pickLook(inf) {
@@ -2449,6 +2469,10 @@
             wireTechCost(body, 'tt-insp-tech', inf);
         } else {
             body.querySelector('#tt-insp-look')?.addEventListener('click', () => pickLook(inf));
+            body.querySelector('#tt-insp-keep-proj')?.addEventListener('change', ev => {
+                setUnitField(inf.id, 'keep_projectile', ev.target.checked || null);
+                rerender();
+            });
             const nm = body.querySelector('#tt-insp-name');
             nm?.addEventListener('change', () => {
                 const v = nm.value.replace(/\s+/g, ' ').trim().slice(0, 40);

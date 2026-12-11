@@ -1593,6 +1593,11 @@ def api_builder_meta():
             _claimed = set()
             monastery_options = []
             for _o in MONASTERY_SKIN_OPTIONS:
+                if _o.get("scenario"):                       # a scenario building, if this game has it
+                    _su = _pd.civs[0].units
+                    if _o["value"] < len(_su) and _su[_o["value"]] is not None:
+                        monastery_options.append(_o)
+                    continue
                 _u = _pd.civs[_o["value"]].units[104] if _o["value"] < len(_pd.civs) else None
                 _g = _u.standing_graphic if _u is not None else None
                 if _g is None or _g in _claimed:
@@ -3873,6 +3878,7 @@ def api_builder_node_info():
         "min_range": round(stats.get("min_range") or 0, 2), "reflect": stats.get("reflect") or 0,
         # #189 / #181: a ranged unit's chance to hit and its shot's speed.
         "accuracy": stats.get("accuracy"), "proj_speed": stats.get("proj_speed"),
+        "injured_bonus": stats.get("injured_bonus"),                       # #193
         # #148: seconds before the shot (game speed 1.0), and the most its
         # attack animation allows.
         "attack_delay": stats.get("attack_delay"),

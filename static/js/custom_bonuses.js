@@ -286,6 +286,11 @@ function cbCardText(card) {
         // With a building gate a grant isn't "at the start"; the gate text says when.
         return `${num} ${what}${age ? ` on reaching the ${age.label}` : w.building || w.tech != null ? "" : " at the start"}`;
       }
+      // High ground (#168), mirrors custom_bonus._ELEVATION_TEXT.
+      const elev = { high_ground_attack: "Units deal +{n}% damage from higher ground",
+                     high_ground_defense: "Units take -{n}% damage when on higher ground",
+                     low_ground_defense: "Units take -{n}% damage from enemies on higher ground" }[e.attr];
+      if (elev) return elev.replace("{n}", _cbNum(Math.abs(e.value))) + (age ? ` from the ${age.label}` : "");
       if (e.attr === "convert_time") {
         const n = Math.abs(e.value);
         return `Monks convert ${_cbNum(n)} second${n !== 1 ? "s" : ""} ${e.value < 0 ? "faster" : "slower"}`

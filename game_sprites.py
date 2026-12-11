@@ -627,6 +627,12 @@ def _scene_graphic(dat, slot: str, value: int) -> tuple:
         if value >= len(units) or units[value] is None or units[value].class_ != 18:
             return None, ()
         gid = units[value].standing_graphic[0]
+    elif slot == "monastery_skin_building" and value >= len(civs):
+        # A scenario building (civ_appender.SCENARIO_MONASTERY_SKINS, #198): its unit id.
+        units = civs[0].units
+        if value >= len(units) or units[value] is None or units[value].type != 80:
+            return None, ()
+        gid = units[value].standing_graphic[0]
     elif slot in ("wonder", "castle", "monk_skin", "monastery_skin_building"):
         idx = value if slot in ("monk_skin", "monastery_skin_building") else value + 1
         if not 1 <= idx < len(civs):

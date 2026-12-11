@@ -53,6 +53,23 @@ def _override_ut_costs(dat, civ_result: dict, draft: dict) -> None:
     elite_tid = civ_result.get("km_uu_elite_tech_id")
     if elite_up and isinstance(elite_tid, int) and 0 <= elite_tid < len(dat.techs):
         _set_tech_cost_time(dat.techs[elite_tid], elite_up["cost"], elite_up["time"])
+    if (draft.get("unique_unit") or {}).get("no_elite"):
+        switch_off_tech(dat, civ_result.get("civ_index"), elite_tid, "the Elite unique unit")
+
+
+def switch_off_tech(dat, slot, tid, what: str) -> bool:
+    """No `tid` for this civ (#179: a unique unit without its Elite): a
+    type=102 in its tech-tree effect, its type=8 dropped first — a 102 doesn't
+    undo an 8 (CLAUDE.md quirk 10).  The upgrade is this civ's own copy, so no
+    other civ loses it."""
+    if not (isinstance(slot, int) and isinstance(tid, int) and 0 <= tid < len(dat.techs)):
+        return False
+    tt = dat.effects[dat.civs[slot].tech_tree_id]
+    tt.effect_commands = [c for c in tt.effect_commands if not (c.type == 8 and int(c.a) == tid)]
+    if not any(c.type == 102 and int(c.d) == tid for c in tt.effect_commands):
+        tt.effect_commands.append(EffectCommand(type=102, a=-1, b=-1, c=-1, d=float(tid)))
+    print(f"       No Elite: {what} (tech {tid}) switched off")
+    return True
 
 
 def _set_tech_cost_time(tech, cost: dict | None, time_val) -> None:
@@ -1000,6 +1017,9 @@ def read_unit_stats(u, graphics=None, units=None) -> dict:
                    min_range=u.type_50.min_range, reflect=round(u.type_50.damage_reflection * 100, 2),
                    attack=dom.amount if dom else u.type_50.displayed_attack,
                    melee=u.type_50.displayed_melee_armour)
+        if u.bird is not None and _fights(u):
+            hp_mod = [t for t in u.bird.tasks if t.action_type == _HP_MODIFIER_TASK]
+            out["injured_bonus"] = round(hp_mod[0].work_value_1 * 100) if hp_mod else 0
         if u.type_50.max_range > 0:
             out["accuracy"] = u.type_50.accuracy_percent
             pid = u.type_50.projectile_unit_id
@@ -1009,6 +1029,44 @@ def read_unit_stats(u, graphics=None, units=None) -> dict:
         out["pierce"] = u.creatable.displayed_pierce_armour
         out["convert_resist"] = u.creatable.min_conversion_time_mod
     return out
+
+
+# "Deals increasing damage to injured units" (the Kona's and War Dog's text):
+# task 160, the game's HP Modifier, on attack (attribute 9, in search_wait_time
+# as auras name theirs), work_value_1 the most it adds (1.0 = +100%).
+_HP_MODIFIER_TASK = 160
+_HP_MODIFIER_TEMPLATE = 2612                 # the War Dog
+
+
+def write_injured_bonus(dat, u, pct: int) -> bool:
+    """Damage vs injured units (#193): 0 takes the task away (a War Dog
+    without it), more sets its strength, or gives it to a unit that had none
+    (a copy of the War Dog's).  True when the unit changed."""
+    if u.bird is None or not _fights(u):
+        return False
+    tasks = u.bird.tasks
+    mine = [t for t in tasks if t.action_type == _HP_MODIFIER_TASK]
+    if not pct:
+        if not mine:
+            return False
+        tasks[:] = [t for t in tasks if t.action_type != _HP_MODIFIER_TASK]
+        for k, t in enumerate(tasks):
+            t.id = k
+        return True
+    if not mine:
+        src = dat.civs[0].units[_HP_MODIFIER_TEMPLATE] if _HP_MODIFIER_TEMPLATE < len(dat.civs[0].units) else None
+        tpl = next((t for t in (src.bird.tasks if src is not None and src.bird else ())
+                    if t.action_type == _HP_MODIFIER_TASK), None)
+        if tpl is None:
+            print("       WARNING: no HP Modifier task in this game to copy (the War Dog's) — skipped")
+            return False
+        t = deepcopy(tpl)
+        t.id = len(tasks)
+        tasks.append(t)
+        mine = [t]
+    for t in mine:
+        t.work_value_1 = pct / 100
+    return True
 
 
 def write_projectile_speed(dat, slot: int, u, speed: float) -> int | None:
@@ -1136,6 +1194,8 @@ def _apply_unit_edits(dat, slot: int, overrides: dict) -> int:
                 write_unit_stats(u, stats, dat.graphics)
                 if "proj_speed" in stats:
                     write_projectile_speed(dat, slot, u, stats["proj_speed"])
+                if "injured_bonus" in stats:                       # #193
+                    write_injured_bonus(dat, u, stats["injured_bonus"])
                 if e.get("bonus"):
                     write_bonus_attacks(u, e["bonus"])
                 if e.get("armour"):
@@ -1687,13 +1747,14 @@ def _apply_unit_skins(dat, slot: int, overrides: dict, civ_result: dict) -> int:
             lu = look_units(dat, e.get("appearance_civ"))     # one civ's version of it (#159)
             src = lu[look] if lu is not None and look < len(lu) else None
             if src is not None and appearance_ok(src, units[uid]):
-                copy_unit_look(src, units[uid], dat.graphics)
+                keep = bool(e.get("keep_projectile"))
+                copy_unit_look(src, units[uid], dat.graphics, keep)
                 n += 1
                 p = switch_partner(units, uid)
                 if p is not None:
                     other = lu[form_look(lu, look)]
                     if appearance_ok(other, units[p]):
-                        copy_unit_look(other, units[p], dat.graphics)
+                        copy_unit_look(other, units[p], dat.graphics, keep)
                         n += 1
                 print(f"       {_shown(units[uid])}: {unit_label(dat, 0, look)}'s look"
                       + (f" (the {e['appearance_civ']}' version)" if e.get("appearance_civ") else ""))
@@ -2151,6 +2212,8 @@ def apply_civ_with_overrides(dat, civ_def: dict, slot: int,
         et = second.get("elite_tech")
         if elite_up and isinstance(et, int) and 0 <= et < len(dat.techs):
             _set_tech_cost_time(dat.techs[et], elite_up["cost"], elite_up["time"])
+        if (overrides.get("second_uu") or {}).get("no_elite") and et != second.get("make_avail"):
+            switch_off_tech(dat, slot, et, "the second unique unit's Elite")
     _refresh_uu_tooltips(dat, slot, civ_result)
     _apply_hero_unit(dat, slot, overrides)
     _apply_unit_edits(dat, slot, overrides)

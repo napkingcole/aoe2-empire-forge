@@ -1059,6 +1059,9 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
             if "proj_speed" in edits:                        # #181
                 from civ_overrides import write_projectile_speed
                 write_projectile_speed(dat, civ_index, u, edits["proj_speed"])
+            if "injured_bonus" in edits:                     # #193
+                from civ_overrides import write_injured_bonus
+                write_injured_bonus(dat, u, edits["injured_bonus"])
             if edits.get("age_gains"):                       # +X per age reached (#160)
                 from civ_overrides import write_age_gains
                 write_age_gains(dat, civ_index, [uid] + ([form_of[uid]] if uid in form_of else []),
@@ -1110,9 +1113,10 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
                 warnings.append(f"{names[n]}: no {wear_civ} civ in this game to take its look from — kept its own")
             elif wear is not None:
                 if appearance_ok(lu[wear], u):
-                    copy_unit_look(lu[wear], u, dat.graphics)
+                    keep = bool(line.get("keep_projectile"))         # #200
+                    copy_unit_look(lu[wear], u, dat.graphics, keep)
                     if fu is not None and appearance_ok(lu[form_look(lu, wear)], fu):
-                        copy_unit_look(lu[form_look(lu, wear)], fu, dat.graphics)
+                        copy_unit_look(lu[form_look(lu, wear)], fu, dat.graphics, keep)
                 else:
                     warnings.append(f"{names[n]}: {unit_label(dat, 0, wear)}'s look doesn't fit "
                                     "(not the same kind and size) — kept its own")

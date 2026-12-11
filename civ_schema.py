@@ -126,6 +126,10 @@ def norm_second_uu(raw) -> dict | None:
         out["elite_upgrade"] = elite_up
     if isinstance(raw.get("appearance"), int):
         out["appearance"] = raw["appearance"]
+        if raw.get("keep_projectile") is True:          # #200: fires its own shot under the look
+            out["keep_projectile"] = True
+    if raw.get("no_elite") is True:                     # #179: no Elite upgrade
+        out["no_elite"] = True
     return out
 
 
@@ -167,6 +171,10 @@ def to_draft(schema: dict) -> dict:
         uu["elite_upgrade"] = elite_up
     if isinstance(raw_uu.get("appearance"), int):         # another unit's look (civ_appender)
         uu["appearance"] = raw_uu["appearance"]
+        if raw_uu.get("keep_projectile") is True:
+            uu["keep_projectile"] = True
+    if raw_uu.get("no_elite") is True:
+        uu["no_elite"] = True
 
     # ── UTs ──────────────────────────────────────────────────────────────────
     def _ut(raw: dict | None, own_tier: str) -> dict:
@@ -334,6 +342,10 @@ def from_draft(draft: dict) -> dict:
         uu_out["elite_upgrade"] = elite_up
     if isinstance(uu_raw.get("appearance"), int):
         uu_out["appearance"] = uu_raw["appearance"]
+        if uu_raw.get("keep_projectile") is True:
+            uu_out["keep_projectile"] = True
+    if uu_raw.get("no_elite") is True:
+        uu_out["no_elite"] = True
 
     schema: dict = {
         "format":         FORMAT_KEY,
@@ -513,6 +525,9 @@ _UNIT_EDIT_FIELDS: dict[str, tuple[type, float, float]] = {
     # How fast its shot flies (#181; an arrow's 7, a Mangonel's rock 4.5).
     # On a projectile of its own (civ_overrides.write_projectile_speed).
     "proj_speed": (float, 0.5, 50),
+    # More damage the more hurt the target, as the Kona and War Dog deal (#193):
+    # the most it adds, percent (theirs 100).  0 takes it away.
+    "injured_bonus": (int, 0, 300),
     # Seconds into the attack animation before the shot (#148; Archer 0.35).
     "attack_delay": (float, 0, 10),
     # Melee damage reflected, percent (#138; Lamellar Armor's 25).
@@ -689,6 +704,8 @@ def norm_unit_edits(raw) -> dict:
             # ...as one civ's version of that unit (#159: the Gastraphetoros).
             if wc := _civ_name(e.get("appearance_civ")):
                 clean["appearance_civ"] = wc
+            if e.get("keep_projectile") is True:          # #200: its own shot under the look
+                clean["keep_projectile"] = True
         if e.get("no_convert") is True:
             clean["no_convert"] = True            # can't be converted (#139)
         # Its line also trains at these buildings (on the line's first unit;
@@ -886,6 +903,10 @@ def norm_added_lines(raw) -> list:
             out[-1]["skin"] = skin
         if look is not None and (wc := _civ_name(line.get("appearance_civ"))):
             out[-1]["appearance_civ"] = wc               # one civ's version of the look (#159)
+        # Every tier fires its own unit's shot under a look of the other
+        # ranged kind (#200: an archer line dressed as the Gastraphetoros).
+        if line.get("keep_projectile") is True:
+            out[-1]["keep_projectile"] = True
         # A Monastery line counts as Monks for HP, speed and armour unless
         # unticked (#154); only the opt-out is saved.
         if line.get("as_monk") is False:

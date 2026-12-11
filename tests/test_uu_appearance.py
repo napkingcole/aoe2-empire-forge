@@ -49,6 +49,16 @@ print("=== who may wear what ===")
 check("Qizilbash may wear Attila (cavalry, same size)", ca.appearance_ok(G[ATTILA], G[QIZILBASH]))
 check("...but not a War Elephant (cavalry, bigger art)", not ca.appearance_ok(G[WAR_ELEPHANT], G[QIZILBASH]))
 check("...nor a Longbowman (another kind)", not ca.appearance_ok(G[LONGBOWMAN], G[QIZILBASH]))
+LAUTARO, KNIGHT = 2637, 38
+SCOUT = 448
+check("the Scout Cavalry (class 47, alone in it) may wear a cavalry look, and back (#136)",
+      ca.appearance_ok(G[KNIGHT], G[SCOUT]) and ca.appearance_ok(G[SCOUT], G[KNIGHT]) and 47 in ca.APPEARANCE_KINDS)
+check("...not an infantry one", not ca.appearance_ok(G[LONGBOWMAN], G[SCOUT]))
+check("Lautaro, a Knight-sized rider in a 0.3 box, fits cavalry (#187)", ca.appearance_ok(G[LAUTARO], G[QIZILBASH]))
+dressed = __import__("copy").deepcopy(G[KNIGHT])
+ca.copy_unit_look(G[LAUTARO], dressed)
+check("...and his narrow box isn't passed on to the unit wearing him",
+      dressed.outline_size_x == G[KNIGHT].outline_size_x and dressed.standing_graphic == G[LAUTARO].standing_graphic)
 
 
 def build(look, slot):

@@ -571,6 +571,12 @@
             <button type="button" class="btn btn-sm btn-link d-none" id="uu-appearance-reset">Use its own</button>
             <button type="button" class="btn btn-sm btn-outline-secondary" id="uu-appearance-btn">Change look…</button>
           </div>
+          {# #200: under a bow or gun look of the other kind it fires the look's projectile #}
+          <div class="form-check mt-1 d-none" id="uu-keep-proj-row">
+            <input class="form-check-input" type="checkbox" id="uu-keep-proj">
+            <label class="form-check-label small" for="uu-keep-proj">Keep its own projectile
+              <span class="text-muted">— under a bow or gun look of the other kind, it fires the look's unless ticked</span></label>
+          </div>
         </div>
 
         {# Keep this unit, with its changes, for other civs (#150) #}
@@ -711,8 +717,12 @@
 
         {# ── Elite upgrade cost (#68) ─────────────────────────────────────────── #}
         <hr class="my-2" style="border-color:oklch(from var(--body-bg) calc(l + 0.12) c h);">
-        <div class="small fw-semibold mb-2" style="color:var(--accent-2);">
-          <i class="fa-solid fa-angles-up me-1"></i>Elite Upgrade
+        <div class="small fw-semibold mb-2 d-flex align-items-center gap-3" style="color:var(--accent-2);">
+          <span><i class="fa-solid fa-angles-up me-1"></i>Elite Upgrade</span>
+          {# #179: the unit stays at its base, as a civ with only the Teutonic Knight #}
+          <label class="form-check form-check-inline mb-0 small fw-normal text-body">
+            <input class="form-check-input" type="checkbox" id="uo-no-elite"> No Elite upgrade
+          </label>
         </div>
         <div class="row g-2 mb-1">
           {% for res_id, label, color in [("food","Food","#c97c2f"),("wood","Wood","#7aab4a"),("stone","Stone","#8a9ba8"),("gold","Gold","#d4a017"),("time","Research","var(--accent-3)")] %}

@@ -568,7 +568,23 @@ ATTRS: dict[str, dict] = {
     "convert_time":  {"label": "monk conversion time", "ops": ("add",), "max": 10, "kinds": ("civ",)},
     "convert_resist": {"label": "conversion resistance", "ops": ("add",), "positive": True, "max": 10,
                        "kinds": ("civ",)},
+    # High ground (#168), player-wide as the game's own are — no per-unit
+    # field exists, and nothing changes speed with elevation.  Resource 211
+    # adds to the x1.25 damage from higher ground (Tatars +0.25, card 95);
+    # 273 is damage taken when attacked from lower ground (Georgians -0.15,
+    # card 320); 272 damage taken from higher ground (Macedonians -0.1).
+    "high_ground_attack":  {"label": "damage from higher ground", "ops": ("add",), "positive": True, "max": 100,
+                            "pct": True, "kinds": ("civ",)},
+    "high_ground_defense": {"label": "less damage taken on higher ground", "ops": ("add",), "positive": True,
+                            "max": 90, "pct": True, "kinds": ("civ",)},
+    "low_ground_defense":  {"label": "less damage taken from higher ground", "ops": ("add",), "positive": True,
+                            "max": 90, "pct": True, "kinds": ("civ",)},
 }
+# Attribute -> (resource, sign): what a high-ground card adds, in fractions.
+_ELEVATION_RES = {"high_ground_attack": (211, 1), "high_ground_defense": (273, -1), "low_ground_defense": (272, -1)}
+_ELEVATION_TEXT = {"high_ground_attack": "Units deal +{n}% damage from higher ground",
+                   "high_ground_defense": "Units take -{n}% damage when on higher ground",
+                   "low_ground_defense": "Units take -{n}% damage from enemies on higher ground"}
 
 CIV_RESOURCES = ("food", "wood", "stone", "gold", "each")
 _RES_INDEX = {"food": 0, "wood": 1, "stone": 2, "gold": 3}
@@ -1492,6 +1508,8 @@ def _civ_effect_text(eff: dict, age, building: bool = False) -> str:
         what = "of each resource" if eff.get("resource") == "each" else eff.get("resource", "gold")
         when = f" on reaching the {era} Age" if era else "" if building else " at the start"
         return f"{num} {what}{when}"
+    if eff["attr"] in _ELEVATION_TEXT:
+        return _ELEVATION_TEXT[eff["attr"]].format(n=_fmt_num(abs(v))) + (f" from the {era} Age" if era else "")
     if eff["attr"] == "convert_time":
         n = abs(v)
         text = f"Monks convert {_fmt_num(n)} second{'s' if n != 1 else ''} {'faster' if v < 0 else 'slower'}"
@@ -1522,6 +1540,9 @@ def civ_steps(card: dict, resolve=None) -> list[dict]:
     for e in card["effects"]:
         if e["attr"] == "pop_cap":
             gated.append(EffectCommand(type=1, a=_POP_CAP_RESOURCE, b=1, c=-1, d=float(e["value"])))
+        elif e["attr"] in _ELEVATION_RES:
+            res, sign = _ELEVATION_RES[e["attr"]]
+            gated.append(EffectCommand(type=1, a=res, b=1, c=-1, d=sign * float(e["value"]) / 100))
         elif e["attr"] in ("convert_time", "convert_resist"):
             for r in ((176, 177) if e["attr"] == "convert_time" else (178, 179)):
                 gated.append(EffectCommand(type=1, a=r, b=1, c=-1, d=float(e["value"])))

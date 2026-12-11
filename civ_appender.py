@@ -276,7 +276,12 @@ MONASTERY_SKIN_OPTIONS: list[dict] = [
     {"value": 26, "label": "West African",     "example": "Malians"},
     {"value": 15, "label": "Mesoamerican",     "example": "Aztecs, Mayans"},
     {"value": 21, "label": "Andean",           "example": "Incas, Muisca, Mapuche, Tupi"},
+    # Scenario buildings on the Monastery's 3x3 (#198), as the Priest is a Monk
+    # look: value is the unit id, past the civs (SCENARIO_MONASTERY_SKINS).
+    {"value": 1712, "label": "Pagan Shrine",   "example": "scenario editor", "scenario": True},
+    {"value": 1264, "label": "Shrine",         "example": "scenario editor", "scenario": True},
 ]
+SCENARIO_MONASTERY_SKINS = frozenset(o["value"] for o in MONASTERY_SKIN_OPTIONS if o.get("scenario"))
 
 
 # A destroyed building leaves its rubble: a separate unit (its dead_unit_id,
@@ -302,6 +307,35 @@ def _copy_rubble(src_units, dst_units, building_ids, skip=frozenset()) -> None:
         r_dst.standing_graphic = r_src.standing_graphic
         r_dst.dying_graphic    = r_src.dying_graphic
         r_dst.undead_graphic   = r_src.undead_graphic
+
+
+def _copy_scenario_monastery_skin(dat: DatFile, unit_id: int, dst_civ) -> bool:
+    """A scenario building's art on the four Monastery units (#198): the
+    Pagan Shrine and Shrine stand on the Monastery's 3x3 with its box.  Its
+    graphics only, every age alike (the shrine has one look); the Monastery
+    keeps its own building data — garrison, sounds, what it trains — and its
+    rubble takes the shrine's.  False when this game lacks the unit."""
+    src_units = dat.civs[0].units
+    src = src_units[unit_id] if 0 <= unit_id < len(src_units) else None
+    if src is None or src.type != 80:
+        return False
+    for i in _MONASTERY_SKIN_UNITS:
+        dst = dst_civ.units[i] if i < len(dst_civ.units) else None
+        if dst is None:
+            continue
+        dst.standing_graphic = src.standing_graphic
+        dst.dying_graphic    = src.dying_graphic
+        dst.undead_graphic   = src.undead_graphic
+        dst.damage_graphics  = deepcopy(src.damage_graphics)
+        if src.building is not None and dst.building is not None:
+            for f in ("construction_graphic_id", "snow_graphic_id", "destruction_graphic_id",
+                      "destruction_rubble_graphic_id", "researching_graphic", "research_completed_graphic"):
+                setattr(dst.building, f, getattr(src.building, f))
+    rubble = src_units[src.dead_unit_id] if 0 <= src.dead_unit_id < len(src_units) else None
+    mine = dst_civ.units[_MONASTERY_RUBBLE] if _MONASTERY_RUBBLE < len(dst_civ.units) else None
+    if rubble is not None and mine is not None:
+        mine.standing_graphic, mine.dying_graphic = rubble.standing_graphic, rubble.dying_graphic
+    return True
 
 
 def _copy_monastery_skin(src_civ, dst_civ) -> None:
@@ -5351,6 +5385,14 @@ _AURA_ENABLE_BIT = 32
 # quicker to build.  It stays unit 82, so the UU, unique techs, Trebuchets,
 # Castle bonuses and the AI all still find it.  Same 4x4 footprint.
 _WOODEN_CASTLE_BONUS = 460
+# The Romans' card 305 (infantry, their 889-891) for the other armoured lines
+# (#196): each Blacksmith armour tech's own commands again, on a civ tech that
+# waits for it — the shape of the Romans' "C-Bonus, Double Scale Mail".  Read
+# from the game at build time, so a patch to Barding or Archer Armor carries.
+_DOUBLE_ARMOR_BONUSES = {
+    465: ("Barding", (81, 82, 80)),             # Scale, Chain, Plate Barding Armor
+    466: ("Archer Armor", (211, 212, 219)),     # Padded, Leather, Ring Archer Armor
+}
 _WOODEN_FORT = 2600
 _WOODEN_CASTLE_HP = 3000
 _WOODEN_CASTLE_COST = ((2, 300), (1, 500))    # stone, wood
@@ -5492,6 +5534,7 @@ HANDLED_BONUS_IDS = {
     404,   # Mining Camp techs free (Bohemians)
     _ELEVATION_BONUS, _FORT_AURA_BONUS,   # 458/459: Thracians (Chronicles, #74)
     _WOODEN_CASTLE_BONUS,                 # 460: the Castle is the campaign Wooden Fort
+    *_DOUBLE_ARMOR_BONUSES,               # 465/466: cavalry, archers double Blacksmith armour (#196)
     *_UNLOCK_UNIT_BONUSES,   # 405-416: regional / second unique unit unlocks
     *_UNIT_SKIN_BONUSES,     # 457: Palintonon (Chronicles skin of the Trebuchet)
 }
@@ -5662,6 +5705,16 @@ def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
     tooltip instead of the bare-name fallback in FIXED_UNIT_NAME_STRINGS.
     """
     mult = multiplier
+
+    if bonus_id in _DOUBLE_ARMOR_BONUSES:
+        label, armour_techs = _DOUBLE_ARMOR_BONUSES[bonus_id]
+        for tid in armour_techs:
+            src = dat.techs[tid]
+            if not 0 <= src.effect_id < len(dat.effects):
+                continue
+            cmds = [deepcopy(c) for _ in range(mult) for c in dat.effects[src.effect_id].effect_commands]
+            _add_auto_fire_tech(dat, civ_index, cmds, age_req=tid, name=f"C-Bonus, Double {src.name}")
+        return True
 
     # ── Free monastery tech sets ──────────────────────────────────────────────
     if bonus_id == 156:          # {SANCTITY, FERVOR} free
@@ -8490,10 +8543,23 @@ def copy_monk_look(src, dst) -> None:
 # Kind -> the kinds whose looks it may wear.  The ranged kinds share (#159, the
 # user's call 2026-12-01: a Hand Cannoneer line may look like any ranged unit);
 # the selection box below still keeps a foot archer off a horse.
-_APPEARANCE_GROUPS = {6: (6,), 12: (12,), 0: (0, 44, 36, 23), 44: (0, 44, 36, 23),
+# The Scout Cavalry is class 47, the only unit in it, and a rider like any
+# cavalry: with no group of its own it could wear only its civ versions (#136).
+_APPEARANCE_GROUPS = {6: (6,), 12: (12, 47), 47: (12, 47), 0: (0, 44, 36, 23), 44: (0, 44, 36, 23),
                       36: (0, 44, 36, 23), 23: (0, 44, 36, 23)}
-APPEARANCE_KINDS = tuple(_APPEARANCE_GROUPS)   # infantry, cavalry, archers, gunners, cav archers, mounted gunners
+APPEARANCE_KINDS = tuple(_APPEARANCE_GROUPS)   # infantry, cavalry (scouts too), archers, gunners, cav archers, mounted gunners
 APPEARANCE_SIZE_SLACK = 0.05         # selection box: a Knight can't wear an elephant
+
+
+# Units whose selection box understates their art, sized here as what they
+# look like.  Lautaro (#187) rides a horse as big as a Knight's (his idle
+# sprite 115x184 px to the Knight's 107x137) in a 0.3 box, the only cavalry
+# unit narrower than 0.4, so no cavalry look fitted him.
+_APPEARANCE_SIZE_AS = {2637: 0.4}
+
+
+def _look_size(u) -> float:
+    return _APPEARANCE_SIZE_AS.get(u.id, u.outline_size_x)
 
 
 def appearance_ok(src, dst) -> bool:
@@ -8506,7 +8572,7 @@ def appearance_ok(src, dst) -> bool:
     refused for being the same unit only when it is the same object."""
     return bool(src is not None and dst is not None and src is not dst
                 and src.class_ in _APPEARANCE_GROUPS.get(dst.class_, ())
-                and abs(src.outline_size_x - dst.outline_size_x) <= APPEARANCE_SIZE_SLACK + 1e-6
+                and abs(_look_size(src) - _look_size(dst)) <= APPEARANCE_SIZE_SLACK + 1e-6
                 and src.dead_fish is not None and src.type_50 is not None
                 and src.dead_fish.walking_graphic >= 0 and src.type_50.attack_graphic >= 0)
 
@@ -8581,10 +8647,11 @@ def _apply_building_age_looks(dat: DatFile, civ_index: int, option) -> int:
     return n
 
 
-def copy_unit_look(src, dst, graphics=None) -> None:
+def copy_unit_look(src, dst, graphics=None, keep_projectile: bool = False) -> None:
     """Dress `dst` in `src`'s look (see APPEARANCE_KINDS's note).  With
     `graphics`, its attack delay stays the same in seconds: it is counted in
-    frames of the attack animation, which the look replaces (#148)."""
+    frames of the attack animation, which the look replaces (#148).
+    `keep_projectile`: it fires its own shot whatever the look (#200)."""
     from civ_overrides import attack_delay, write_attack_delay
     delay = attack_delay(dst, graphics)
     dst.standing_graphic = src.standing_graphic
@@ -8592,8 +8659,9 @@ def copy_unit_look(src, dst, graphics=None) -> None:
     dst.undead_graphic   = src.undead_graphic
     dst.icon_id          = src.icon_id
     dst.dead_unit_id     = src.dead_unit_id
-    dst.outline_size_x, dst.outline_size_y, dst.outline_size_z = (
-        src.outline_size_x, src.outline_size_y, src.outline_size_z)
+    if src.id not in _APPEARANCE_SIZE_AS:     # a box that understates its art isn't passed on
+        dst.outline_size_x, dst.outline_size_y, dst.outline_size_z = (
+            src.outline_size_x, src.outline_size_y, src.outline_size_z)
     dst.dead_fish.walking_graphic = src.dead_fish.walking_graphic
     dst.dead_fish.running_graphic = src.dead_fish.running_graphic
     dst.type_50.attack_graphic    = src.type_50.attack_graphic
@@ -8602,7 +8670,10 @@ def copy_unit_look(src, dst, graphics=None) -> None:
     dst.type_50.graphic_displacement = src.type_50.graphic_displacement
     # A bow fires arrows and a gun bullets: across the two ranged kinds the
     # missile goes with the look (#159; within one kind it stays the unit's own).
-    if (src.class_ in (44, 23)) != (dst.class_ in (44, 23)) and src.class_ in _APPEARANCE_GROUPS[0]:
+    # Unless the player keeps the unit's own (#200): an archer line dressed as the
+    # Gastraphetoros, a gunpowder slot, took its gunpowder-slot bolt.
+    if (not keep_projectile and (src.class_ in (44, 23)) != (dst.class_ in (44, 23))
+            and src.class_ in _APPEARANCE_GROUPS[0]):
         dst.type_50.projectile_unit_id = src.type_50.projectile_unit_id
         if src.creatable is not None and dst.creatable is not None:
             dst.creatable.secondary_projectile_unit = src.creatable.secondary_projectile_unit
@@ -8654,7 +8725,7 @@ def _apply_uu_appearance(dat: DatFile, civ_index: int, civ_def: dict,
     for n, uid in enumerate(uu_ids):
         dst = units[uid] if 0 <= uid < len(units) else None
         if n == 1 and elite_src_id is not None and appearance_ok(template[elite_src_id], dst):
-            copy_unit_look(template[elite_src_id], dst, dat.graphics)
+            copy_unit_look(template[elite_src_id], dst, dat.graphics, bool(uu.get("keep_projectile")))
             print(f"       UU appearance: {unit_label(dat, civ_index, uid)} wears {unit_label(dat, 0, elite_src_id)}")
             continue
         if not appearance_ok(src, dst):
@@ -8663,7 +8734,7 @@ def _apply_uu_appearance(dat: DatFile, civ_index: int, civ_def: dict,
             print(f"       WARNING: {msg}")
             warnings.append(msg)
             continue
-        copy_unit_look(src, dst, dat.graphics)
+        copy_unit_look(src, dst, dat.graphics, bool(uu.get("keep_projectile")))
         print(f"       UU appearance: {unit_label(dat, civ_index, uid)} wears {unit_label(dat, 0, src_id)}")
 
 
@@ -8942,6 +9013,11 @@ def apply_civ(dat: DatFile, civ_def: dict, target_slot: int | None = None) -> di
         _copy_monastery_skin(_monastery_from, dat.civs[civ_index])
         if monastery_src_civ is not None:
             print(f"       Monastery: from DAT civ {monastery_src} ({monastery_src_civ.name!r})")
+    if monastery_src in SCENARIO_MONASTERY_SKINS:
+        if _copy_scenario_monastery_skin(dat, monastery_src, dat.civs[civ_index]):
+            print(f"       Monastery: the scenario editor's {unit_label(dat, 0, monastery_src)}")
+        else:
+            print(f"       WARNING: Monastery look {monastery_src} isn't in this game — the architecture's instead")
 
     # Buildings that keep one age's look (#146), after every other building art.
     _apply_building_age_looks(dat, civ_index, civ_def.get("building_ages"))

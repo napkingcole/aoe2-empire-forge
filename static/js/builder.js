@@ -532,7 +532,10 @@ const SCENE_SLOTS = {
     set:     v => { if (v < 0) delete draft.monastery_skin_building; else draft.monastery_skin_building = v; },
     art:     v => _sceneArt("monastery_skin_building", v),
     name:    v => (window._metaMonasteries || []).find(o => o.value === v)?.label || `#${v}`,
-    caption: v => `${SCENE_SLOTS.monastery_skin_building.name(v)} Monastery`,
+    // A scenario building (#198) is named as itself: "Pagan Shrine", not "... Monastery".
+    caption: v => (window._metaMonasteries || []).find(o => o.value === v)?.scenario
+      ? SCENE_SLOTS.monastery_skin_building.name(v)
+      : `${SCENE_SLOTS.monastery_skin_building.name(v)} Monastery`,
     defaultable: true,
     // The architecture's own Monastery (its representative civ, a DAT index).
     resolveDefault: () => { const c = _archRep(draft.architecture ?? DEFAULT_ARCHITECTURE); return c === null ? null : c + 1; },
@@ -4594,6 +4597,11 @@ async function _renderUUAppearance() {
   const icon = document.getElementById("uu-appearance-icon");
   const reset = document.getElementById("uu-appearance-reset");
   if (!nameEl) return;
+  const keepRow = document.getElementById("uu-keep-proj-row");
+  if (keepRow) {
+    keepRow.classList.toggle("d-none", id == null);
+    document.getElementById("uu-keep-proj").checked = !!draft[_uuSlot]?.keep_projectile;
+  }
   if (id == null) {
     nameEl.textContent = "Its own";
     icon.classList.add("d-none");
@@ -4609,7 +4617,7 @@ async function _renderUUAppearance() {
 
 function _setUUAppearance(id) {
   if (!draft[_uuSlot]) return;
-  if (id == null) delete draft[_uuSlot].appearance;
+  if (id == null) { delete draft[_uuSlot].appearance; delete draft[_uuSlot].keep_projectile; }
   else draft[_uuSlot].appearance = id;
   saveDraft();
   _renderUUAppearance();
@@ -4651,6 +4659,11 @@ async function openUUAppearancePicker() {
 
 document.getElementById("uu-appearance-btn")?.addEventListener("click", openUUAppearancePicker);
 document.getElementById("uu-appearance-reset")?.addEventListener("click", () => _setUUAppearance(null));
+document.getElementById("uu-keep-proj")?.addEventListener("change", ev => {
+  if (!draft[_uuSlot]) return;
+  if (ev.target.checked) draft[_uuSlot].keep_projectile = true; else delete draft[_uuSlot].keep_projectile;
+  saveDraft();
+});
 
 function clearUU() {
   delete draft[_uuSlot];
@@ -4744,8 +4757,10 @@ function populateUUOverrides(unit) {
   const savedEu = draft[_uuSlot]?.elite_upgrade || {};
   for (const r of _UO_EU) {
     const el = document.getElementById(`uo-eu-${r}`);
-    if (el) el.value = (r === "time" ? savedEu.time : savedEu.cost?.[r]) || "";
+    if (el) { el.value = (r === "time" ? savedEu.time : savedEu.cost?.[r]) || ""; el.disabled = !!draft[_uuSlot]?.no_elite; }
   }
+  const noElite = document.getElementById("uo-no-elite");
+  if (noElite) noElite.checked = !!draft[_uuSlot]?.no_elite;
 
   _uoUpdateBadge();
   _uoRenderBonus(unit);
@@ -4930,11 +4945,13 @@ function clearUUOverrides() {
     const el = document.getElementById(`uo-cost-${r}`);
     if (el) el.value = "";
   }
-  if (draft[_uuSlot]) { delete draft[_uuSlot].elite_upgrade; saveDraft(); }
+  if (draft[_uuSlot]) { delete draft[_uuSlot].elite_upgrade; delete draft[_uuSlot].no_elite; saveDraft(); }
   for (const r of _UO_EU) {
     const el = document.getElementById(`uo-eu-${r}`);
-    if (el) el.value = "";
+    if (el) { el.value = ""; el.disabled = false; }
   }
+  const noEliteBox = document.getElementById("uo-no-elite");
+  if (noEliteBox) noEliteBox.checked = false;
   _uoUpdateBadge();
   _uoDrawBonusRows();
   _uoDrawArmour();
@@ -4976,7 +4993,7 @@ function _uoUpdateBadge() {
   const badge = document.getElementById("uo-badge");
   if (!badge) return;
   const n = Object.keys(draft[_uuSlot]?.overrides || {}).length
-          + (draft[_uuSlot]?.elite_upgrade ? 1 : 0);
+          + (draft[_uuSlot]?.elite_upgrade ? 1 : 0) + (draft[_uuSlot]?.no_elite ? 1 : 0);
   if (n > 0) { badge.textContent = `${n} override${n > 1 ? "s" : ""}`; badge.classList.remove("d-none"); }
   else        { badge.classList.add("d-none"); }
 }
@@ -4996,6 +5013,14 @@ function _wireUUOverrides() {
     document.getElementById(`uo-eu-${r}`)
       ?.addEventListener("input", e => _uoSaveEliteUpgrade(r, e.target.value));
   }
+  // #179: no Elite upgrade — the cost fields have nothing to price.
+  document.getElementById("uo-no-elite")?.addEventListener("change", e => {
+    if (!draft[_uuSlot]) return;
+    if (e.target.checked) draft[_uuSlot].no_elite = true; else delete draft[_uuSlot].no_elite;
+    for (const r of _UO_EU) { const el = document.getElementById(`uo-eu-${r}`); if (el) el.disabled = e.target.checked; }
+    saveDraft();
+    _uoUpdateBadge();
+  });
   document.getElementById("uo-bonus-add")?.addEventListener("click", _uoAddBonus);
   document.getElementById("btn-clear-overrides")
     ?.addEventListener("click", clearUUOverrides);

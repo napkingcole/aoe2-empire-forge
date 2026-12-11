@@ -3621,5 +3621,21 @@
     "stat": "Wonders construct 25% faster",
     "entity": "wonder",
     "description": "Wonders"
+  },
+  "465": {
+    "type": "dual",
+    "heading": "2× Effect",
+    "stat": "Cavalry Blacksmith armor bonuses doubled",
+    "entity": "blacksmith",
+    "entity2": "knight",
+    "description": "Cavalry"
+  },
+  "466": {
+    "type": "dual",
+    "heading": "2× Effect",
+    "stat": "Archer Blacksmith armor bonuses doubled",
+    "entity": "blacksmith",
+    "entity2": "archer",
+    "description": "Archers"
   }
 }

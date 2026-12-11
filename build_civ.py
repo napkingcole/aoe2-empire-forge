@@ -1094,7 +1094,9 @@ def _patch_per_civ_techtree(civ_json_path: Path, civ_def: dict,
         node["Name String ID"] = dll_name + 10000
         node["Help String ID"] = dll_name + 100000
         node["Name"]           = name
-        node["Node Status"]    = STATUS_OK
+        # #179: no Elite upgrade, so its node is greyed as an unticked one is.
+        node["Node Status"]    = (STATUS_OFF if idx and (civ_def.get("unique_unit") or {}).get("no_elite")
+                                  else STATUS_OK)
 
     # The KM UU elite upgrade tech ID allocated by civ_appender for this civ.
     # Used to set Trigger Tech ID on the elite UniqueUnit node so the tech-tree
@@ -1287,7 +1289,7 @@ def _patch_per_civ_techtree(civ_json_path: Path, civ_def: dict,
     # The second unique unit: a Castle line of its own (civ_appender._apply_second_uu).
     second = (civ_result or {}).get("second_uu")
     if second:
-        n = 1 if second["elite_id"] == second["unit_id"] else 2
+        n = 1 if second["elite_id"] == second["unit_id"] or (civ_def.get("second_uu") or {}).get("no_elite") else 2
         added += _added_line_nodes(dat, slot, [{
             "units": [second["unit_id"], second["elite_id"]][:n], "sids": second["sids"][:n],
             "names": second["names"][:n], "ages": [3, 4][:n],
