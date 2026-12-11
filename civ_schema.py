@@ -718,6 +718,9 @@ def norm_unit_edits(raw) -> dict:
         # Also needs a tech (#144), as the Hand Cannoneer needs Chemistry.
         if e.get("needs") is not None and (nd := _num(e["needs"], int, 0, _SHORT)) is not None:
             clean["needs"] = nd
+        # The building a builder unit puts up (#194: the Serjeant's Donjon).
+        if e.get("builds") is not None and (bd := _num(e["builds"], int, 0, _SHORT)) is not None:
+            clean["builds"] = bd
         if e.get("defense_charge") in ("melee", "ranged"):
             clean["defense_charge"] = e["defense_charge"]       # a dodge (#137)
             clean.pop("charge_pool", None)                       # a unit has one charge

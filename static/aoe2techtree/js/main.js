@@ -1408,8 +1408,9 @@ function _showEditTooltip(itemToDraw, svgNodeLeft, svgNodeRight, svgY) {
         ? `<div style="margin-top:5px;font-size:11px;line-height:1.4;opacity:.88;">${desc}</div>`
         : '';
 
-    const hint = _variantHint(itemToDraw) || (itemToDraw.age_moved
-        ? `Available from the ${['Dark', 'Feudal', 'Castle', 'Imperial'][itemToDraw.age_moved - 1]} Age for this civ.` : '');
+    const movedTo = itemToDraw.age_moved || itemToDraw.age_later;
+    const hint = _variantHint(itemToDraw) || (movedTo
+        ? `Available from the ${['Dark', 'Feudal', 'Castle', 'Imperial'][movedTo - 1]} Age for this civ.` : '');
     const hintLine = hint
         ? `<div style="margin-top:5px;font-size:11px;font-weight:600;color:#7a4a00;">${hint}</div>`
         : '';
@@ -2086,6 +2087,12 @@ window._ttAlsoBuildings = function (home) {
     return out;
 };
 
+// The buildings this civ's tree holds, for a builder unit's "Builds" (#194).
+window._ttTreeBuildings = function () {
+    return (_localtree.buildings || []).map(id => ({ id, name: window._ttBuildingName(id) }))
+        .filter(b => b.name);
+};
+
 window._ttBuildingName = function (id) {
     const b = _nodeIndex[`${id}_${id}`];
     return b ? formatName(data.strings[b.name_string_id] || b.name).replace(/\n/g, ' ') : '';
@@ -2160,6 +2167,8 @@ function _applyAgeMoves(treeData) {
     // move as early as it (_ttMinAge reads age_id).
     for (const b of treeData.buildings) {
         const age = (e.unit_edits[String(b.node_id)] || {}).age;
+        // Later (add_unit_need): it stays where it's drawn, its hover says when.
+        if (age && age > b.age_id) { b.age_later = age; continue; }
         if (!age || age >= b.age_id) continue;
         b.age_moved = age;
         b.age_id = age;
@@ -2169,6 +2178,7 @@ function _applyAgeMoves(treeData) {
         const ed = item.use_type === 'Unit' ? e.unit_edits[String(item.node_id)]
             : item.use_type === 'Tech' ? e.tech_edits[String(item.node_id)] : null;
         const age = ed && ed.age;
+        if (age && age > item.age_id && item.use_type === 'Unit') { item.age_later = age; continue; }
         if (!age || age >= item.age_id) continue;
         const b = treeData.buildings.find(x => x.node_id === item.building_id);
         if (!b || !b.grid) continue;

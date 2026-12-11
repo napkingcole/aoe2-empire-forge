@@ -176,6 +176,8 @@ TESTS: list[tuple[str, str, str]] = [
     ("A look keeps the unit's own projectile (#200)", "test_keep_projectile.py", "build"),
     ("Double Blacksmith armour for cavalry and archers (#196)", "test_double_armor.py", "build"),
     ("A unique unit without its Elite (#179)", "test_no_elite.py", "build"),
+    ("Available from a later age", "test_age_later.py", "build"),
+    ("A builder unit's building (#194)", "test_builder_unit.py", "build"),
     ("blank-civ seed (python)",         "test_full_seed.py",            "build"),
     ("Longship in the tree",            "test_longship_tree.py",        "build"),
     ("AI unique unit lines",            "test_unit_lines.py",           "build"),

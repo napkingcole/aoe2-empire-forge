@@ -5389,6 +5389,11 @@ _WOODEN_CASTLE_BONUS = 460
 # (#196): each Blacksmith armour tech's own commands again, on a civ tech that
 # waits for it — the shape of the Romans' "C-Bonus, Double Scale Mail".  Read
 # from the game at build time, so a patch to Barding or Archer Armor carries.
+# Incendiaries (tech 910, named "Clinker Construction" in the DAT): Fire Ships
+# explode when sunk — attribute 57 (the dead unit, 2624's blast) and 73 on each.
+# Card 467 (#192): the Trade Cog too, the same two commands on a civ tech that
+# waits for Incendiaries, read from the game at build time.
+_INCENDIARIES, _INCENDIARIES_BONUS, _TRADE_COG = 910, 467, 17
 _DOUBLE_ARMOR_BONUSES = {
     465: ("Barding", (81, 82, 80)),             # Scale, Chain, Plate Barding Armor
     466: ("Archer Armor", (211, 212, 219)),     # Padded, Leather, Ring Archer Armor
@@ -5535,6 +5540,7 @@ HANDLED_BONUS_IDS = {
     _ELEVATION_BONUS, _FORT_AURA_BONUS,   # 458/459: Thracians (Chronicles, #74)
     _WOODEN_CASTLE_BONUS,                 # 460: the Castle is the campaign Wooden Fort
     *_DOUBLE_ARMOR_BONUSES,               # 465/466: cavalry, archers double Blacksmith armour (#196)
+    _INCENDIARIES_BONUS,                  # 467: Incendiaries reach Trade Cogs (#192)
     *_UNLOCK_UNIT_BONUSES,   # 405-416: regional / second unique unit unlocks
     *_UNIT_SKIN_BONUSES,     # 457: Palintonon (Chronicles skin of the Trebuchet)
 }
@@ -5705,6 +5711,18 @@ def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
     tooltip instead of the bare-name fallback in FIXED_UNIT_NAME_STRINGS.
     """
     mult = multiplier
+
+    if bonus_id == _INCENDIARIES_BONUS:
+        src = dat.techs[_INCENDIARIES] if _INCENDIARIES < len(dat.techs) else None
+        cmds = dat.effects[src.effect_id].effect_commands if src is not None and src.effect_id >= 0 else []
+        first = next((int(c.a) for c in cmds if c.type == EC_SET), None)
+        mine = [EffectCommand(type=c.type, a=_TRADE_COG, b=c.b, c=c.c, d=c.d)
+                for c in cmds if c.type == EC_SET and int(c.a) == first]
+        if not mine:
+            print("       WARNING: card 467: no Incendiaries in this game to copy — skipped")
+            return True
+        _add_auto_fire_tech(dat, civ_index, mine, age_req=_INCENDIARIES, name="C-Bonus, Incendiary Trade Cogs")
+        return True
 
     if bonus_id in _DOUBLE_ARMOR_BONUSES:
         label, armour_techs = _DOUBLE_ARMOR_BONUSES[bonus_id]

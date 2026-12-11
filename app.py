@@ -3879,6 +3879,7 @@ def api_builder_node_info():
         # #189 / #181: a ranged unit's chance to hit and its shot's speed.
         "accuracy": stats.get("accuracy"), "proj_speed": stats.get("proj_speed"),
         "injured_bonus": stats.get("injured_bonus"),                       # #193
+        "builds": co.own_building(u),                                      # #194: the Serjeant's Donjon
         # #148: seconds before the shot (game speed 1.0), and the most its
         # attack animation allows.
         "attack_delay": stats.get("attack_delay"),
@@ -3936,6 +3937,9 @@ def api_builder_node_info():
         "age_move": _age_move_info(dat, co.enabling_tech(dat, 1, nid)
                                    if co.enabling_tech(dat, 1, nid) is not None
                                    else co.enabling_tech(dat, None, nid)),
+        # ...or later: "Also needs" with the age's tech (civ_overrides.add_unit_need).
+        "age_later": co.needs_plan(dat, 1, nid)["ok"],
+        "game_age": co.unit_age(dat, 1, nid),
         # Other civs' versions of it, for the Look row (Palintonon for the Trebuchet).
         "skins": unit_skins(dat, nid) if kind == "unit" else [],
         # Whether it may wear another unit's look (civ_appender.appearance_ok's kinds).

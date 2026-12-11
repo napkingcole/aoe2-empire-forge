@@ -71,5 +71,15 @@ mine = [t for t in dat.techs if t.civ == SLOT and 81 in t.required_techs and t.n
 check("x2: the commands twice (triple armour)",
       mine and len(dat.effects[mine[0].effect_id].effect_commands) == 2 * len(dat.effects[dat.techs[81].effect_id].effect_commands))
 
+print("\n=== card 467: Incendiaries reach Trade Cogs (#192) ===")
+dat = build([[467, 1]])
+mine = [t for t in dat.techs if t.civ == SLOT and 910 in t.required_techs and "Trade Cog" in t.name]
+inc = cmds(dat, dat.techs[910].effect_id)
+fire_ship = sorted((c[3], c[4]) for c in inc if c[1] == inc[0][1])
+cog = sorted((c[3], c[4]) for c in cmds(dat, mine[0].effect_id)) if mine else None
+check("a civ tech waits for Incendiaries and gives the Trade Cog (17) the Fire Ship's dead unit and attribute 73",
+      len(mine) == 1 and cog == fire_ship and all(c[1] == 17 for c in cmds(dat, mine[0].effect_id)), (cog, fire_ship))
+check("card 467 is offered", 467 not in {b["id"] for b in unsupported_bonuses()})
+
 print("\nPASS" if not failures else "\nFAIL", f"({failures} failure(s))")
 sys.exit(1 if failures else 0)

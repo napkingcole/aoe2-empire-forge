@@ -3637,5 +3637,13 @@
     "entity": "blacksmith",
     "entity2": "archer",
     "description": "Archers"
+  },
+  "467": {
+    "type": "dual",
+    "heading": "Incendiaries",
+    "stat": "Trade Cogs explode when sunk too",
+    "entity": "fire_ship",
+    "entity2": "trade_cart",
+    "description": "Trade Cogs"
   }
 }

@@ -2033,10 +2033,10 @@
         body.innerHTML = ageRow(item, inf, kind) + (kind === 'tech' ? techBody(inf) : unitBody(inf, kind));
         body.querySelector('#tt-insp-age')?.addEventListener('change', async e => {
             const v = +e.target.value;
-            const was = kind === 'building' ? (unitEdit(item.node_id).age ?? inf.age_move.age) : null;
-            (kind === 'tech' ? setTechField : setUnitField)(item.node_id, 'age', v === inf.age_move.age ? null : v);
+            const was = kind === 'building' ? (unitEdit(item.node_id).age ?? gameAgeOf(inf)) : null;
+            (kind === 'tech' ? setTechField : setUnitField)(item.node_id, 'age', v === gameAgeOf(inf) ? null : v);
             // Back to the game's age: nothing to list, so no opt-out to keep.
-            if (v === inf.age_move.age) (kind === 'tech' ? setTechField : setUnitField)(item.node_id, 'show_bonus', null);
+            if (v === gameAgeOf(inf)) (kind === 'tech' ? setTechField : setUnitField)(item.node_id, 'show_bonus', null);
             // A building moved later takes the units and techs moved earlier
             // with it, as many ages (none ends up before it).
             if (kind === 'building' && v > was) await shiftContents(item, (own, game) => Math.max(v, own + v - was));
@@ -2049,7 +2049,7 @@
         body.querySelector('#tt-insp-shift')?.addEventListener('click', async () => {
             const own = unitEdit(item.node_id).age;
             if (own == null) return;
-            const n = inf.age_move.age - own;
+            const n = gameAgeOf(inf) - own;
             await shiftContents(item, (_, game) => Math.max(own, game - n), true);
             relayout(item.id);
         });
@@ -2079,23 +2079,31 @@
     }
 
     // "Available from": an age earlier than the game's, down to its building's
-    // and the unit or tech before it (civ_overrides._apply_age_moves).
+    // and the unit or tech before it (civ_overrides._apply_age_moves) — or, for
+    // a unit or building, later, up to the Imperial Age (Mahazona, 2026-12-08:
+    // the Elephant Archer in Imperial; add_unit_need with the age's tech).
+    function gameAgeOf(inf) {
+        return inf.age_move && inf.age_move.ok ? inf.age_move.age : (inf.game_age || 1);
+    }
     function ageOptions(item, inf, kind) {
-        const mv = inf.age_move;
-        if (!mv || !mv.ok) return null;
+        const mv = inf.age_move && inf.age_move.ok ? inf.age_move : null;
+        const later = kind !== 'tech' && inf.age_later && !addedRef(item.node_id);
+        if (!mv && !later) return null;
+        const game = mv ? mv.age : (inf.game_age || 1);
         const own = (kind === 'tech' ? techEdit(item.node_id) : unitEdit(item.node_id)).age;
-        const lo = Math.min(mv.age, window._ttMinAge ? window._ttMinAge(item) : 1);
+        const lo = mv ? Math.min(game, window._ttMinAge ? window._ttMinAge(item) : 1) : game;
+        const hi = later ? 4 : game;
         const opts = [];
-        for (let a = lo; a <= mv.age; a++) {
-            opts.push(`<option value="${a}" ${a === (own ?? mv.age) ? 'selected' : ''}>${AGE_NAMES[a - 1]}${a === mv.age ? ' (the game\'s)' : ''}</option>`);
+        for (let a = lo; a <= hi; a++) {
+            opts.push(`<option value="${a}" ${a === (own ?? game) ? 'selected' : ''}>${AGE_NAMES[a - 1]}${a === game ? ' (the game\'s)' : ''}</option>`);
         }
-        return { opts, own };
+        return { opts, own, game };
     }
     function ageRow(item, inf, kind) {
         const ao = ageOptions(item, inf, kind);
         if (!ao) return '';
         const { opts, own } = ao;
-        const n = kind === 'building' && own != null ? inf.age_move.age - own : 0;
+        const n = kind === 'building' && own != null ? Math.max(0, gameAgeOf(inf) - own) : 0;
         return `<div class="tt-insp-row"><label class="tt-insp-label" for="tt-insp-age">Available from</label>
             <select id="tt-insp-age" class="${own != null ? 'is-edited' : ''}" ${opts.length < 2 ? 'disabled' : ''}
                 title="${opts.length < 2 ? 'Its building, or what comes before it, isn\'t available any earlier' : ''}">${opts.join('')}</select></div>`
@@ -2279,6 +2287,7 @@
         return `
             ${nameRow}
             ${kind === 'unit' && !addedRef(inf.id) ? lookRow(inf) : ''}
+            ${kind === 'unit' && inf.builds != null && !addedRef(inf.id) ? buildsRow(inf, e) : ''}
             ${notes.map(n => `<div class="tt-insp-note">${esc(n)}</div>`).join('')}
             <div class="tt-insp-section">Stats <span class="tt-insp-fu-status" id="tt-insp-fu-status">working out upgrades…</span></div>
             <div class="tt-insp-grid">${rows}
@@ -2369,6 +2378,20 @@
     function keepProjectileBox(show, on, id) {
         return show ? `<label class="tt-insp-include" title="Under a look of the other ranged kind (a bow or a gun), the unit fires the look's projectile. Tick to keep its own.">
                 <input type="checkbox" id="${id}" ${on ? 'checked' : ''}> Keep its own projectile</label>` : '';
+    }
+
+    // #194: the one building a builder unit puts up (the Serjeant's Donjon):
+    // any building in this civ's tree, or its own.
+    function buildsRow(inf, e) {
+        const own = inf.builds;
+        const cur = e.builds ?? own;
+        const name = id => window._ttBuildingName?.(id) || `building ${id}`;
+        const opts = [{ id: own, name: `${name(own)} (the game's)` },
+                      ...(window._ttTreeBuildings?.() || []).filter(b => b.id !== own)];
+        return `<div class="tt-insp-row"><label class="tt-insp-label" for="tt-insp-builds">Builds</label>
+            <select id="tt-insp-builds" class="${e.builds != null ? 'is-edited' : ''}"
+                title="The building it can put up, with its own button">${opts.map(o =>
+                `<option value="${o.id}" ${o.id === cur ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select></div>`;
     }
 
     function pickLook(inf) {
@@ -2469,6 +2492,11 @@
             wireTechCost(body, 'tt-insp-tech', inf);
         } else {
             body.querySelector('#tt-insp-look')?.addEventListener('click', () => pickLook(inf));
+            body.querySelector('#tt-insp-builds')?.addEventListener('change', ev => {
+                const v = +ev.target.value;
+                setUnitField(inf.id, 'builds', v === inf.builds ? null : v);
+                rerender();
+            });
             body.querySelector('#tt-insp-keep-proj')?.addEventListener('change', ev => {
                 setUnitField(inf.id, 'keep_projectile', ev.target.checked || null);
                 rerender();

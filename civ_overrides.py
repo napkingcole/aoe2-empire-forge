@@ -1038,6 +1038,32 @@ _HP_MODIFIER_TASK = 160
 _HP_MODIFIER_TEMPLATE = 2612                 # the War Dog
 
 
+# A unit that builds one building names it in its own tasks — the Serjeant's
+# Build (101) and Repair (106) both name the Donjon (1665); the Donjon lists
+# only the Villager as its builder.  Villagers build by class, not by id.
+_BUILD_TASKS = (101, 106)
+
+
+def own_building(u) -> int | None:
+    """The one building unit `u` builds, or None (a Villager builds by class)."""
+    if u is None or u.bird is None or u.class_ == _CIVILIAN_CLASS:
+        return None
+    return next((t.unit_id for t in u.bird.tasks if t.action_type == 101 and t.unit_id >= 0), None)
+
+
+def write_builds(u, building: int, units) -> bool:
+    """Builder unit `u` puts up `building` instead of its own (#194): its build
+    and repair tasks retargeted.  Inferred from the DAT, not seen in game:
+    the button should be the building's own (its train location's)."""
+    old = own_building(u)
+    if old is None or not 0 <= building < len(units) or units[building] is None or units[building].type != 80:
+        return False
+    for t in u.bird.tasks:
+        if t.action_type in _BUILD_TASKS and t.unit_id == old:
+            t.unit_id = building
+    return True
+
+
 def write_injured_bonus(dat, u, pct: int) -> bool:
     """Damage vs injured units (#193): 0 takes the task away (a War Dog
     without it), more sets its strength, or gives it to a unit that had none
@@ -1170,6 +1196,10 @@ def _apply_unit_edits(dat, slot: int, overrides: dict) -> int:
     for uid, cost in _flow_down(succ, {u: e["cost"] for u, e in edits.items() if "cost" in e}).items():
         for f, u, _ in each_form(uid):
             write_unit_cost(u, cost, f"unit {f}")
+    # #194: what a builder unit puts up, down its line (the Elite Serjeant too).
+    for uid, b in _flow_down(succ, {u: e["builds"] for u, e in edits.items() if "builds" in e}).items():
+        for f, u, _ in each_form(uid):
+            write_builds(u, b, dat.civs[slot].units)
     for uid, t in _flow_down(succ, {u: e["train"] for u, e in edits.items() if "train" in e}).items():
         for _, u, _ in each_form(uid):
             write_unit_stats(u, {"train": t})
@@ -1184,7 +1214,7 @@ def _apply_unit_edits(dat, slot: int, overrides: dict) -> int:
             write_drop_off(dat, slot, uid, e["drop_off"])
         stats = {k: v for k, v in e.items()
                  if k not in ("cost", "train", "bonus", "armour", "name", "age", "skin", "appearance", "form",
-                              "age_gains", "drop_off")}
+                              "age_gains", "drop_off", "builds")}
         if not (0 <= uid < len(units) and units[uid] is not None):
             continue
         node_now = read_unit_stats(units[uid], dat.graphics)
@@ -1726,6 +1756,16 @@ def age_move_plan(dat, tid: int) -> dict:
     return {"ok": True, "age": _age_of_req(dat, ages[0]), "needs": [] if k == 1 else others, "why": ""}
 
 
+def unit_age(dat, slot: int | None, uid: int) -> int:
+    """The age a unit or building comes in, as the game has it: its
+    make-available tech's age, the Dark Age for one there from the start."""
+    tid = enabling_tech(dat, slot, uid)
+    if tid is None:
+        return 1
+    ages = [a for r in dat.techs[tid].required_techs if r >= 0 and (a := _age_of_req(dat, r)) is not None]
+    return max(ages) if ages else 1
+
+
 def _apply_unit_skins(dat, slot: int, overrides: dict, civ_result: dict) -> int:
     """A unit edit's "skin": another civ's version of the same unit, its art
     on every form of it (the Athenians' Palintonon on the Trebuchet, packed
@@ -1815,16 +1855,24 @@ def _apply_age_moves(dat, slot: int, overrides: dict, civ_result: dict) -> int:
     tech's other requirements), and goes in a spare slot of the tech's
     requirements, where it stands in for the age.  The tech keeps its id, so
     the AI still researches it by name and nothing that requires it changes.
-    Only earlier: a later age would need the tech switched off and copied.
+    A unit or building may also come LATER (Mahazona, 2026-12-08: an
+    Elephant Archer in the Imperial Age): that is "Also needs" with the age's
+    own tech (add_unit_need) — a private copy of a shared make-available tech,
+    or this civ's own enable for one there from the start.  A tech can't come
+    later: the computer player researches by the game's ids.
     Returns the number of techs moved."""
     from civ_schema import norm_tech_edits, norm_unit_edits
     from civ_appender import _append_effect, _append_tech, _make_tech
     warnings = civ_result.setdefault("warnings", [])
     wants: dict[int, tuple[int, str, int]] = {}             # tech -> (age, kind, node id)
     shown: dict[int, str | None] = {}                        # tech -> its name for the civ text, None = hidden
+    later: dict[int, int] = {}                               # unit -> later age
     for k, e in norm_unit_edits(overrides.get("unit_edits")).items():
         if "age" in e:
             tid = enabling_tech(dat, slot, int(k))
+            if e["age"] > unit_age(dat, slot, int(k)):
+                later[int(k)] = e["age"]
+                continue
             if tid is None:
                 from civ_appender import unit_label
                 warnings.append(f"{unit_label(dat, slot, int(k))}: available from the start "
@@ -1861,6 +1909,15 @@ def _apply_age_moves(dat, slot: int, overrides: dict, civ_result: dict) -> int:
         if shown.get(tid):
             civ_result.setdefault("age_move_bonuses", []).append((age, shown[tid]))
         print(f"       Available earlier: {t.name} ({tid}) in age {age}, via tech {new}")
+    from civ_appender import unit_label
+    for uid, age in sorted(later.items()):
+        u = dat.civs[slot].units[uid] if uid < len(dat.civs[slot].units) else None
+        why = add_unit_need(dat, slot, uid, AGE_TECH[age]) if u is not None else "not in this game"
+        if why:
+            warnings.append(f"{unit_label(dat, slot, uid)}: can't come later ({why}).")
+            continue
+        moved[f"{'Building' if u.type == 80 else 'Unit'}:{uid}"] = age
+        print(f"       Available later: {unit_label(dat, slot, uid)} from age {age}")
     return len(moved)
 
 
@@ -1902,6 +1959,34 @@ def _with_need(dat, slot: int, t, need: int) -> None:
     t.required_tech_count = 2
 
 
+def add_unit_need(dat, slot: int, uid: int, need: int) -> str:
+    """Make tree unit or building `uid` wait for tech `need` too, for this
+    civ only: "" when done, else why not (needs_plan).  See _apply_node_needs;
+    a later "Available from" age is the same with the age's tech."""
+    from civ_appender import _add_alt_prereq, _add_auto_fire_tech, _append_tech, shipped_tech_copy
+    units = dat.civs[slot].units
+    plan = needs_plan(dat, slot, uid)
+    if not plan["ok"]:
+        return plan["why"]
+    tid = plan["tech"]
+    if tid is None:
+        for f in unit_forms(dat, units, uid):
+            units[f].enabled = 0
+        _add_auto_fire_tech(dat, slot, [EffectCommand(type=2, a=uid, b=1, c=-1, d=0.0)],
+                            name=f"{units[uid].name} (needs {dat.techs[need].name})", reqs=(need,))
+    elif dat.techs[tid].civ == slot:
+        _with_need(dat, slot, dat.techs[tid], need)
+    else:
+        tt = dat.effects[dat.civs[slot].tech_tree_id]
+        copy = shipped_tech_copy(dat, tid, slot)
+        _with_need(dat, slot, copy, need)
+        new = _append_tech(dat, copy)
+        tt.effect_commands = [c for c in tt.effect_commands if not (c.type == 8 and int(c.a) == tid)]
+        tt.effect_commands.append(EffectCommand(type=102, a=-1, b=-1, c=-1, d=float(tid)))
+        _add_alt_prereq(dat, tid, new)
+    return ""
+
+
 def _apply_node_needs(dat, slot: int, overrides: dict, civ_result: dict) -> int:
     """The tree page's "Also needs" (#144): a unit or building that waits for a
     tech, as the game's Hand Cannoneer waits for Chemistry.  Techs are shared
@@ -1925,27 +2010,11 @@ def _apply_node_needs(dat, slot: int, overrides: dict, civ_result: dict) -> int:
         units = dat.civs[slot].units
         if not 0 <= need < len(dat.techs) or not 0 <= uid < len(units) or units[uid] is None:
             continue
-        plan = needs_plan(dat, slot, uid)
         name = unit_label(dat, slot, uid)
-        if not plan["ok"]:
-            warnings.append(f"{name}: can't wait for {dat.techs[need].name} ({plan['why']}).")
+        why = add_unit_need(dat, slot, uid, need)
+        if why:
+            warnings.append(f"{name}: can't wait for {dat.techs[need].name} ({why}).")
             continue
-        tid = plan["tech"]
-        if tid is None:
-            for f in unit_forms(dat, units, uid):
-                units[f].enabled = 0
-            _add_auto_fire_tech(dat, slot, [EffectCommand(type=2, a=uid, b=1, c=-1, d=0.0)],
-                                name=f"{units[uid].name} (needs {dat.techs[need].name})", reqs=(need,))
-        elif dat.techs[tid].civ == slot:
-            _with_need(dat, slot, dat.techs[tid], need)
-        else:
-            from civ_appender import shipped_tech_copy
-            copy = shipped_tech_copy(dat, tid, slot)
-            _with_need(dat, slot, copy, need)
-            new = _append_tech(dat, copy)
-            tt.effect_commands = [c for c in tt.effect_commands if not (c.type == 8 and int(c.a) == tid)]
-            tt.effect_commands.append(EffectCommand(type=102, a=-1, b=-1, c=-1, d=float(tid)))
-            _add_alt_prereq(dat, tid, new)
         civ_result.setdefault("node_needs", {})[uid] = need
         print(f"       {name}: waits for {dat.techs[need].name} ({need})")
         n += 1
