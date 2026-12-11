@@ -130,6 +130,8 @@ def norm_second_uu(raw) -> dict | None:
             out["keep_projectile"] = True
     if raw.get("no_elite") is True:                     # #179: no Elite upgrade
         out["no_elite"] = True
+    if isinstance(raw.get("builds"), int) and raw["builds"] >= 0:   # #194: the Serjeant's building
+        out["builds"] = raw["builds"]
     return out
 
 
@@ -175,6 +177,8 @@ def to_draft(schema: dict) -> dict:
             uu["keep_projectile"] = True
     if raw_uu.get("no_elite") is True:
         uu["no_elite"] = True
+    if isinstance(raw_uu.get("builds"), int) and raw_uu["builds"] >= 0:
+        uu["builds"] = raw_uu["builds"]
 
     # ── UTs ──────────────────────────────────────────────────────────────────
     def _ut(raw: dict | None, own_tier: str) -> dict:
@@ -346,6 +350,8 @@ def from_draft(draft: dict) -> dict:
             uu_out["keep_projectile"] = True
     if uu_raw.get("no_elite") is True:
         uu_out["no_elite"] = True
+    if isinstance(uu_raw.get("builds"), int) and uu_raw["builds"] >= 0:
+        uu_out["builds"] = uu_raw["builds"]
 
     schema: dict = {
         "format":         FORMAT_KEY,

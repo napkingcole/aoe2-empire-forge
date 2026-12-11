@@ -342,6 +342,13 @@ def _apply_uu_overrides(dat, slot: int, uu_info: dict | None, draft: dict,
     """
     if uu_info is None:
         return
+    # #194: what a builder unique unit puts up (the Serjeant's Donjon), both tiers.
+    builds = (draft.get(key) or {}).get("builds")
+    if isinstance(builds, int):
+        units = dat.civs[slot].units
+        for uid in dict.fromkeys((uu_info.get("unit_id"), uu_info.get("elite_id"))):
+            if isinstance(uid, int) and 0 <= uid < len(units) and write_builds(units[uid], builds, units):
+                print(f"       {units[uid].name}: builds unit {builds}")
     uu = draft.get(key) or {}
     # Every read below is a membership test ("cost_food" in overrides), which an
     # explicit null passes before reaching int(None).  to_draft strips nulls, so

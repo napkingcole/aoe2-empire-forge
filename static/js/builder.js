@@ -4726,6 +4726,21 @@ function populateUUOverrides(unit) {
     if (eliteDef) eliteDef.textContent = eDef  != null ? `Default: ${eDef}`  : "";
   }
 
+  // #194: a builder unit's one building (the Serjeant's Donjon).
+  const buildsRow = document.getElementById("uo-builds-row");
+  const buildsSel = document.getElementById("uo-builds");
+  if (buildsRow && buildsSel) {
+    const own = bv.builds;
+    buildsRow.classList.toggle("d-none", own == null);
+    if (own != null) {
+      const opts = [{ id: own, name: `${bv.builds_name || `Building ${own}`} (the game's)` },
+                    ...(bv.build_options || []).filter(o => o.id !== own)];
+      const cur = draft[_uuSlot]?.builds ?? own;
+      buildsSel.innerHTML = opts.map(o => `<option value="${o.id}" ${o.id === cur ? "selected" : ""}>${o.name}</option>`).join("");
+      buildsSel.dataset.own = own;
+    }
+  }
+
   // Cost default label
   const costStr = s?.cost || unit.training_cost || "";
   const costDef = document.getElementById("uo-cost-def");
@@ -4945,7 +4960,7 @@ function clearUUOverrides() {
     const el = document.getElementById(`uo-cost-${r}`);
     if (el) el.value = "";
   }
-  if (draft[_uuSlot]) { delete draft[_uuSlot].elite_upgrade; delete draft[_uuSlot].no_elite; saveDraft(); }
+  if (draft[_uuSlot]) { delete draft[_uuSlot].elite_upgrade; delete draft[_uuSlot].no_elite; delete draft[_uuSlot].builds; saveDraft(); }
   for (const r of _UO_EU) {
     const el = document.getElementById(`uo-eu-${r}`);
     if (el) { el.value = ""; el.disabled = false; }
@@ -4993,7 +5008,8 @@ function _uoUpdateBadge() {
   const badge = document.getElementById("uo-badge");
   if (!badge) return;
   const n = Object.keys(draft[_uuSlot]?.overrides || {}).length
-          + (draft[_uuSlot]?.elite_upgrade ? 1 : 0) + (draft[_uuSlot]?.no_elite ? 1 : 0);
+          + (draft[_uuSlot]?.elite_upgrade ? 1 : 0) + (draft[_uuSlot]?.no_elite ? 1 : 0)
+          + (draft[_uuSlot]?.builds != null ? 1 : 0);
   if (n > 0) { badge.textContent = `${n} override${n > 1 ? "s" : ""}`; badge.classList.remove("d-none"); }
   else        { badge.classList.add("d-none"); }
 }
@@ -5013,6 +5029,13 @@ function _wireUUOverrides() {
     document.getElementById(`uo-eu-${r}`)
       ?.addEventListener("input", e => _uoSaveEliteUpgrade(r, e.target.value));
   }
+  document.getElementById("uo-builds")?.addEventListener("change", e => {
+    if (!draft[_uuSlot]) return;
+    const v = +e.target.value;
+    if (v === +e.target.dataset.own) delete draft[_uuSlot].builds; else draft[_uuSlot].builds = v;
+    saveDraft();
+    _uoUpdateBadge();
+  });
   // #179: no Elite upgrade — the cost fields have nothing to price.
   document.getElementById("uo-no-elite")?.addEventListener("change", e => {
     if (!draft[_uuSlot]) return;

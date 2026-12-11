@@ -144,7 +144,7 @@ def _draft_to_civ_def(draft: dict) -> dict:
     # left that tooltip with stats but no flavour text (issue #34).
     if uu.get("name") or uu.get("description") or uu.get("appearance") is not None:
         civ_def["unique_unit"] = {
-            k: uu[k] for k in ("name", "description", "appearance", "keep_projectile", "no_elite")   # #200, #179
+            k: uu[k] for k in ("name", "description", "appearance", "keep_projectile", "no_elite", "builds")   # #200, #179, #194
             if uu.get(k) not in (None, "", False)
         }
 

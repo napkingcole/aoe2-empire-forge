@@ -47,6 +47,7 @@ from retired_cards import TREE_VERSION                       # noqa: E402
 from wizard_build import _draft_to_civ_def                   # noqa: E402
 
 SLOT, SERJEANT, ELITE_SERJEANT, DONJON, WATCH_TOWER, VILLAGER = 1, 1658, 1659, 1665, 79, 83
+SERJEANT_KM, CHAMPI_WARRIOR, OUTPOST = 36, 2552, 598
 units, buildings, techs = json.loads(civ_file.read_text(encoding="utf-8"))["tree"]
 dat = load_dat(str(dat_path))
 U0 = dat.civs[SLOT].units
@@ -57,16 +58,24 @@ draft = {"alias": "Builders", "tree_version": TREE_VERSION, "architecture": 2, "
          "bonuses": [], "team_bonuses": [], "custom_bonuses": [], "unique_unit": {"km_idx": 11},
          "castle_ut": {"mode": "vanilla", "effects": [{"id": 3, "multiplier": 1}]},
          "imperial_ut": {"mode": "vanilla", "effects": [{"id": 12, "multiplier": 1}]},
-         "tree": {"units": sorted(set(units) | {SERJEANT, ELITE_SERJEANT}), "buildings": buildings, "techs": techs},
-         "unit_edits": {str(SERJEANT): {"builds": WATCH_TOWER}}}
+         # The Serjeant reaches a civ as a unique unit (the "+" doesn't offer it):
+         # its panel's "Builds"; the Champi Warrior is a tree unit, its node's.
+         "second_uu": {"km_idx": SERJEANT_KM, "builds": WATCH_TOWER},
+         "tree": {"units": sorted(set(units) | {CHAMPI_WARRIOR}), "buildings": buildings, "techs": techs},
+         "unit_edits": {str(CHAMPI_WARRIOR): {"builds": WATCH_TOWER}}}
 with contextlib.redirect_stdout(io.StringIO()):
-    apply_civ_with_overrides(dat, _draft_to_civ_def(draft), SLOT, draft)
+    r, _ = apply_civ_with_overrides(dat, _draft_to_civ_def(draft), SLOT, draft)
 U = dat.civs[SLOT].units
+second = r.get("second_uu") or {}
+check("the Serjeant is the second unique unit", second.get("unit_id") == SERJEANT, second)
 for uid, name in ((SERJEANT, "Serjeant"), (ELITE_SERJEANT, "Elite Serjeant")):
     tasks = [(t.action_type, t.unit_id) for t in U[uid].bird.tasks if t.action_type in (101, 106)]
     check(f"{name}: builds and repairs Watch Towers, not the Donjon",
           tasks and all(u == WATCH_TOWER for _, u in tasks), tasks)
 check("another civ's Serjeant still builds the Donjon", co.own_building(dat.civs[2].units[SERJEANT]) == DONJON)
+champi = [t.unit_id for t in U[CHAMPI_WARRIOR].bird.tasks if t.action_type in (101, 106)]
+check("a tree unit's node (the Champi Warrior's Outposts) to Watch Towers",
+      champi and all(u == WATCH_TOWER for u in champi) and co.own_building(U0[CHAMPI_WARRIOR]) == OUTPOST, champi)
 
 print("\nPASS" if not failures else "\nFAIL", f"({failures} failure(s))")
 sys.exit(1 if failures else 0)

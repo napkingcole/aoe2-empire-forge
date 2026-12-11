@@ -2287,7 +2287,7 @@
         return `
             ${nameRow}
             ${kind === 'unit' && !addedRef(inf.id) ? lookRow(inf) : ''}
-            ${kind === 'unit' && inf.builds != null && !addedRef(inf.id) ? buildsRow(inf, e) : ''}
+            ${kind === 'unit' && inf.builds != null && inf.builds !== 199 && !addedRef(inf.id) ? buildsRow(inf, e) : ''}
             ${notes.map(n => `<div class="tt-insp-note">${esc(n)}</div>`).join('')}
             <div class="tt-insp-section">Stats <span class="tt-insp-fu-status" id="tt-insp-fu-status">working out upgrades…</span></div>
             <div class="tt-insp-grid">${rows}

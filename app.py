@@ -108,7 +108,7 @@ _DAT_COSTS_CACHE: dict[str, dict] = {}
 _UU_STATS_CACHE: dict[str, dict] = {}
 
 # Bump this when _UU_TRAITS changes so stale disk caches are automatically invalidated.
-_UU_STATS_DISK_VERSION = 5  # bumped: scenario units' own costs (SCENARIO_COSTS)
+_UU_STATS_DISK_VERSION = 7  # bumped: a builder unit's building (#194)
 
 def _cache_dir() -> Path:
     """Per-user, so it survives restarts: next to the code it lands in the
@@ -2270,6 +2270,23 @@ def _unit_stats_block(u, graphics=None) -> dict:
     }
 
 
+def _builds_info(dat, u) -> dict:
+    """#194: the one building a builder unit puts up (the Serjeant's Donjon),
+    and what else it may — the tech tree editor's land buildings, by name
+    (Gaia's copy, which no build renames).  {} for any other unit."""
+    import civ_overrides as co
+    from civ_appender import _editor_nodes, _string_table
+    b = co.own_building(u)
+    if b is None:
+        return {}
+    units, names = dat.civs[0].units, _string_table()
+    name = lambda i: names.get(units[i].language_dll_name) if 0 <= i < len(units) and units[i] is not None else None  # noqa: E731
+    opts = sorted(({"id": i, "name": name(i)} for i in _editor_nodes()["buildings"]
+                   if i not in (199, 45) and i < len(units) and units[i] is not None
+                   and units[i].type == 80 and name(i)), key=lambda o: o["name"])
+    return {"builds": b, "builds_name": name(b) or f"building {b}", "build_options": opts}
+
+
 _UU_COMBAT_CACHE: dict[tuple, dict] = {}
 
 
@@ -2392,7 +2409,7 @@ def _build_all_uu_stats(dat_path: str) -> dict[int, dict]:
                     break
 
             out[km_idx] = {
-                "base":   _unit_stats_block(bu, dat.graphics),
+                "base":   {**_unit_stats_block(bu, dat.graphics), **_builds_info(dat, bu)},
                 "elite":  _unit_stats_block(eu, dat.graphics) if eu else None,
                 "ranged": bu.type_50.max_range > 0,
                 "traits": _UU_TRAITS.get(km_idx, []),
