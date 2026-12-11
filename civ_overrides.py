@@ -209,6 +209,9 @@ def write_unit_stats(u, stats: dict, graphics=None) -> None:
         # Only on a unit with a range — a melee unit given one couldn't strike.
         if "min_range" in stats and u.type_50.max_range > 0:
             u.type_50.min_range = float(stats["min_range"])
+        # #189.  No displayed copy; a ranged unit only, as the card's.
+        if "accuracy" in stats and u.type_50.max_range > 0:
+            u.type_50.accuracy_percent = int(stats["accuracy"])
 
         # #138.  Melee damage reflected, in percent; the field is a fraction,
         # as Lamellar Armor ADDs 0.25 to attribute 118 for 25%.
@@ -981,8 +984,9 @@ def write_unit_pop(u, n: float) -> None:
     slot.type, slot.amount, slot.flag = (_HEADROOM, need, 0) if need else (-1, 0, 0)
 
 
-def read_unit_stats(u, graphics=None) -> dict:
-    """The values write_unit_stats writes, as the unit has them now."""
+def read_unit_stats(u, graphics=None, units=None) -> dict:
+    """The values write_unit_stats writes, as the unit has them now (and,
+    given the civ's `units`, its projectile's speed — write_projectile_speed)."""
     out = {"hp": u.hit_points, "speed": u.speed, "los": u.line_of_sight}
     delay = attack_delay(u, graphics)
     if delay is not None:
@@ -996,10 +1000,49 @@ def read_unit_stats(u, graphics=None) -> dict:
                    min_range=u.type_50.min_range, reflect=round(u.type_50.damage_reflection * 100, 2),
                    attack=dom.amount if dom else u.type_50.displayed_attack,
                    melee=u.type_50.displayed_melee_armour)
+        if u.type_50.max_range > 0:
+            out["accuracy"] = u.type_50.accuracy_percent
+            pid = u.type_50.projectile_unit_id
+            if units is not None and 0 <= pid < len(units) and units[pid] is not None:
+                out["proj_speed"] = units[pid].speed
     if u.creatable is not None:
         out["pierce"] = u.creatable.displayed_pierce_armour
         out["convert_resist"] = u.creatable.min_conversion_time_mod
     return out
+
+
+def write_projectile_speed(dat, slot: int, u, speed: float) -> int | None:
+    """How fast `u`'s shots fly (#181): its own copy of its projectile, at
+    `speed`.  A projectile is shared — the Crossbowman's flies for 16 units —
+    so the copy is a new unit in every civ (ids must line up), each civ's own
+    art, the speed on this civ's alone.  Its extra arrows (the Chu Ko Nu's
+    secondary projectile, the same unit) move with it.  One copy per
+    projectile and speed, so a line edited alike shares one.  Returns the new
+    projectile id, or None when the unit fires nothing."""
+    from civ_appender import _every_civ
+    t50 = u.type_50
+    units = dat.civs[slot].units
+    pid = t50.projectile_unit_id if t50 is not None and t50.max_range > 0 else -1
+    if not (0 <= pid < len(units)) or units[pid] is None:
+        return None
+    reg = dat.__dict__.setdefault("_ef_own_projectiles", {})
+    key = (slot, pid, round(float(speed), 3))
+    new = reg.get(key)
+    if new is None:
+        new = len(units)
+        for civ in _every_civ(dat):
+            src = civ.units[pid] if pid < len(civ.units) and civ.units[pid] is not None else units[pid]
+            p = deepcopy(src)
+            p.id = p.base_id = p.copy_id = new
+            civ.units.append(p)
+        if pid < len(dat.unit_headers):
+            dat.unit_headers.append(deepcopy(dat.unit_headers[pid]))
+        units[new].speed = float(speed)
+        reg[key] = new
+    t50.projectile_unit_id = new
+    if u.creatable is not None and u.creatable.secondary_projectile_unit == pid:
+        u.creatable.secondary_projectile_unit = new
+    return new
 
 
 def write_bonus_attacks(u, bonus: dict) -> None:
@@ -1091,6 +1134,8 @@ def _apply_unit_edits(dat, slot: int, overrides: dict) -> int:
         for _, u, is_node in each_form(uid):
             if is_node:
                 write_unit_stats(u, stats, dat.graphics)
+                if "proj_speed" in stats:
+                    write_projectile_speed(dat, slot, u, stats["proj_speed"])
                 if e.get("bonus"):
                     write_bonus_attacks(u, e["bonus"])
                 if e.get("armour"):
@@ -1833,8 +1878,8 @@ def _apply_node_needs(dat, slot: int, overrides: dict, civ_result: dict) -> int:
         elif dat.techs[tid].civ == slot:
             _with_need(dat, slot, dat.techs[tid], need)
         else:
-            copy = deepcopy(dat.techs[tid])
-            copy.civ = slot
+            from civ_appender import shipped_tech_copy
+            copy = shipped_tech_copy(dat, tid, slot)
             _with_need(dat, slot, copy, need)
             new = _append_tech(dat, copy)
             tt.effect_commands = [c for c in tt.effect_commands if not (c.type == 8 and int(c.a) == tid)]

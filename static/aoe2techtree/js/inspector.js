@@ -15,6 +15,8 @@
     const RES = ['food', 'wood', 'stone', 'gold'];
     const RES_LABEL = { food: 'Food', wood: 'Wood', stone: 'Stone', gold: 'Gold' };
     const SHORT = 32767;
+    // The Monastery, or the Fortified Church that is it upgraded (#186).
+    const _monastery = id => (window._ttHome ? window._ttHome(id) : id) === 104;
 
     // field, label, step, min, max, which nodes show it
     const STAT_FIELDS = [
@@ -30,6 +32,10 @@
         // #148: seconds into the attack animation before the shot (Archer 0.35,
         // Cavalry Archer 0.91); at most the animation's length (attack_delay_max).
         ['attack_delay', 'Attack delay (s)', 0.01, 0, 10, i => i.fights && i.range > 0 && i.attack_delay != null],
+        // #189: chance a shot hits (Archer 80; Thumb Ring makes it 100).
+        ['accuracy', 'Accuracy %', 1, 0, 100, i => i.fights && i.range > 0 && i.accuracy != null],
+        // #181: how fast its shot flies (an arrow 7, a Mangonel's rock 4.5).
+        ['proj_speed', 'Projectile speed', 0.5, 0.5, 50, i => i.fights && i.range > 0 && i.proj_speed != null],
         ['speed',  'Speed',         0.01, 0,      10,    i => i.moves],
         ['los',    'Line of sight', 1,    0,      100,   () => true],
         // Population taken (#121): 0.5 as the Karambit Warrior, 2 as the Sannahya.
@@ -45,10 +51,13 @@
         convert_resist: 'Seconds a Monk must spend before it can convert this unit (War Elephant: 2)',
         attack_delay: 'Seconds into the attack animation before the shot leaves',
         min_range: 'Minimum range: too close and it can\'t attack',
+        accuracy: 'Chance each shot hits its target, in percent (Archer: 80)',
+        proj_speed: 'How fast its shots fly: faster is harder to dodge (an arrow: 7, a Mangonel\'s rock: 4.5)',
     };
     // The game's stat icons (static/icons/properties, as on the review step).
     const STAT_ICON = { hp: 'heart', attack: 'attack', melee: 'armor', pierce: 'pierce_armor',
                         range: 'range', min_range: 'range', reload: 'reload_time', attack_delay: 'reload_time', speed: 'speed',
+                        accuracy: 'fa-solid fa-crosshairs', proj_speed: 'fa-solid fa-angles-right',
                         los: 'line_of_sight', pop: 'fa-solid fa-people-group', reflect: 'fa-solid fa-rotate-left',
                         convert_resist: 'fa-solid fa-hand-sparkles' };
     const statIcon = f => STAT_ICON[f].startsWith('fa-')
@@ -734,7 +743,7 @@
                 list: line.also_at || [], home: line.building, whole: null,
                 set(v) {
                     if (v.length) line.also_at = v; else delete line.also_at;
-                    if (line.building !== 104 && !v.includes(104)) delete line.as_monk;
+                    if (!_monastery(line.building) && !v.some(_monastery)) delete line.as_monk;
                 },
                 monk: tierBases(line).some(b => (catalog.byId[b] || {}).cls !== 18),
                 asMonk: line.as_monk !== false,
@@ -749,7 +758,7 @@
             whole: lineOf(head).length > 1 ? baseName(head) : null,
             set(v) {
                 setUnitField(head, 'also_at', v.length ? v : null);
-                if (!v.includes(104)) setUnitField(head, 'as_monk', null);
+                if (!v.some(_monastery)) setUnitField(head, 'as_monk', null);
             },
             monk: true, asMonk: e.as_monk !== false,
             setMonk(on) { setUnitField(head, 'as_monk', on ? null : false); },
@@ -779,7 +788,7 @@
                 reach it at every building${a.whole ? `, and the whole ${esc(a.whole)} line goes along` : ''}.
                 ${ref ? 'Its upgrades can be researched at each one too, as the Elite Konnik is at the Krepost.'
                       : `Its upgrades stay at ${window._ttBuildingName?.(a.home) ? 'the ' : ''}${esc(homeName)}: they are the game's own, shared with every civ.`}</div>
-            ${a.list.includes(104) && a.monk ? `<label class="tt-insp-include">
+            ${a.list.some(_monastery) && a.monk ? `<label class="tt-insp-include">
                 <input type="checkbox" id="tt-also-as-monk" ${a.asMonk ? 'checked' : ''}>
                 <span>Counts as a Monk</span></label>
             <div class="tt-insp-note">Gets the Monks' HP, speed and armour upgrades: Sanctity, Fervor, Orthodoxy and civ bonuses,
@@ -1577,7 +1586,7 @@
             <div class="tt-insp-row"><label class="tt-insp-label" for="tt-line-role">Computer player trains it as</label>
                 <select id="tt-line-role"><option value="">${auto ? `Automatic: ${esc(auto)}` : 'Automatic (no line found; the computer player won\'t train it)'}</option>${roles}</select></div>
             ${line.tiers.length > 1 ? `<div class="tt-insp-note">The computer player trains the first tier only: it researches just the upgrades it knows by name.</div>` : ''}
-            ${line.building === 104 && tierBases(line).some(b => (catalog.byId[b] || {}).cls !== 18) ? `<label class="tt-insp-include">
+            ${_monastery(line.building) && tierBases(line).some(b => (catalog.byId[b] || {}).cls !== 18) ? `<label class="tt-insp-include">
                 <input type="checkbox" id="tt-line-as-monk" ${line.as_monk === false ? '' : 'checked'}>
                 <span>Counts as a Monk</span></label>
             <div class="tt-insp-note">Gets the Monks' HP, speed and armour upgrades: Sanctity, Fervor, Orthodoxy and civ bonuses,

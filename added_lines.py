@@ -791,8 +791,8 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
     if not hasattr(dat, "_ef_added_units"):
         dat._ef_added_units = {}
     added_units = dat._ef_added_units.setdefault(civ_index, set())
-    from civ_appender import _tree_building_ids
-    have = _tree_building_ids(civ_def)
+    from civ_appender import tree_trains_at
+    have = tree_trains_at(civ_def)
     replaced: dict[int, tuple[int, list]] = {}      # vanilla unit -> (ours, its techs)
     # The Castle takes one extra unit beside its unique unit (the user,
     # 2026-11-13): a second unique unit, or one line added here.
@@ -1056,6 +1056,9 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
             u.creatable.hero_mode = 0
             before = read_unit_stats(u, dat.graphics)
             _write_edits(u, edits, dat.graphics)
+            if "proj_speed" in edits:                        # #181
+                from civ_overrides import write_projectile_speed
+                write_projectile_speed(dat, civ_index, u, edits["proj_speed"])
             if edits.get("age_gains"):                       # +X per age reached (#160)
                 from civ_overrides import write_age_gains
                 write_age_gains(dat, civ_index, [uid] + ([form_of[uid]] if uid in form_of else []),
@@ -1291,7 +1294,7 @@ def apply_also_train_at(dat, civ_index: int, civ_def: dict, warnings: list) -> l
     there for everyone.  Before the added lines, so an upgrade added after
     the Paladin trains wherever it does.  Returns
     [{unit, units, building, button, as_monk}]."""
-    from civ_appender import _civ_present_units, _grid_hotkeys, _tree_building_ids, unit_label
+    from civ_appender import _civ_present_units, _grid_hotkeys, tree_trains_at, unit_label
     from civ_overrides import _descendants, unit_forms, upgrade_successors
     from civ_schema import norm_unit_edits
     edits = {int(k): e for k, e in norm_unit_edits(civ_def.get("unit_edits")).items() if e.get("also_at")}
@@ -1299,7 +1302,7 @@ def apply_also_train_at(dat, civ_index: int, civ_def: dict, warnings: list) -> l
         return []
     units = dat.civs[civ_index].units
     present = _civ_present_units(civ_def, dat, civ_index)
-    have, grid, succ = _tree_building_ids(civ_def), _grid_hotkeys(dat), upgrade_successors(dat)
+    have, grid, succ = tree_trains_at(civ_def), _grid_hotkeys(dat), upgrade_successors(dat)
     used_by_building: dict[int, set[int]] = {}
     out = []
     for uid, e in sorted(edits.items()):

@@ -3842,7 +3842,7 @@ def api_builder_node_info():
         upgrade = {"id": tid, "name": _display_name(t.language_dll_name, t.name) or t.name,
                    "cost": cost_of(t.resource_costs), "time": co._tech_time(t)}
 
-    stats = co.read_unit_stats(u, dat.graphics)
+    stats = co.read_unit_stats(u, dat.graphics, units)
     slots = u.creatable.resource_costs if u.creatable else ()
     spendable = sum(1 for rc in slots if rc.type in co._SPENDABLE or rc.type == -1)
     bonus = []
@@ -3871,6 +3871,8 @@ def api_builder_node_info():
         "pierce": int(stats.get("pierce") or 0),
         "range": round(stats.get("range") or 0, 2), "reload": round(stats.get("reload") or 0, 3),
         "min_range": round(stats.get("min_range") or 0, 2), "reflect": stats.get("reflect") or 0,
+        # #189 / #181: a ranged unit's chance to hit and its shot's speed.
+        "accuracy": stats.get("accuracy"), "proj_speed": stats.get("proj_speed"),
         # #148: seconds before the shot (game speed 1.0), and the most its
         # attack animation allows.
         "attack_delay": stats.get("attack_delay"),

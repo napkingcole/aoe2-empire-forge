@@ -16,7 +16,7 @@
   // civ_schema._UNIT_EDIT_FIELDS and friends, as a reader would say them.
   const FIELD = {
     name: "name", hp: "HP", attack: "attack", melee: "melee armour", pierce: "pierce armour",
-    range: "range", min_range: "minimum range", reload: "reload", speed: "speed", los: "line of sight",
+    range: "range", min_range: "minimum range", accuracy: "accuracy", proj_speed: "projectile speed", reload: "reload", speed: "speed", los: "line of sight",
     train: "train time", cost: "cost", bonus: "bonus damage", armour: "armour classes", age: "age",
     skin: "look", appearance: "look", no_convert: "can't be converted", needs: "needs a tech",
     defense_charge: "dodge", charge_pool: "charge", charge_rate: "charge", pop: "population",

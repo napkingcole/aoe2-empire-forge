@@ -508,6 +508,11 @@ _UNIT_EDIT_FIELDS: dict[str, tuple[type, float, float]] = {
     "range":  (float, 0,   100),
     "reload": (float, 0.1, 100),
     "min_range": (float, 0, 100),        # #135
+    # Chance a shot hits, percent (#189; the Archer's 80, Thumb Ring's 100).
+    "accuracy": (int, 0, 100),
+    # How fast its shot flies (#181; an arrow's 7, a Mangonel's rock 4.5).
+    # On a projectile of its own (civ_overrides.write_projectile_speed).
+    "proj_speed": (float, 0.5, 50),
     # Seconds into the attack animation before the shot (#148; Archer 0.35).
     "attack_delay": (float, 0, 10),
     # Melee damage reflected, percent (#138; Lamellar Armor's 25).
@@ -768,6 +773,10 @@ def norm_tech_edits(raw) -> dict:
 #   one holding the base unit).  Built by added_lines.apply_added_lines.
 
 ADDED_LINE_BUILDINGS = (12, 87, 101, 49, 45, 104, 109, 82)  # Barracks .. Town Center, Castle
+# A building that is another one upgraded trains on that one's slots: the
+# Fortified Church is the Monastery (#186), so a line or "Also train at" the
+# editor puts at the church is kept as the Monastery's.
+TRAINS_AS = {1806: 104}
 ADDED_LINE_MAX_TIERS = 4
 ADDED_LINE_DESC_MAX = 300
 
@@ -805,6 +814,7 @@ def norm_added_lines(raw) -> list:
             continue
         lid = _num(line.get("id"), int, 1, 1_000_000)
         building = _num(line.get("building"), int, -1, _SHORT)
+        building = TRAINS_AS.get(building, building)
         base = _id_key(line.get("base"))
         if lid is None or lid in seen or building not in ADDED_LINE_BUILDINGS or base is None:
             continue
@@ -900,6 +910,7 @@ def norm_also_at(raw, home: int | None = None) -> list[int]:
             b = int(b)
         except (TypeError, ValueError):
             continue
+        b = TRAINS_AS.get(b, b)
         if b in ALSO_AT_BUILDINGS and b != home and b not in out:
             out.append(b)
     return out

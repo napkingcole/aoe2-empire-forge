@@ -240,6 +240,26 @@ check("another civ's unit is untouched",
       or dat.civs[2].units[uu["unit_id"]].type_50.break_off_combat
       == load_dat(str(dat_path)).civs[2].units[uu["unit_id"]].type_50.break_off_combat)
 
+print("\n=== a Town Center is one building, not its parts (#182) ===")
+# The TC is assembled from quadrants (618-620, swapped per age for 614-616,
+# 481-483, 611-613) and foundations (621/617/484/597) that share its name and
+# class.  An aura on each stacked: +20 HP/min gave +80, -25% reload gave -80%.
+TC_FORMS = (71, 109, 141, 142)
+TC_PARTS = (481, 482, 483, 484, 597, 611, 612, 613, 614, 615, 616, 617, 618, 619, 620, 621)
+dat = load_dat(str(dat_path))
+TC71 = {"type": "unit", "id": 71, "kind": "building", "name": "Town Center"}
+techs = build(SLOT, [card([{**AURA, "stat": "regen", "value": 20}], target=TC71),
+                     card([{"attr": "pop_space", "op": "add", "value": 5}], target=TC71)])
+on = [u for u in TC_FORMS + TC_PARTS if any(t.action_type == 155 and int(t.search_wait_time) == 109
+                                            for t in dat.civs[SLOT].units[u].bird.tasks)]
+check("the aura is on each age's Town Center, none of its parts", on == list(TC_FORMS), on)
+switched = sorted({int(c.a) for t in techs for c in dat.effects[t.effect_id].effect_commands
+                   if int(c.c) == 63 and int(c.a) in TC_PARTS})
+check("...and no part is switched on", not switched, switched)
+pop = sorted({int(c.a) for t in techs for c in dat.effects[t.effect_id].effect_commands
+              if c.type == 4 and int(c.c) == 21 and int(c.a) in TC_PARTS})
+check("population space: on the Town Center only, not each part", not pop, pop)
+
 print()
 print("FAIL" if failures else "PASS", f"({failures} failure(s))")
 sys.exit(1 if failures else 0)

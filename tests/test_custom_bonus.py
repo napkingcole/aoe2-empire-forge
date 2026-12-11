@@ -588,6 +588,28 @@ check("on a Pasture civ, Farm upgrades reach the civ's own copies of the Pasture
 check("Unique techs resolve to this civ's Castle and Imperial UTs",
       ut == {res["castle_ut_tech_id"], res["imp_ut_tech_id"]}, (sorted(ut), res["castle_ut_tech_id"], res["imp_ut_tech_id"]))
 
+# #188: carry capacity takes a percentage too, as Wheelbarrow (x1.27) writes it.
+carry = cb.normalize([{"targets": [{"type": "group", "id": "villagers"}],
+                       "effects": [{"attr": "carry", "op": "mul", "value": 20}]}])
+check("carry +20% is EC_MULTIPLY x1.2 on attribute 14 (#188)",
+      carry and [(c.type, c.c, round(c.d, 3)) for c in cb.card_commands(carry[0], no_line)] == [(5, 14, 1.2)],
+      carry and cb.card_commands(carry[0], no_line))
+check("...and reads as a percentage", carry and cb.card_text(carry[0]) == "Villagers: +20% carry capacity")
+
+# #191: farm food is player resources — the Chinese team bonus (effect 240) for
+# a percentage, the farm techs' add for a flat amount.  Farms only.
+def farm(target, op, value):
+    c = cb.normalize([{"targets": [target], "effects": [{"attr": "farm_food", "op": op, "value": value}]}])
+    return [(x.type, int(x.a), int(x.b), int(x.c), round(x.d, 3)) for x in cb.card_commands(c[0], no_line)] if c else None
+FARMS, FARM = {"type": "group", "id": "farms"}, {"type": "unit", "id": 50, "kind": "building", "name": "Farm"}
+check("farm food +10% is the Chinese team bonus: 36 and 288 x1.1, multiplier 69 x1.1, the Folwark's tenth (#191)",
+      farm(FARMS, "mul", 10) == [(1, 36, 0, 36, 1.1), (1, 288, 0, 288, 1.1), (6, 69, -1, -1, 1.1), (1, 237, 0, 36, 0.1)],
+      farm(FARMS, "mul", 10))
+check("...+50 adds to farm food, as Horse Collar does", farm(FARM, "add", 50) == [(1, 36, 1, -1, 50.0), (1, 237, 0, 36, 0.1)])
+check("...and only on farms: not All buildings, not a Fish Trap",
+      farm({"type": "group", "id": "buildings"}, "add", 50) is None
+      and farm({"type": "unit", "id": 199, "kind": "building", "name": "Fish Trap"}, "add", 50) is None)
+
 print()
 if failures:
     print(f"{failures} check(s) FAILED")

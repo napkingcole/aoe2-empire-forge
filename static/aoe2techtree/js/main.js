@@ -1729,7 +1729,14 @@ function _castleFull() {
 
 // ── "+ Add Unit" (added_lines.py) ────────────────────────────────────────────
 // Buildings that can take an added line.
-const _ADD_LINE_BUILDINGS = new Set([12, 87, 101, 49, 45, 104, 109, 82]);
+const _ADD_LINE_BUILDINGS = new Set([12, 87, 101, 49, 45, 104, 1806, 109, 82]);
+// A building that is another one upgraded trains on its slots (civ_schema.
+// TRAINS_AS): the Fortified Church is the Monastery, so the Monastery's lines
+// and "+" go under the church when the tree has it (#186), and either id
+// saved in a line means the same building.
+const _TRAINS_AS = { 1806: 104 };
+const _home = id => _TRAINS_AS[id] ?? id;
+window._ttHome = _home;
 // The Castle's "+" adds its one extra unit (the user, 2026-11-13): a second
 // unique unit, or any unit as a line.  No upgrade after or replacement there.
 const _SIEGE_ONLY_BUILDINGS = new Set([82]);
@@ -1912,7 +1919,7 @@ function _applyAddedLines(treeData) {
     for (const b of treeData.buildings) {
         if (!_ADD_LINE_BUILDINGS.has(b.node_id) || !b.grid || !b.grid.length) continue;
         const on = !_canEdit || _isSelected(b);
-        const mine = lines.filter(l => l.building === b.node_id);
+        const mine = lines.filter(l => _home(l.building) === _home(b.node_id));
         if (!on || (!mine.length && !_canEdit)) continue;
         const rows = b.grid.length;
         // The row for an age: its first row, or the next one if the building
@@ -2064,7 +2071,7 @@ function _applyAddedLines(treeData) {
 // Not copies: each is the node at home under another id (`linked`), so the
 // panel edits the one unit, and both carry the link badge.  Not the Castle
 // (civ_schema.ALSO_AT_BUILDINGS).
-const _ALSO_AT_BUILDINGS = new Set([12, 87, 101, 49, 45, 104, 109]);
+const _ALSO_AT_BUILDINGS = new Set([12, 87, 101, 49, 45, 104, 1806, 109]);
 
 // The buildings a unit at `home` can also train at, for the panel: the
 // civ's own, not the Dock for a land unit (a ship trains nowhere else).
@@ -2073,7 +2080,7 @@ window._ttAlsoBuildings = function (home) {
     const out = [];
     for (const id of _ALSO_AT_BUILDINGS) {
         const b = _nodeIndex[`${id}_${id}`];
-        if (id === home || id === 45 || !b || !_isSelected(b)) continue;
+        if (_home(id) === _home(home) || id === 45 || !b || !_isSelected(b)) continue;
         out.push({ id, name: formatName(data.strings[b.name_string_id] || b.name).replace(/\n/g, ' ') });
     }
     return out;
@@ -2100,7 +2107,7 @@ function _applyAlsoTrainAt(treeData) {
     for (const line of insp.addedLines()) {
         if (!(line.also_at || []).length) continue;
         const items = treeData.units_techs.filter(i => i.added && !i.linked && i.added.line === line.id
-            && i.building_id === line.building);
+            && _home(i.building_id) === _home(line.building));
         groups.push([items, line.also_at]);
     }
     for (const [items, also] of groups) {
@@ -2110,8 +2117,8 @@ function _applyAlsoTrainAt(treeData) {
         const hb = treeData.buildings.find(x => x.node_id === home);
         const homeName = hb ? formatName(data.strings[hb.name_string_id] || hb.name).replace(/\n/g, ' ') : '';
         for (const bid of also) {
-            const b = treeData.buildings.find(x => x.node_id === bid);
-            if (!b || !b.grid || !b.grid.length || (_canEdit && !_isSelected(b))) continue;
+            const b = treeData.buildings.find(x => _home(x.node_id) === _home(bid) && (!_canEdit || _isSelected(x)));
+            if (!b || !b.grid || !b.grid.length) continue;
             if (bid === 45 || home === 45) continue;              // ships only at the Dock
             const rows = b.grid.length;
             const rowOf = age => { const r = (age - 1) * 2; return r <= b.row ? b.row + 1 : r; };

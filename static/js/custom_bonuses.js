@@ -185,6 +185,10 @@ function cbTeamProblem(card) {
   if (ts.some(t => t.type === "line")) return "An added line is this civ's own, which allies don't train.";
   if ((card.effects || []).some(e => e.attr === "pop_space")) return "Population space only works on this civ's own buildings.";
   if (_cbGated(card)) return "Bonuses that wait for an age or a building can't be team bonuses — the game's own never do.";
+  const fx = card.effects || [];
+  if (fx.some(e => e.attr === "aura")) return "An aura is written onto this civ's own units and buildings, which allies don't have.";
+  if (fx.some(e => _cbIsStinger(e.attr))) return "An on-hit effect is written onto this civ's own units, which allies don't have.";
+  if (fx.some(e => _cbAttr(e.attr)?.dat_only)) return "No drop-off is written onto this civ's own villagers, which allies don't have.";
   return "";
 }
 
@@ -192,6 +196,7 @@ function cbUtProblem(card) {
   const ts = cbTargets(card);
   if (ts.length && _cbFamily(ts[0]) === "civ") return "Civilization bonuses can't go in a unique tech — they're tied to the start of the game or an age.";
   if (_cbGated(card)) return "Bonuses that wait for an age or a building can't go in a unique tech — researching it is the trigger.";
+  if ((card.effects || []).some(e => _cbAttr(e.attr)?.dat_only)) return "No drop-off is there from the start: nothing in the game can switch it on when a tech is researched.";
   return "";
 }
 
@@ -1398,7 +1403,8 @@ async function cbOpenEditor(card, onSave) {
     `<button type="button" class="cb-token" data-token="${tok}" title="[${tok}] — reads “${cbEsc(t.word)}” in game">
        <img src="${t.icon}" alt="">${tok}</button>`).join("");
   document.getElementById("cb-error").classList.add("d-none");
-  document.getElementById("cb-editor-title").textContent = card ? "Edit bonus" : "New bonus";
+  document.getElementById("cb-editor-title").textContent = card?.id ? "Edit bonus" : card ? "Copy of bonus" : "New bonus";
+  document.getElementById("cb-save-copy")?.classList.toggle("d-none", !card?.id);
   if (!_cbWork.effects.length && _cbWork.targets.length) _cbWork.effects.push(_cbNewEffect());
   _cbRenderWhen();
   _cbRenderEffects();
@@ -1419,7 +1425,8 @@ function _cbError(msg) {
   err.classList.toggle("d-none", !msg);
 }
 
-async function _cbSave() {
+// asCopy (#190): save as a new bonus, leaving the one that was opened as it was.
+async function _cbSave(asCopy = false) {
   if (!_cbWork.targets.length) return _cbError("Choose who this bonus applies to.");
   const w = _cbWork.when || {};
   const effects = _cbWork.effects.filter(_cbHasAmount);
@@ -1469,7 +1476,7 @@ async function _cbSave() {
   };
   if (Object.keys(when).length) card.when = when;
   if (cbArt(_cbWork).length) card.art = cbArt(_cbWork);
-  if (_cbWork.id) card.id = _cbWork.id;
+  if (_cbWork.id && !asCopy) card.id = _cbWork.id;
   try {
     await _cbOnSave(card);
     cbCloseEditor();
@@ -1480,7 +1487,8 @@ async function _cbSave() {
 
 function cbWireEditor() {
   document.getElementById("cb-cancel").addEventListener("click", cbCloseEditor);
-  document.getElementById("cb-save").addEventListener("click", _cbSave);
+  document.getElementById("cb-save").addEventListener("click", () => _cbSave());
+  document.getElementById("cb-save-copy")?.addEventListener("click", () => _cbSave(true));
   document.getElementById("cb-add-effect").addEventListener("click", () => {
     _cbWork.effects.push(_cbNewEffect());
     _cbRenderEffects();
@@ -1566,6 +1574,7 @@ async function _cbLibraryPage() {
       actions: `<div class="cb-card-actions">
         <a class="btn btn-sm btn-link" href="/api/custom-bonuses/export?ids=${encodeURIComponent(c.id)}" title="Download to share" aria-label="Download to share"><i class="fa-solid fa-download"></i></a>
         <button type="button" class="btn btn-sm btn-link cb-edit" title="Edit" aria-label="Edit"><i class="fa-solid fa-pen"></i></button>
+        <button type="button" class="btn btn-sm btn-link cb-copy" title="Duplicate" aria-label="Duplicate"><i class="fa-solid fa-copy"></i></button>
         <button type="button" class="btn btn-sm btn-link cb-remove" title="Delete" aria-label="Delete"><i class="fa-solid fa-trash"></i></button>
       </div>`,
     })).join("");
@@ -1573,9 +1582,19 @@ async function _cbLibraryPage() {
       const card = library.find(c => c.id === row.dataset.id);
       row.querySelector(".cb-edit").addEventListener("click", () => cbOpenEditor(card, async saved => {
         await cbSaveToLibrary(saved);
-        say("Saved. Civs that already use this bonus keep their copy until you update them in the wizard.");
+        say(saved.id ? "Saved. Civs that already use this bonus keep their copy until you update them in the wizard."
+                     : "Saved as a new bonus; the original is unchanged.", saved.id ? "muted" : "success");
         await refresh();
       }));
+      // Duplicate (#190): the editor opens on a copy, saved as a new bonus.
+      row.querySelector(".cb-copy").addEventListener("click", () => {
+        const { id, ...copy } = card;
+        cbOpenEditor(copy, async saved => {
+          await cbSaveToLibrary(saved);
+          say("Saved as a new bonus; the original is unchanged.", "success");
+          await refresh();
+        });
+      });
       row.querySelector(".cb-remove").addEventListener("click", async () => {
         // Two-click delete rather than confirm() — browser dialogs block automation
         // and read as an error on this page's styling.

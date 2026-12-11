@@ -1907,11 +1907,13 @@ def _apply_tree_wiring(dat: DatFile, civ_index: int, civ_def: dict,
             for _c in dat.effects[_t.effect_id].effect_commands:
                 if _c.type == EC_UPGRADE and _c.a >= 0 and _c.b >= 0:
                     _auto_up.setdefault(int(_c.a), set()).add(int(_c.b))
+    _direct = {t: set(us) for t, us in _enables.items()}
     for _us in _enables.values():
         _us |= {b for a in list(_us) for b in _auto_up.get(a, ())}
 
     _extra_disable: set[int] = set()
     _forced_off:    list[int] = []
+    _partial: dict[int, set[int]] = {}      # shared make-avail tech -> unticked units it enables
     for _uid in sorted(_unticked):
         _makers = [t for t, us in _enables.items() if _uid in us]
         # Only techs whose entire enable set is unticked — a tech shared with a
@@ -1920,6 +1922,17 @@ def _apply_tree_wiring(dat: DatFile, civ_index: int, civ_def: dict,
                  if not (_enables[t] & _tree_all) and t not in _PROTECTED_TECHS]
         if _safe:
             _extra_disable.update(_safe)
+        elif _makers:
+            # ...but not as it is: "Wall 2 (make avail)" (189) enables the Stone
+            # Wall AND the Gate, so a tree keeping gates kept Stone Walls too
+            # (#176); the Palisade Wall and Palisade Gate share 523 the same way.
+            # Those are the only two shared pairs among the editor's nodes.
+            # Not when the kept unit IS this one upgraded with no click: the
+            # Camel Rider arrives as a Camel Scout (#110), so 235 stays whole.
+            for t in _makers:
+                if dat.techs[t].civ == -1 and t not in _PROTECTED_TECHS \
+                        and _uid in _direct.get(t, ()) and not (_auto_up.get(_uid, set()) & _tree_all):
+                    _partial.setdefault(t, set()).add(_uid)
         elif not _makers:
             # No make-avail tech anywhere → the enabled flag is the only lever.
             try:
@@ -1929,6 +1942,22 @@ def _apply_tree_wiring(dat: DatFile, civ_index: int, civ_def: dict,
             if u is not None and u.enabled:
                 u.enabled = 0
                 _forced_off.append(_uid)
+
+    # A shared make-avail tech goes off for this civ, and a private copy
+    # enables only what the tree keeps (the shape of the "Also needs" copy,
+    # civ_overrides; a type=102 can't take one unit out of a tech).
+    for _tid, _drop in sorted(_partial.items()):
+        _src = dat.techs[_tid]
+        _cmds = [deepcopy(c) for c in dat.effects[_src.effect_id].effect_commands
+                 if not (_is_enable(c) and int(c.a) in _drop)]
+        dat.effects.append(Effect(name=f"{_src.name}, {dat.civs[civ_index].name} tree", effect_commands=_cmds))
+        _copy = shipped_tech_copy(dat, _tid, civ_index)
+        _copy.effect_id = len(dat.effects) - 1
+        _add_alt_prereq(dat, _tid, _append_tech(dat, _copy))
+        _extra_disable.add(_tid)
+        keep_enabled.discard(_tid)
+        print(f"       Unticked {unit_labels(dat, civ_index, sorted(_drop))}: "
+              f"tech {_tid} ({_src.name}) replaced by a copy without them")
 
     all_disableable |= _extra_disable
 
@@ -2885,9 +2914,7 @@ def _resolve_button_collisions(dat: DatFile, civ_index: int, civ_def: dict,
             own = tid
             if dat.techs[tid].civ != civ_index:
                 if tid not in copies:
-                    copy = deepcopy(dat.techs[tid])
-                    copy.civ = civ_index
-                    copies[tid] = _append_tech(dat, copy)
+                    copies[tid] = _append_tech(dat, shipped_tech_copy(dat, tid, civ_index))
                     # Drop the tree's unlock of the original as well as
                     # disabling it: with both a type=8 and a later type=102,
                     # the original STILL showed on page 1 (Elite Battle
@@ -2943,8 +2970,7 @@ def _allocate_tech(dat: DatFile, tech_id: int, civ_index: int,
     if src_tech.civ == -1:
         return tech_id
 
-    new_tech  = deepcopy(src_tech)
-    new_tech.civ = civ_index
+    new_tech  = shipped_tech_copy(dat, tech_id, civ_index)
 
     # Deepcopy the effect so multiplying it later cannot affect other civs.
     src_eff_id = src_tech.effect_id
@@ -4534,6 +4560,29 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
         if u is not None and u.type == 80 and u.language_dll_name > 0:
             copies.setdefault((u.language_dll_name, u.class_), set()).add(i)
 
+    # The parts a building is assembled from: the Town Center's quadrants
+    # (618-620, and each age's 614-616/481-483/611-613 that age-ups swap in)
+    # and its foundations (621/617/484/597, which stack 109 on top) share its
+    # name and class, so same_building takes them in — right for costs and
+    # productivity, which the game's own TC bonuses write on every part, wrong
+    # for what each built copy carries once.  An aura on all of them stacked
+    # four times (+20 HP/min gave +80, #182); population space would too.  The
+    # game's own TC auras, population and garrison sit on 71/109/141/142 only;
+    # the parts have no tasks at all, and are an annex or name another unit
+    # as their head or stack.
+    listed_annexes = {a.unit_id for u in units
+                      if u is not None and u.type == 80 and u.building is not None
+                      for a in u.building.annexes if a.unit_id >= 0}
+
+    def _is_part(i: int, u) -> bool:
+        if u is None or u.type != 80 or u.building is None or (u.bird and u.bird.tasks):
+            return False
+        b = u.building
+        return (i in listed_annexes or b.head_unit not in (-1, i)
+                or b.stack_unit_id not in (-1, i))
+
+    annex_parts = {i for i, u in enumerate(units) if _is_part(i, u)}
+
     def same_building(uid: int) -> set[int]:
         u = units[uid] if uid < n_units else None
         if u is None or u.type != 80:
@@ -4578,7 +4627,7 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
         classes = {b for a, b in selectors if a < 0 and b >= 0}
         ids |= {i for i, u in enumerate(units) if u is not None and u.type == 80 and u.class_ in classes}
         out = []
-        for uid in sorted(ids):
+        for uid in sorted(ids - annex_parts):
             u = units[uid] if uid < n_units else None
             if not custom_bonus.pop_space_ok(u):
                 continue
@@ -4713,7 +4762,7 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
         ids = {a for a, _ in selectors if a >= 0}
         classes = {b for a, b in selectors if a < 0 and b >= 0}
         ids |= {i for i, u in enumerate(units) if u is not None and u.class_ in classes}
-        ids = sorted(i for i in ids if i < n_units and units[i] is not None
+        ids = sorted(i for i in ids - annex_parts if i < n_units and units[i] is not None
                      and units[i].bird is not None and units[i].type_50 is not None)
         key = (civ_index, tuple(ids), eff["stat"], eff["affects"], eff["range"], eff["value"], eff.get("who"))
         if key in reg:
@@ -6775,6 +6824,15 @@ def _tree_building_ids(civ_def: dict) -> set[int]:
     return set()
 
 
+def tree_trains_at(civ_def: dict) -> set[int]:
+    """The tree's buildings, plus each one an upgrade-only building stands in
+    for: the Fortified Church IS the Monastery upgraded, so whatever trains at
+    the Monastery trains in it, as the Armenians' Monks do (#186).  For "is
+    this line's building in the tree?" — not the disable sweep."""
+    have = _tree_building_ids(civ_def)
+    return have | {f for b, spec in _UPGRADE_ONLY_BUILDINGS.items() if b in have for f in spec["from"]}
+
+
 def _tree_tech_ids(civ_def: dict) -> set[int]:
     """Tech IDs from the civ's tree, for either civ_def format."""
     tree = civ_def.get("tree") or []
@@ -7032,8 +7090,7 @@ def _apply_bonuses(dat: DatFile, civ_index: int, civ_def: dict,
                             new_eff = Effect(name=f"C-Bonus extra {bonus_id}",
                                              effect_commands=extra)
                             dat.effects.append(new_eff)
-                            extra_tech = deepcopy(dat.techs[tech_id])
-                            extra_tech.civ = civ_index
+                            extra_tech = shipped_tech_copy(dat, tech_id, civ_index)
                             extra_tech.effect_id = len(dat.effects) - 1
                             dat.techs.append(extra_tech)
                 else:
@@ -8204,6 +8261,21 @@ def _original_civ(dat: DatFile, idx: int):
     return _original_civs(dat).get(idx, dat.civs[idx])
 
 
+def shipped_tech_copy(dat: DatFile, tid: int, civ_index: int):
+    """A copy of tech `tid` for `civ_index`, as the game shipped it: replacing
+    a slot sends that civ's own techs to civ 99 AND takes them off their
+    buildings, so a plain deepcopy of one (the Romans' Legionary, for a civ in
+    the Romans' slot) could be researched nowhere (#180).  The effect is the
+    caller's to copy or replace."""
+    copy = deepcopy(dat.techs[tid])
+    copy.civ = civ_index
+    shipped = getattr(dat, "_ef_original_tech_locations", {}).get(tid)
+    if shipped is not None:
+        for loc, where in zip(copy.research_locations or [], shipped):
+            loc.location_id = where
+    return copy
+
+
 def _shipped_tech_civ(dat: DatFile, tid: int) -> int:
     """The civ tech `tid` was gated to as the game shipped it.
 
@@ -8728,6 +8800,11 @@ def apply_civ(dat: DatFile, civ_def: dict, target_slot: int | None = None) -> di
             dat._ef_original_tech_civs.setdefault(i, t.civ)   # see _shipped_tech_civ
             t.civ = 99  # civ 99 never exists → tech silently never fires
             # Also remove from all research location panels to prevent ghost buttons.
+            # Kept as shipped for a copy of it (shipped_tech_copy): the Romans'
+            # own Legionary, copied for a civ in the Romans' slot, came out
+            # researchable nowhere (#180).
+            dat.__dict__.setdefault("_ef_original_tech_locations", {}).setdefault(
+                i, [loc.location_id for loc in (t.research_locations or [])])
             for loc in (t.research_locations or []):
                 loc.location_id = -1
             n_nullified += 1

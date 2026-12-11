@@ -460,7 +460,17 @@ ATTRS: dict[str, dict] = {
     # Conscription, Chivalry, Perfusion and the Goths', Huns' and Britons' team
     # bonuses write it, on every age form of the building.
     "work_rate":     {"label": "work rate",        "ops": ("mul",),       "fields": [13],        "kinds": ("unit", "job", "building")},
-    "carry":         {"label": "carry capacity",   "ops": ("add",),       "fields": [14],        "kinds": ("unit", "job")},
+    # +N or +N% (#188): a percentage keeps its worth after Wheelbarrow and
+    # Hand Cart, which multiply (x1.27, x1.5), as the Spartans' x1.1 does.
+    "carry":         {"label": "carry capacity",   "ops": ("add", "mul"), "fields": [14],        "kinds": ("unit", "job")},
+    # Food in a Farm (#191): player resources, not a unit field.  36 is a
+    # farm's food and 69 the multiplier on what Horse Collar, Heavy Plow and
+    # Crop Rotation add (they add 75/125/175 x resource 69); 237 is the
+    # Folwark's tenth, refreshed after every change as those techs do.  A
+    # percentage is the Chinese team bonus exactly (effect 240), Pastures (288)
+    # included; a flat amount is the farm techs' add.  Farms only (FARM_FOOD).
+    "farm_food":     {"label": "farm food",        "ops": ("add", "mul"), "fields": [],          "kinds": ("building",),
+                      "max": 1000},
     "garrison":      {"label": "garrison space",   "ops": ("add",),       "fields": [2],         "kinds": ("unit", "building")},
     # Population a building supports (#64): attribute 21, the amount of its
     # first resource storage — vanilla's "Houses +5 pop" and Chinese "Town
@@ -569,6 +579,44 @@ _TC_SPAWN, _TC_EXISTS = 639, 307       # "Town Center Spawn", "Shadow TC Annex" 
 # Imperial Age" does.  Absent = from the start.
 CIV_AGES = {101: "Feudal", 102: "Castle", 103: "Imperial"}
 _POP_CAP_RESOURCE = 32
+# Farm food (#191): what a target must be, and the resources it writes.
+FARM_FOOD_UNITS = frozenset({50, 1187})                  # Farm, Rice Farm
+_FARMISH = frozenset(GROUPS["farms"]["buildings"])      # ...and the rest of the Farms group
+_FARM_FOOD, _FARM_FOOD_MULT, _FOLWARK_SHARE, _PASTURE_FOOD = 36, 69, 237, 288
+
+
+def farm_food_ok(ids) -> bool:
+    """Farm food fits a target of farms: a Farm or Rice Farm among them, and
+    nothing that isn't a farm (a Fish Trap's food is another resource)."""
+    ids = set(ids)
+    return bool(ids & FARM_FOOD_UNITS) and ids <= _FARMISH
+
+
+def _building_ids(targets) -> set[int]:
+    """The building ids a card's targets name; -1 for a class-wide group,
+    which reaches more than its list."""
+    out: set[int] = set()
+    for t in targets:
+        if t["type"] == "group":
+            g = GROUPS.get(t["id"]) or {}
+            out |= set(g.get("buildings", ())) | ({-1} if g.get("classes") else set())
+        elif t["type"] == "unit":
+            out.add(int(t["id"]))
+        else:
+            out.add(-1)
+    return out
+
+
+def farm_food_commands(eff: dict) -> list:
+    v = float(eff["value"])
+    if eff["op"] == "mul":
+        m = 1 + v / 100
+        cmds = [EffectCommand(type=EC_RESOURCE, a=_FARM_FOOD, b=0, c=_FARM_FOOD, d=m),
+                EffectCommand(type=EC_RESOURCE, a=_PASTURE_FOOD, b=0, c=_PASTURE_FOOD, d=m),
+                EffectCommand(type=6, a=_FARM_FOOD_MULT, b=-1, c=-1, d=m)]
+    else:
+        cmds = [EffectCommand(type=EC_RESOURCE, a=_FARM_FOOD, b=1, c=-1, d=v)]
+    return cmds + [EffectCommand(type=EC_RESOURCE, a=_FOLWARK_SHARE, b=0, c=_FARM_FOOD, d=0.1)]
 
 # ── When a card takes effect ─────────────────────────────────────────────────
 # card["when"], optional — absent = from the start, as every card before it:
@@ -851,6 +899,7 @@ def allowed_attrs(dat, entries: list[tuple[str, str, int]]) -> dict[str, list[st
     def allowed(kind, ids) -> list[str]:
         us = [(u, i) for i in ids if (u := real(i)) is not None] if ids is not None else None
         return [k for k, a in ATTRS.items() if kind in a["kinds"]
+                and (k != "farm_food" or (ids is not None and farm_food_ok(ids)))
                 and (k not in _CAPABLE or us is None or any(capable(k, kind, u, i) for u, i in us))]
 
     out = {key: allowed(kind, with_forms(set(tid) if isinstance(tid, (set, frozenset, list, tuple))
@@ -1029,6 +1078,8 @@ def _norm_card(raw) -> dict | None:
     norm_eff = _norm_stepped_effect if when.get("steps") else _norm_effect
     effects = [e for e in (norm_eff(x) for x in (raw.get("effects") or []))
                if e and kinds <= set(ATTRS[e["attr"]]["kinds"])]
+    if any(e["attr"] == "farm_food" for e in effects) and not farm_food_ok(_building_ids(targets)):
+        effects = [e for e in effects if e["attr"] != "farm_food"]     # farms only (#191)
     # A replaced cost: one effect per resource (the last wins), at most
     # _COST_SET_MAX, and not on a card that grows — "costs 60 food" has no
     # running total to step.  A generating building does grow: each age adds
@@ -1899,6 +1950,8 @@ def _plain_commands(card: dict, line_of, resolve=None) -> list[EffectCommand]:
                             if resolve("ability_bit", (uid, _STINGER_BIT, eff)))
         elif spec.get("dat_only"):
             continue                    # written onto the units by the build (dat_only_units)
+        elif eff["attr"] == "farm_food":
+            cmds.extend(farm_food_commands(eff))           # player resources (#191)
         elif eff["attr"] == "trickle":
             # The buildings get a generate task scaled by a civ resource of its
             # own; this card adds its rate to that resource (an add, so two
