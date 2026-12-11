@@ -40,8 +40,9 @@ You floated `[x] Only allow similarly sized units` (default on); Maelstrom argue
 
 ### 3. #197 — pillage (resources from fighting / kills)
 Mechanism found: task 154 on infantry and cavalry, scaled by player resources 274 (infantry kills of villagers/trade/Monks — the Vikings' Chieftains sets it to 1) and 284 (cavalry fighting military). But the task's own fields read resource -1 and rate 0 on every unit I checked, so where the real rate lives is unclear.
-- **A. A Civilization card for the two existing switches** (274, 284) with the game's rates, nothing per unit.
-- **B. Research the rate first** (a probe mod with a known civ, e.g. Vikings after Chieftains), then a card with an amount.
+Follow-up the same night: task 154 sits on the same 34 units in every civ (heroes such as Richard the Lionheart) and **not on the Keshik**; Chieftains today is attack vs cavalry/camels, not gold. So the Keshik's gold isn't a DAT task — most likely the game's XS script (Effects.xs), like Coiled Serpent Array ([[XS-driven techs]] in memory).
+- **A. Copy a hero's task 154 onto chosen units and set 274/284** — a guess at semantics no shipped unit confirms; probe mod first.
+- **B. Read Effects.xs for how the Keshik earns gold**, then decide whether an XS-free version exists.
 - **C. Park it.**
 
 ### 4. #183 — unique ships
