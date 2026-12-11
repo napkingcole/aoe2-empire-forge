@@ -1806,6 +1806,7 @@ function _heroSave() {
   for (const [elId, key] of [
     ["hero-ov-hp", "hp"], ["hero-ov-speed", "speed"], ["hero-ov-attack", "attack"],
     ["hero-ov-melee", "melee_armor"], ["hero-ov-pierce", "pierce_armor"], ["hero-ov-train", "train_time"],
+    ["hero-ov-range", "range"], ["hero-ov-reload", "reload"], ["hero-ov-accuracy", "accuracy"], ["hero-ov-los", "los"],
   ]) {
     const v = numOrNull(g(elId)?.value ?? "");
     if (v !== null) ov[key] = v;
@@ -1955,6 +1956,7 @@ function _heroRefreshUI() {
   if (g("hero-ov-melee")) g("hero-ov-melee").value = ov.melee_armor  ?? "";
   if (g("hero-ov-pierce"))g("hero-ov-pierce").value= ov.pierce_armor ?? "";
   if (g("hero-ov-train")) g("hero-ov-train").value = ov.train_time   ?? "";
+  for (const k of ["range", "reload", "accuracy", "los"]) if (g(`hero-ov-${k}`)) g(`hero-ov-${k}`).value = ov[k] ?? "";
   const fl = hu.flags || {};
   if (g("hero-flag-regen")) g("hero-flag-regen").checked = !!fl.regen_hp;
 }
@@ -1981,7 +1983,8 @@ document.getElementById("hero-clear-btn").addEventListener("click", () => {
 
 // Stat + flag fields
 ["hero-name","hero-description","hero-ov-hp","hero-ov-speed",
- "hero-ov-attack","hero-ov-melee","hero-ov-pierce","hero-ov-train"].forEach(id => {
+ "hero-ov-attack","hero-ov-melee","hero-ov-pierce","hero-ov-train",
+ "hero-ov-range","hero-ov-reload","hero-ov-accuracy","hero-ov-los"].forEach(id => {
   document.getElementById(id)?.addEventListener("input", _heroSave);
 });
 document.getElementById("hero-flag-regen")?.addEventListener("change", _heroSave);

@@ -800,6 +800,11 @@ def _apply_hero_unit(dat, slot: int, draft: dict) -> None:
     if overrides.get("train_time") is not None and unit.creatable:
         if unit.creatable.train_locations:
             unit.creatable.train_locations[0].train_time = int(overrides["train_time"])
+    # #177: range, rate of fire, accuracy and sight, written as the tree editor's
+    # unit values are (real and displayed range and reload both).
+    more = {k: overrides[k] for k in ("range", "reload", "accuracy", "los") if overrides.get(k) is not None}
+    if more:
+        write_unit_stats(unit, more, dat.graphics)
 
 
 # ── Tech-tree edits (the tree page's side panel) ─────────────────────────────
