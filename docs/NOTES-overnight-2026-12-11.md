@@ -41,9 +41,15 @@ You floated `[x] Only allow similarly sized units` (default on); Maelstrom argue
 ### 3. #197 — pillage (resources from fighting / kills)
 Mechanism found: task 154 on infantry and cavalry, scaled by player resources 274 (infantry kills of villagers/trade/Monks — the Vikings' Chieftains sets it to 1) and 284 (cavalry fighting military). But the task's own fields read resource -1 and rate 0 on every unit I checked, so where the real rate lives is unclear.
 Follow-up the same night: task 154 sits on the same 34 units in every civ (heroes such as Richard the Lionheart) and **not on the Keshik**; Chieftains today is attack vs cavalry/camels, not gold. So the Keshik's gold isn't a DAT task — most likely the game's XS script (Effects.xs), like Coiled Serpent Array ([[XS-driven techs]] in memory).
-- **A. Copy a hero's task 154 onto chosen units and set 274/284** — a guess at semantics no shipped unit confirms; probe mod first.
-- **B. Read Effects.xs for how the Keshik earns gold**, then decide whether an XS-free version exists.
-- **C. Park it.**
+**Found later that night — the recipe exists, in `resources/_common/xs/Effects.xs`:**
+- *Chieftains* (Vikings, EffectFunction5): infantry get task **154 Loot** vs trade boats, Monks and relic carriers — work_value_1 **20**, productivity resource **274** (Infantry Kill Reward), resource out **gold**.
+- *Tuntian* (Wei, EffectFunction4): every military class gets task **151 GenerateResources** — work_value_1 0.01, productivity **287** (Military Food Trickle), out food, combat flag 3, search wait 1, auto search 3, owner type 5, gather type 1.
+- XS task attribute → DAT field: ProductivityResource → `resource_multiplier`, ResourceOut → `resource_out`, OwnerType → `target_diplomacy`, AutoSearch → `auto_search_targets`, GatherType → `gather_type`, EnableTargeting → `enable_targeting`. The 34 heroes' task 154s are disabled Loot templates to copy.
+So a card can write these tasks onto the civ's own units at build time, as auras and no-drop-off already do. Your call is the shape:
+- **A. "Loot": +N of a resource per kill** of a chosen class (the Chieftains shape). Simplest; the numbers are the game's.
+- **B. "Income while fighting": N per second** (the Tuntian shape) — needs one more probe: what resource 287 holds for Wei.
+- **C. Both, as two card effects.**
+- **D. Park it.**
 
 ### 4. #183 — unique ships
 The second unique unit trains at the Castle, which can't launch a ship.
