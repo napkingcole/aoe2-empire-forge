@@ -1968,16 +1968,14 @@ def _plain_commands(card: dict, line_of, resolve=None) -> list[EffectCommand]:
             cmds.extend(EffectCommand(type=EC_SET, a=a, b=b, c=_RES_COST[eff["resource"]], d=float(eff["value"]))
                         for a, b in cost_sel)
         elif eff["attr"] == "aura":
-            # Tasks on this civ's sources (the build), then the switch: Combat
-            # Ability bit 32, ADDed as the game's own scripts do (Stronghold,
-            # Bimaristan) — and only where the unit lacks it, since adding a bit
-            # it has would carry into the next one.  Not a SET (Thracians,
-            # Delian League): a projectiles card ADDs bit 16 to the same
-            # attribute, and a SET would wipe it.
-            if resolve:
-                cmds.extend(EffectCommand(type=EC_ADD, a=uid, b=-1, c=_COMBAT_ABILITY, d=float(_AURA_BIT))
-                            for uid, _ in resolve("aura", (sel, eff))
-                            if resolve("ability_bit", (uid, _AURA_BIT, eff)))
+            # Tasks on this civ's sources, the switch (bit 32) in the units
+            # (the build), then the gates, as Ends of the World and Agoge set
+            # theirs (#201, civ_appender._aura_gate): the card's on, the aura
+            # it replaces off.
+            if resolve and resolve("aura", (sel, eff)):
+                on, off = resolve("aura_gates", (sel, eff))
+                cmds.extend(EffectCommand(type=EC_RESOURCE, a=r, b=0, c=-1, d=v)
+                            for r, v in ((on, 1.0), (off, 0.0)) if r is not None)
         elif spec.get("stinger"):
             # The same, for an on-hit effect: its task on the units (the
             # build), then Combat Ability bit 128 — what Curare's script ADDs.

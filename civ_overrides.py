@@ -483,6 +483,10 @@ def _apply_uu_overrides(dat, slot: int, uu_info: dict | None, draft: dict,
             if not ca & custom_bonus._STINGER_BIT and any(t.action_type == 157 for t in u.bird.tasks):
                 print("       WARNING: the unique unit's on-hit trait also switches on an on-hit "
                       "card that waits for an age or a tech: it works from the start.")
+                # ...whose ADD of the bit, on top of this one, would carry into
+                # the next bit and switch both off (#201).
+                from civ_appender import drop_ability_adds
+                drop_ability_adds(dat, slot, u.id, custom_bonus._STINGER_BIT)
             for kind, value, secs, word in hits:
                 hit = custom_bonus.norm_stinger(kind, value, secs, word)
                 if hit:
@@ -497,7 +501,7 @@ def _apply_uu_overrides(dat, slot: int, uu_info: dict | None, draft: dict,
     aura = custom_bonus.norm_aura(flags.get("aura"))
     if aura:
         from civ_appender import (_aura_template, _custom_bonus_resolver, add_aura_tasks, aura_aims,
-                                  aura_string, drop_dormant_auras)
+                                  aura_string, aura_yield_to_cards, drop_dormant_auras)
         template = _aura_template(dat)
         line_of, resolve = _custom_bonus_resolver(dat, slot, draft)
         aims = aura_aims(custom_bonus._aura_target(aura["affects"]), line_of, resolve)
@@ -517,8 +521,13 @@ def _apply_uu_overrides(dat, slot: int, uu_info: dict | None, draft: dict,
                 if (slot, uid) not in cleared:
                     drop_dormant_auras(u)
                     cleared.add((slot, uid))
+                n = len(u.bird.tasks)
                 add_aura_tasks(u, template, aura, aims, sid)
                 u.type_50.break_off_combat = int(u.type_50.break_off_combat or 0) | custom_bonus._AURA_BIT
+                # A card's aura of the same stat (a unique tech's, say) takes
+                # its place when the card's tech runs (#201): the card is the truth.
+                if aura_yield_to_cards(dat, slot, uid, u.bird.tasks[n:]):
+                    print("       ...and gives way to a card's aura of the same stat when that card's tech runs")
             print(f"       Unique unit aura: {custom_bonus.aura_text(aura)}")
 
     # +X per age reached (#160), as on a tree unit.

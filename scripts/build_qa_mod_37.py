@@ -12,6 +12,8 @@
     Caravanserai  in the tree (was card 287)
     Builders    the Knight line builds Donjons, the Militia line Outposts, in
                 their attack animations
+    #201        the Huskarl heals nearby infantry 30 HP/min; the Castle UT gives
+                it a 300 HP/min aura in that one's place (the card is the truth)
 
   QA Harbor (over Franks, the Franks' tree)
     Harbor      in the Dock's place from the start: the Dock's ships and techs
@@ -42,6 +44,12 @@ HUSKARL, KESHIK = 2, 32                                      # km indices
 WATCH, GUARD, KEEP, KREPOST, DONJON, CARAVANSERAI, FEITORIA, HARBOR, DOCK, OUTPOST = \
     79, 234, 235, 1251, 1665, 1754, 1021, 1189, 45, 598
 ARCHER, KNIGHT, MILITIA = 4, 38, 74
+HEAL = {"stat": "regen", "value": 30, "affects": "infantry", "range": 6}
+UUG = {"type": "group", "id": "unique_unit", "name": "Unique unit", "kind": "unit"}
+HEAL_UT = {"mode": "custom", "name": "Field Surgeons", "description": "Unique unit heals nearby infantry 300 HP/min",
+           "cost": {"food": 100, "wood": 0, "stone": 0, "gold": 100}, "time": 10, "effects": [],
+           "custom_bonuses": [{"targets": [UUG], "effects": [{"attr": "aura", "op": "add", "value": 300,
+                                                              "stat": "regen", "affects": "infantry", "range": 6}]}]}
 SHIPS = (831, 832, 1004, 1006, 1750, 1795, 420, 691)
 
 
@@ -59,8 +67,8 @@ def civs() -> list:
             share_description="Test: the Donjon for the towers, unique units there in the Feudal Age (weaker), "
                               "the Krepost with a line of its own, the Caravanserai, soldiers who build.",
             tree_version=TREE_VERSION, architecture=1, bonuses=B(),
-            castle_ut=preset(2, "castle"), imperial_ut=preset(0, "imperial"),
-            unique_unit={"km_idx": HUSKARL, "name": "", "description": ""},
+            castle_ut=HEAL_UT, imperial_ut=preset(0, "imperial"),
+            unique_unit={"km_idx": HUSKARL, "name": "", "description": "", "advanced_flags": {"aura": HEAL}},
             second_uu={"km_idx": KESHIK, "name": "", "description": ""},
             donjon_uu="feudal_weaker",
             tree=britons,
@@ -122,6 +130,11 @@ def verify(dat_path: Path, qa: list) -> int:
                 tl.unit_id == KREPOST for tl in U[line["units"][0]].creatable.train_locations))
             ok("Knights build Donjons", all(U[u].nothing == DONJON and U[u].trait & 4 for u in (KNIGHT, 283, 569)))
             ok("Militia build Outposts", all(U[u].nothing == OUTPOST for u in (MILITIA, 75, 77, 473, 567)))
+            hus = {t.work_value_1: t.enabled for t in U[uu].bird.tasks if t.action_type == 155}
+            res = dat.civs[slot].resources
+            ok("#201: the Huskarl's 30 heal on at the start, the UT's 300 waiting",
+               hus.get(30.0, -1) >= 0 and hus.get(300.0, -1) >= 0 and res[hus[30.0]] == 1 and res[hus[300.0]] == 0
+               and int(U[uu].type_50.break_off_combat) & 96 == 32, hus)
             ok("the Caravanserai's make-avail (card 287) is the civ's own", any("Caravanserai" in t.name for t in mine),
                [t.name for t in mine])
         else:

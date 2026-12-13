@@ -27,7 +27,7 @@ from AoE2ScenarioParser.datasets.object_support import Civilization   # noqa: E4
 from qa_scenario import CASTLE, FEUDAL, IMPERIAL, QAScenario           # noqa: E402
 
 OUT = ROOT / "ignore" / "qa_37"
-TC, HOUSE, DOCK = 109, 70, 45
+TC, HOUSE, DOCK, CASTLE_B = 109, 70, 45, 82
 VIL_M, SCOUT, KNIGHT, MILITIA, MAA, SPEAR = 83, 448, 38, 74, 75, 93
 FLETCHING, GALLEY = 199, 539
 
@@ -48,6 +48,8 @@ def fortress():
     q.row(1, KNIGHT, 34, 34, 2, dx=2)
     q.row(1, MILITIA, 34, 38, 2, dx=2)
     q.unit(1, MAA, 38, 38, caption="Man-at-Arms: builds Outposts too")
+    q.injure(q.row(1, MILITIA, 30, 28, 3, dx=1.5), 35, 1)            # #201: 40 HP, down to 5
+    q.unit(1, CASTLE_B, 42, 26, caption="Castle: Field Surgeons (#201)")
     q.plate(14, 56, "Castle Age (you and the Sicilians)", {p: [CASTLE] for p in (1, 2)})
     q.plate(18, 56, "Imperial Age (you and the Sicilians)", {p: [IMPERIAL] for p in (1, 2)})
     q.intro("QA Fortress.", [
@@ -61,6 +63,9 @@ def fortress():
         "120 HP, 9 attack, 1/2. Build a Krepost (you keep the Castle): Huskarl, Keshik, Krepost Archer.",
         "5. Flag B (Imperial Age): build a Caravanserai (economic page). University: Arrowslits, "
         "no Guard Tower or Keep upgrade.",
+        "6. (#201) The Huskarl heals nearby infantry 30 HP/min: stand one beside the three wounded Militia (north). "
+        "After Flag A, research Field Surgeons at the Castle (north-east): 300 HP/min instead, "
+        "full in seconds. The Huskarl's aura must still reach them (not heal only itself).",
     ], teams="You (QA Fortress) and the Sicilians (control) against the Byzantines.")
     return q
 

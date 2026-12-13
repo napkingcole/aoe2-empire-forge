@@ -4410,11 +4410,12 @@ def aura_string(dat: DatFile, civ_index: int, aura: dict) -> int:
     return sid
 
 
-def add_aura_tasks(unit, template, aura: dict, aims, sid: int | None = None) -> None:
+def add_aura_tasks(unit, template, aura: dict, aims, sid: int | None = None, gate: int = -1) -> None:
     """Append one aura task per aim to `unit` (custom_bonus.norm_aura's
     shape): its stat, amount, range and whose units it reaches; the first
-    carries the panel button (its icon, and `sid`'s text).  Doesn't touch the
-    switch (Combat Ability bit 32)."""
+    carries the panel button (its icon, and `sid`'s text).  `gate` is the
+    resource that holds it back (_aura_gate); -1 runs whenever the unit's
+    auras do.  Doesn't touch the switch (Combat Ability bit 32)."""
     import custom_bonus
     enemy = aura.get("who") == "enemy"
     value, mult = custom_bonus.aura_task_value(aura["stat"], float(aura["value"]), enemy)
@@ -4433,6 +4434,7 @@ def add_aura_tasks(unit, template, aura: dict, aims, sid: int | None = None) -> 
         t.search_wait_time = float(custom_bonus.AURA_STATS[aura["stat"]]["attr"])
         t.combat_level_flag = _AURA_SHOWN | (_AURA_MULTIPLY if mult else 0)
         t.target_diplomacy = custom_bonus.AURA_WHO["enemy" if enemy else "own"]
+        t.enabled = gate
         tasks.append(t)
 
 
@@ -4458,6 +4460,92 @@ def _aura_template(dat: DatFile):
     u = units[_CARAVANSERAI] if _CARAVANSERAI < len(units) else None
     return next((t for t in (u.bird.tasks if u is not None and u.bird else ())
                  if t.action_type == _AURA_ACTION), None)
+
+
+# Aura gates (#201).  A task's `enabled` names a player resource, and the task
+# runs only while that resource isn't 0.  The game holds an aura back this way
+# beside one that runs from the start — the Fortified Outpost ships with bit 32
+# and a task on 560, which Ends of the World sets to 1 — and swaps one aura
+# for another: Agoge sets 522 to 0 and 523 to 1 (the Hoplite's), Leaf-Headed
+# Shafts 561/562 (the Pattiyodha's).  So a card's aura gets a gate its tech
+# sets to 1, and the unit carries bit 32 from the start: no ADD, which on a
+# unit that already had the bit (a unique unit's own aura) carried into bit
+# 64 and turned every aura inward.  An aura the unit already has, of the same
+# stat on the same side — its own, or the unique unit's trait — gets a gate
+# that starts at 1 for this civ, and the card sets it to 0: the card is the
+# truth, stronger or weaker (the user, 2026-12-13).  Cards don't replace
+# each other.  The gates come from the trickle's unused resources.
+def _aura_gate(dat: DatFile, civ_index: int, start: float) -> int | None:
+    """A spare resource for an aura gate, `start` for this civ; None when
+    the pool is used up."""
+    gates = getattr(dat, "_ef_res_gates", None)
+    if gates is None:
+        gates = dat._ef_res_gates = set()
+    taken = gates | set((getattr(dat, "_ef_trickle", None) or {}).values())
+    r = next((r for r in _TRICKLE_RESOURCES if r not in taken
+              and all(r < len(c.resources) and c.resources[r] == 0 for c in dat.civs)), None)
+    if r is None:
+        return None
+    gates.add(r)
+    dat.civs[civ_index].resources[r] = float(start)
+    return r
+
+
+def _aura_side(t) -> tuple[int, bool]:
+    """(stat attribute, on enemies) of an aura task."""
+    import custom_bonus
+    return int(t.search_wait_time), t.target_diplomacy == custom_bonus.AURA_WHO["enemy"]
+
+
+def aura_tasks_to_replace(unit, stat_attr: int, enemy: bool) -> list:
+    """The ungated aura tasks of `unit` a card's aura of this stat and side
+    replaces (the game's gated ones it leaves alone)."""
+    return [t for t in (unit.bird.tasks if unit.bird else ()) if t.action_type == _AURA_ACTION
+            and t.enabled == -1 and _aura_side(t) == (stat_attr, enemy)]
+
+
+def aura_yield_to_cards(dat: DatFile, civ_index: int, uid: int, tasks: list) -> bool:
+    """A unique unit's own aura `tasks` on `uid` (written after the cards)
+    give way to a card's aura of the same stat and side: they get a gate that
+    starts at 1, and each such card's tech sets it to 0.  True when one did."""
+    if not tasks:
+        return False
+    side = _aura_side(tasks[0])
+    ons = [on for stat, enemy, on in (getattr(dat, "_ef_aura_cards", None) or {}).get((civ_index, uid), ())
+           if (stat, enemy) == side and on is not None]
+    if not ons:
+        return False
+    shared = getattr(dat, "_ef_aura_yield", None)          # one gate for the line (base, elite)
+    if shared is None:
+        shared = dat._ef_aura_yield = {}
+    key = (civ_index, side, tuple(sorted(ons)))
+    off = shared.get(key) or _aura_gate(dat, civ_index, 1.0)
+    if off is None:
+        print("       WARNING: aura: no spare resource left to switch the unit's own aura off — both run")
+        return False
+    shared[key] = off
+    for t in tasks:
+        t.enabled = off
+    for t in dat.techs:
+        if t.civ != civ_index or not 0 <= t.effect_id < len(dat.effects):
+            continue
+        cmds = dat.effects[t.effect_id].effect_commands
+        if any(c.type == 1 and int(c.a) in ons and int(c.b) == 0 and c.d == 1.0 for c in cmds) \
+                and not any(c.type == 1 and int(c.a) == off for c in cmds):
+            cmds.append(EffectCommand(type=1, a=off, b=0, c=-1, d=0.0))
+    return True
+
+
+def drop_ability_adds(dat: DatFile, civ_index: int, uid: int, bit: int) -> None:
+    """Remove this civ's cards' ADDs of Combat Ability `bit` to `uid`, for a
+    unit given the bit in its data after the cards were written: ADDing a bit
+    it has carries into the next one (#201: 128 + 128 = 256)."""
+    for t in dat.techs:
+        if t.civ != civ_index or not 0 <= t.effect_id < len(dat.effects):
+            continue
+        cmds = dat.effects[t.effect_id].effect_commands
+        cmds[:] = [c for c in cmds if not (c.type == EC_ADD and int(c.a) == uid
+                                           and int(c.c) == 63 and int(c.d) == bit)]
 
 
 # On-hit tasks (#133): copied from the game's own — the Liao Dao's bleed, the
@@ -4541,7 +4629,7 @@ def _trickle_rate_resource(dat: DatFile, unit_ids: set[int], res_index: int,
     key = (frozenset(unit_ids), res_index)
     if key in reg:
         return reg[key]
-    taken = set(reg.values())
+    taken = set(reg.values()) | (getattr(dat, "_ef_res_gates", None) or set())      # aura gates
     free = [r for r in _TRICKLE_RESOURCES if r not in taken
             and all(r < len(c.resources) and c.resources[r] == 0 for c in dat.civs)]
     template = _generate_template(dat, _STONE_MINER if villager else _FEITORIA)
@@ -4810,10 +4898,18 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
     tree_buildings = _tree_building_ids(civ_def)
 
     # An aura (custom effect "aura", #103): tasks on this civ's own copies of
-    # the sources, once per card effect; returns (source, Combat Ability with
-    # the aura bit) for the card to SET.  Only this civ's units carry them, as
-    # the Centurion's and Caravanserai's live on the civ units alone.
+    # the sources, once per card effect, behind a gate of its own (#201,
+    # _aura_gate); returns [(source, Combat Ability)].  The bit goes into the
+    # unit; the card sets the gate (aura_gates).  Only this civ's units carry
+    # them, as the Centurion's and Caravanserai's live on the civ units alone.
     def aura_sources(selectors, eff):
+        return aura_entry(selectors, eff)["units"]
+
+    def aura_gates(selectors, eff):
+        e = aura_entry(selectors, eff)
+        return e["on"], e["off"]
+
+    def aura_entry(selectors, eff):
         reg = getattr(dat, "_ef_auras", None)
         if reg is None:
             reg = dat._ef_auras = {}
@@ -4829,10 +4925,19 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
         target = custom_bonus._aura_target(eff["affects"])
         if template is None or target is None:
             print("       WARNING: aura: no aura task in this game to copy — skipped")
-            reg[key] = []
-            return []
+            reg[key] = {"units": [], "on": None, "off": None}
+            return reg[key]
         aims = aura_aims(target, line_of, resolve)
         sid = aura_string(dat, civ_index, eff) if aims and ids else None
+        on = off = None
+        if aims and ids:
+            on = _aura_gate(dat, civ_index, 0.0)
+            if on is None:
+                print("       WARNING: aura: no spare resource left to hold it back — it runs from the start")
+        side = (int(custom_bonus.AURA_STATS[eff["stat"]]["attr"]), eff.get("who") == "enemy")
+        cards = getattr(dat, "_ef_aura_cards", None)
+        if cards is None:
+            cards = dat._ef_aura_cards = {}
         out = []
         cleared = getattr(dat, "_ef_aura_cleared", None)
         if cleared is None:
@@ -4847,11 +4952,20 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
             if (civ_index, uid) not in cleared:
                 drop_dormant_auras(units[uid])
             cleared.add((civ_index, uid))
-            add_aura_tasks(units[uid], template, eff, aims, sid)
+            # The aura it already has of this stat gives way when the card's
+            # tech runs (_aura_gate): the card is the truth.
+            old = aura_tasks_to_replace(units[uid], *side) if on is not None else []
+            if old and off is None:
+                off = _aura_gate(dat, civ_index, 1.0)
+            for t in old if off is not None else ():
+                t.enabled = off
+            add_aura_tasks(units[uid], template, eff, aims, sid, -1 if on is None else on)
             ca = (int(units[uid].type_50.break_off_combat or 0) | custom_bonus._AURA_BIT) & ~_SELF_AURA_BIT
+            units[uid].type_50.break_off_combat = ca
+            cards.setdefault((civ_index, uid), []).append((*side, on))
             out.append((uid, ca))
-        reg[key] = out
-        return out
+        reg[key] = {"units": out, "on": on, "off": off}
+        return reg[key]
 
     # An on-hit effect (custom effects "dot" and "slow", #133): its task on
     # this civ's own copies of the units, once per card effect; returns the
@@ -4933,6 +5047,8 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
             return u.type_50.blast_attack_level if u is not None and u.type_50 is not None else None
         if kind == "aura":
             return [] if team else aura_sources(*arg)
+        if kind == "aura_gates":
+            return (None, None) if team else aura_gates(*arg)
         if kind == "stinger":
             return [] if team else stinger_sources(*arg)
         if kind == "no_drop_off":
