@@ -5,8 +5,9 @@
 //   _applyBuildingVariantLayout  Settlement / Folwark / Mule Cart vs the
 //                                standard Mill, Lumber Camp and Mining Camp
 //   _applySiegeShipLayout        the Dock's Cannon Galleon and Elite, put back
-//                                in every layout (FULL.json has neither);
-//                                a variant is a replacement on its node
+//                                in every layout (FULL.json has neither), and
+//                                the unique ships and siege variants a column
+//                                each (2.8.0)
 //
 // Both synthesise nodes into whichever civ layout is loaded, so the sweeps
 // below run every shipped layout against every selection combination.
@@ -128,8 +129,10 @@ for (const s of T.SWAPS) {
   const selected = [s.id, ...CAMPS.filter(c => !s.replaces.includes(c))];
   const tree = render('FULL', selected);
   auditLayout(tree, `FULL ${s.label}`);
+  // The Harbor (2.8.0) takes the Dock's techs, as they stand without it.
+  const dockTechs = s.replaces.includes(45) ? techsIn(render('FULL', CAMPS), 45) : [];
   const want = [...CAMP_TECHS, ...MONASTERY_TECHS].filter(n => s.replaces.includes(TECH_HOME[n] || MONASTERY))
-                                                .sort((a, b) => a - b);
+                                                .concat(dockTechs).sort((a, b) => a - b);
   check(`${s.label} owns exactly the techs it replaces`,
         JSON.stringify(techsIn(tree, s.id)) === JSON.stringify(want), JSON.stringify(techsIn(tree, s.id)));
   check(`${s.label}: replaced camps emptied`,
@@ -287,8 +290,8 @@ console.log('\n=== Siege ship: the tree\'s, the Cannon Galleon in every Dock (20
     .map(i => i.node_id).sort((a, b) => a - b);
 
   // Whatever the tree holds, every layout draws the Cannon Galleon and its Elite
-  // (crossed when off) and no variant node: a variant is drawn on the Cannon
-  // Galleon's node by the replacement step.
+  // (crossed when off) and each variant once, a node of its own beside them
+  // (2.8.0; a replacement on the Cannon Galleon's node before).
   const names = fs.readdirSync(path.join(ROOT, 'static/aoe2techtree/data/trees'))
                   .filter(f => f.endsWith('.json')).map(f => f.replace('.json', ''));
   const bad = [];
@@ -297,7 +300,9 @@ console.log('\n=== Siege ship: the tree\'s, the Cannon Galleon in every Dock (20
       T.setLocaltree({ units: units.slice(), buildings: [109, 621, 68, 562, 584], techs: [] });
       const tree = loadTree(name);
       try { T.applyLayout(tree); } catch (e) { bad.push(`${name} [${units}]: ${e.message}`); continue; }
-      if (dockUnits(tree).join() !== '420,691') bad.push(`${name} [${units}]: dock shows ${dockUnits(tree)}`);
+      if (dockUnits(tree).join() !== '420,691,1795,1948,2633') bad.push(`${name} [${units}]: dock shows ${dockUnits(tree)}`);
+      const ships = tree.units_techs.filter(i => i.building_id === 45 && [831, 832, 1004, 1006, 1750].includes(i.node_id));
+      if (ships.length !== 5) bad.push(`${name} [${units}]: unique ships ${ships.map(i => i.node_id)}`);
       // Cells must not be double-booked or dangling.
       const index = {};
       for (const it of tree.units_techs) index[it.id] = it;
@@ -317,20 +322,8 @@ console.log('\n=== Siege ship: the tree\'s, the Cannon Galleon in every Dock (20
       }
     }
   }
-  check(`${names.length} layouts × 5 siege selections: Cannon Galleon and Elite, no stray variant`,
+  check(`${names.length} layouts × 5 siege selections: the Cannon Galleon, its Elite and each variant once, the unique ships`,
         bad.length === 0, bad.slice(0, 6).join('; '));
-
-  // The Dromon picked: the Cannon Galleon's node becomes it, the Elite's goes.
-  global.window.ttInspector = { realReplacements: () => [{
-    base: 1795, units: [1795], replaces: [420, 691], building: 45, name: 'Dromon',
-    names: { 1795: 'Dromon' }, icons: { 1795: 406 } }] };
-  T.setLocaltree({ units: [1795], buildings: [109, 621, 68, 562, 584, 45], techs: [] });
-  const byz = loadTree('FULL');
-  T.applyLayout(byz);
-  T.applyReplacements(byz);
-  delete global.window.ttInspector;
-  check('a Dromon in the tree takes the Cannon Galleon\'s node; the Elite\'s goes',
-        dockUnits(byz).join() === '1795', JSON.stringify(dockUnits(byz)));
   check('no node says it is set by a picker',
         !T.hint({ use_type: 'Unit', node_id: 420 }).toLowerCase().includes('picker'));
   check('non-siege units unaffected', T.hint({ use_type: 'Unit', node_id: 74 }) === '');

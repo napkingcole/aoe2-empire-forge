@@ -171,8 +171,8 @@ const _BONUS_CONTROLLED_UNITS = new Set([
 
 // The Dock's siege ship is the tree's (2026-11-11; the wizard's Siege Ship
 // picker before): the Cannon Galleon and its Elite toggle like any node, and the
-// Catapult Galleon, Dromon and Lou Chuan take the Cannon Galleon's node as a
-// replacement (civ_appender.SIEGE_SHIP_REPLACEMENTS, offered from its panel).
+// Catapult Galleon, Dromon and Lou Chuan are nodes of their own beside it since
+// 2.8.0 (_DOCK_SHIP_COLUMNS; a replacement of its node before).
 // Every shipped layout reserves the same Dock cells: the Cannon Galleon and its
 // elite in the last column, the civ's variant in column 1 row 7.  FULL.json has
 // them stripped, so the two are put back at render time instead of editing 54
@@ -225,6 +225,33 @@ const _SIEGE_SHIP_NODES = {
         picture_index: 431, row: 7, use_type: 'Unit',
     },
 };
+
+// The Dock's unique ships (2.8.0, the user 2026-12-12): nodes of their own,
+// off by default and never in "Enable All" or a new civ's seed, as the Siege
+// Workshop's variants are.  The Turtle Ship and Caravel were cards (retired
+// into the tree on 2026-11-11, but only the Dock's "+" offered them); the
+// Thirisadai builds its Unlock card (_BONUS_CONTROLLED_UNITS); the siege ship
+// variants stand beside the Cannon Galleon rather than replacing it — a tree
+// may hold both, and the build puts the second on page 2.  Each column is
+// appended to the Dock, in this order, wherever the layout had them.
+const _DOCK_SHIP_COLUMNS = [[831, 832], [1004, 1006], [1750], [2633], [1795], [1948]];
+const _OPTIN_SHIP_IDS = new Set([831, 832, 1004, 1006]);
+const _shipNode = (id, name, nameSid, pic, age, link) => ({
+    age_id: age, building_id: 45, building_in_new_column: null,
+    building_upgraded_from_id: null, grid: null, help_string_id: nameSid + 91000,
+    id: `Unit_${id}_45`, link_id: link, link_node_type: link ? 'UniqueUnit' : 'BuildingTech',
+    name, name_string_id: nameSid, node_id: id, node_status: 'ResearchedCompleted',
+    node_type: 'UniqueUnit', picture_index: pic, row: age === 3 ? 4 : 6, use_type: 'Unit',
+});
+const _DOCK_SHIP_NODES = {
+    831: _shipNode(831, 'Turtle Ship', 14731, 116, 3, null),             // KOREANS.json
+    832: _shipNode(832, 'Elite Turtle Ship', 14732, 491, 4, 831),
+    1004: _shipNode(1004, 'Caravel', 14132, 198, 3, null),               // PORTUGUESE.json
+    1006: _shipNode(1006, 'Elite Caravel', 14133, 497, 4, 1004),
+    1750: _shipNode(1750, 'Thirisadai', 14435, 387, 4, null),            // DRAVIDIANS.json
+    ...Object.fromEntries(_SIEGE_VARIANT_IDS.map(id => [id, { ..._SIEGE_SHIP_NODES[id], row: 6 }])),
+};
+const _DOCK_SHIP_IDS = new Set(Object.keys(_DOCK_SHIP_NODES).map(Number));
 
 // ── Regional building swaps ──────────────────────────────────────────────────
 // A regional building replaces one or more of the standard resource camps and
@@ -340,7 +367,73 @@ const _MONASTERY_NODE = {
     node_status: 'ResearchedCompleted', node_type: 'BuildingTech',
     picture_index: 10, row: 4, use_type: 'Building',
 };
+// The Donjon (2.8.0, the user 2026-12-12) replaces the tower line, as the
+// Sicilians have it: no Watch Tower, Guard Tower or Keep, and no Guard Tower or
+// Keep upgrade at the University (drop_techs).  Arrowslits stays.  The build
+// gives it the Watch Tower's villager button (civ_appender._donjon_tower_button).
+// The tower columns hold nothing, so nothing moves.
+_REGIONAL_BUILDING_SWAPS.push({
+    id: 1665,
+    label: 'Donjon',
+    replaced_label: 'Watch Tower, Guard Tower and Keep',
+    replaces: [79, 234, 235],
+    drop_techs: [140, 63],
+    standard_columns: {},
+    farm: null,
+    // Copy of Building_1665_1665 from SICILIANS.json, on the towers' row.
+    node: {
+        age_id: 1, building_id: 1665, building_in_new_column: null,
+        building_upgraded_from_id: -1, help_string_id: 105544,
+        id: 'Building_1665_1665', link_id: null, link_node_type: 'BuildingTech',
+        name: 'Donjon', name_string_id: 14544, node_id: 1665,
+        node_status: 'ResearchedCompleted', node_type: 'UniqueBuilding',
+        picture_index: 84, row: 0, use_type: 'Building',
+    },
+});
+// The Harbor (2.8.0) in the Dock's place from the start, as the Malay have it
+// after Thalassocracy: the Dock's ships and techs move under it (the build
+// upgrades the Dock into it, civ_appender._apply_harbor).  No layout ships one.
+_REGIONAL_BUILDING_SWAPS.push({
+    id: 1189,
+    label: 'Harbor',
+    replaced_label: 'Dock',
+    replaces: [45],
+    standard_columns: {},
+    farm: null,
+    node: {
+        age_id: 1, building_id: 1189, building_in_new_column: null,
+        building_upgraded_from_id: -1, help_string_id: -1,
+        id: 'Building_1189_1189', link_id: null, link_node_type: 'BuildingTech',
+        name: 'Harbor', name_string_id: -1, node_id: 1189,
+        node_status: 'ResearchedCompleted', node_type: 'UniqueBuilding',
+        picture_index: 56, row: 0, use_type: 'Building',
+    },
+});
 const _REGIONAL_BUILDING_IDS = new Set(_REGIONAL_BUILDING_SWAPS.map(s => s.id));
+
+// Civ-unique buildings beside the others (2.8.0): the Krepost after the
+// Castle (it trains the unique units, and takes any unit as a line), the
+// Feitoria and Caravanserai after the Market — one or the other, as they share
+// the villager's button.  Copies of each one's node in its civ's layout.
+const _KREPOST = 1251, _FEITORIA = 1021, _CARAVANSERAI = 1754;
+const _UNIQUE_BUILDINGS = [
+    { after: 82, node: {
+        age_id: 3, building_id: 1251, building_in_new_column: null, building_upgraded_from_id: -1,
+        help_string_id: 105349, id: 'Building_1251_1251', link_id: null, link_node_type: 'BuildingTech',
+        name: 'Krepost', name_string_id: 14349, node_id: 1251, node_status: 'ResearchedCompleted',
+        node_type: 'UniqueBuilding', picture_index: 55, row: 4, use_type: 'Building' } },
+    { after: 84, node: {
+        age_id: 4, building_id: 1021, building_in_new_column: null, building_upgraded_from_id: -1,
+        help_string_id: 105159, id: 'Building_1021_1021', link_id: null, link_node_type: 'BuildingTech',
+        name: 'Feitoria', name_string_id: 14159, node_id: 1021, node_status: 'ResearchedCompleted',
+        node_type: 'UniqueBuilding', picture_index: 53, row: 6, use_type: 'Building' } },
+    { after: 84, node: {
+        age_id: 4, building_id: 1754, building_in_new_column: null, building_upgraded_from_id: -1,
+        help_string_id: 105440, id: 'Building_1754_1754', link_id: null, link_node_type: 'BuildingTech',
+        name: 'Caravanserai', name_string_id: 14440, node_id: 1754, node_status: 'ResearchedCompleted',
+        node_type: 'RegionalBuilding', picture_index: 87, row: 6, use_type: 'Building' } },
+];
+const _ONE_OF_BUILDINGS = [[_FEITORIA, _CARAVANSERAI]];
 
 // ── Utility ───────────────────────────────────────────────────────────────────
 
@@ -648,7 +741,13 @@ function _isSelected(item) {
     // A building upgrade is drawn whether the civ has it or not (Revetments, so
     // players see it's there); on when it's among the edits' building_upgrades.
     if (item.bupgrade) return !item.bupgrade.off;
-    if (item.added || item.add || item.uu || item.linked) return true;     // added lines and unique units are in by being there
+    // The Krepost's tiles while it stands; an Elite the panel (or a
+    // Shift-click) switched off (#179).
+    if (item.uu) {
+        if (item.building_id === _KREPOST && !_localtree.buildings.includes(_KREPOST)) return false;
+        return !(item.uu.n === 1 && window.efUU?.noElite?.(item.uu.slot));
+    }
+    if (item.added || item.add || item.linked) return true;     // added lines are in by being there
     if (item.use_type === 'Building' && HARD_ALWAYS_ON_BUILDINGS.has(item.node_id)) return true;
     const key = _useTypeKey(item.use_type);
     if (!key) return true;  // unknown types treated as always-selected
@@ -690,6 +789,7 @@ function _addBuilding(id) {
 function _clearSwap(swap) {
     _dropBuilding(swap.id);
     for (const id of swap.replaces) _addBuilding(id);
+    for (const t of swap.drop_techs || []) if (!_localtree.techs.includes(t)) _localtree.techs.push(t);
 }
 
 // Adopt a regional building, evicting any active swap that wants the same camps.
@@ -705,6 +805,10 @@ function _applySwap(swap) {
     }
     _addBuilding(swap.id);
     for (const id of swap.replaces) _dropBuilding(id);
+    for (const t of swap.drop_techs || []) {
+        const i = _localtree.techs.indexOf(t);
+        if (i >= 0) _localtree.techs.splice(i, 1);
+    }
     return evicted;
 }
 
@@ -738,10 +842,25 @@ function _handleBuildingVariantClick(nodeId) {
         }
         return true;
     }
-    if (nodeId === _MONASTERY && _swapOwningCamp(_MONASTERY)) {
-        _clearSwap(_swapOwningCamp(_MONASTERY));
-        _refreshAfterVariantChange('Monastery restored.');
+    // The Monastery under the Fortified Church, a tower under the Donjon, the
+    // Dock under the Harbor: clicking it gives it back.
+    const owner = !_CAMP_BUILDING_IDS.has(nodeId) && _swapOwningCamp(nodeId);
+    if (owner) {
+        _clearSwap(owner);
+        _refreshAfterVariantChange(`${owner.replaced_label} restored.`);
         return true;
+    }
+    // The Feitoria or the Caravanserai: one villager button for both.
+    const pair = _ONE_OF_BUILDINGS.find(p => p.includes(nodeId));
+    if (pair && !_localtree.buildings.includes(nodeId)) {
+        const other = pair.find(id => id !== nodeId && _localtree.buildings.includes(id));
+        if (other) {
+            _dropBuilding(other);
+            _addBuilding(nodeId);
+            const nm = id => (_UNIQUE_BUILDINGS.find(u => u.node.node_id === id) || {}).node?.name;
+            _refreshAfterVariantChange(`${nm(nodeId)} in place of the ${nm(other)}: they share the villager's button.`);
+            return true;
+        }
     }
     if (_CAMP_BUILDING_IDS.has(nodeId)) {
         // Camps can't be turned off on their own — clicking one only means
@@ -935,7 +1054,7 @@ function _applySiegeShipLayout(treeData) {
     const drop = new Set();
     for (const item of treeData.units_techs) {
         if (item.building_id !== _DOCK_BUILDING_ID) continue;
-        if (!_SIEGE_SHIP_IDS.has(item.node_id)) continue;
+        if (!_SIEGE_SHIP_IDS.has(item.node_id) && !_DOCK_SHIP_IDS.has(item.node_id)) continue;
         drop.add(item.id);
         const role = _SIEGE_VARIANT_IDS.includes(item.node_id) ? 'variant' : item.node_id;
         for (let r = 0; r < dock.grid.length; r++) {
@@ -981,6 +1100,16 @@ function _applySiegeShipLayout(treeData) {
         }
         treeData.units_techs.push(node);
         dock.grid[row][col] = node.id;
+    }
+    // The unique ships and the variants, a column each after the rest.
+    for (const ids of _DOCK_SHIP_COLUMNS) {
+        for (const r of dock.grid) r.push(null);
+        const col = dock.grid[0].length - 1;
+        for (const uid of ids) {
+            const node = Object.assign({}, _DOCK_SHIP_NODES[uid]);
+            treeData.units_techs.push(node);
+            dock.grid[node.row][col] = node.id;
+        }
     }
 }
 
@@ -1150,6 +1279,9 @@ function _toggleNode(item, element_height) {
     // unit is changed or removed from its own.
     // A unit drawn again where it's also trained goes with its own node.
     if (item.bupgrade) return window.ttInspector?.toggleBuildingUpgrade(item.bupgrade);
+    // Shift-clicking the Elite unique unit switches its upgrade off or on, as
+    // the panel's "No Elite upgrade" does (#179).
+    if (item.uu && item.uu.n === 1) return window.efUU?.toggleElite?.(item.uu.slot);
     if (item.added || item.add || item.uu || item.linked) return;
     // A real unit a "+" added: off takes it out (its Elite with it), so its
     // node goes; the "+" brings it back.
@@ -1176,7 +1308,10 @@ function _toggleNode(item, element_height) {
         .filter(id => _localtree.buildings.includes(id)).join();
     const homesBefore = upgradeHomes();
     _toggleSelection(item, key, element_height);
-    if (upgradeHomes() !== homesBefore) _refreshAfterVariantChange();
+    // The Krepost's unique units and "+" come and go with it (2.8.0).
+    if (upgradeHomes() !== homesBefore || item.node_id === _KREPOST && item.use_type === 'Building') {
+        _refreshAfterVariantChange();
+    }
 }
 
 function _toggleSelection(item, key, element_height) {
@@ -1586,6 +1721,9 @@ function drawItem(itemToDraw, element_height, tree_height, draw) {
         .addClass('node__overlay')
         .move(itemToDraw.x, itemToDraw.y)
         .data({ type: itemToDraw.node_type, caret: itemToDraw, name: itemToDraw.name, id: itemToDraw.id })
+        // Shift-click is the quick on/off: not the browser's extend-selection,
+        // which highlighted the node's name and its neighbours'.
+        .mousedown(function (e) { if (e && e.shiftKey) e.preventDefault(); })
         .mouseover(function (e) {
             highlightPath(itemToDraw.id);
             if (_canEdit) _showEditTooltip(itemToDraw, itemToDraw.x, itemToDraw.x + element_height, itemToDraw.y);
@@ -1693,30 +1831,52 @@ function _stripCastleUuAndUt(treeData) {
                 }
             }
         }
-        if (!uu) continue;
-        // Our own tiles, in new columns at the Castle's left: the unit in the
-        // Castle Age row, its Elite one row below, as on every Castle.  (The
-        // full-tree layouts have no unique-unit nodes to reuse.)
-        const rows = b.grid.length;
-        const rowOf = a => { const r = (a - 1) * 2; return r <= b.row ? b.row + 1 : r; };
-        const at = [rowOf(3), Math.max(rowOf(4), rowOf(3) + 1)];
-        const slots = uu.has('second_uu') ? ['unique_unit', 'second_uu'] : ['unique_unit'];
-        for (let r = 0; r < rows; r++) b.grid[r].splice(0, 0, ...slots.map(() => null));
-        slots.forEach((slot, c) => {
-            const key = slot === 'second_uu' ? 'uu2' : 'uu1';
-            [0, 1].forEach(n => {
-                if (at[n] >= rows) return;
-                const id = `Unit_${key}_${n}_${b.node_id}`;
-                treeData.units_techs.push({
-                    id, node_id: `${key}.${n}`, building_id: b.node_id, use_type: 'Unit', node_type: 'UniqueUnit',
-                    link_id: n ? `${key}.0` : null, link_node_type: n ? 'UniqueUnit' : 'BuildingTech',
-                    picture_index: 0, age_id: n ? 4 : 3, row: at[n],
-                    uu: { slot, n }, name: '', name_string_id: -1, help_string_id: -1,
-                    image_url: uu.image(slot),
-                });
-                b.grid[at[n]][c] = id;
+        if (uu) _addUuTiles(treeData, b, uu);
+    }
+}
+
+// Our own unique-unit tiles, in new columns at a building's left: the unit in
+// the Castle Age row, its Elite one row below, as on every Castle.  (The
+// full-tree layouts have no unique-unit nodes to reuse.)  The Castle's, and
+// the Krepost's, which trains the same units (2.8.0).
+function _addUuTiles(treeData, b, uu) {
+    const rows = b.grid.length;
+    const rowOf = a => { const r = (a - 1) * 2; return r <= b.row ? b.row + 1 : r; };
+    const at = [rowOf(3), Math.max(rowOf(4), rowOf(3) + 1)];
+    const slots = uu.has('second_uu') ? ['unique_unit', 'second_uu'] : ['unique_unit'];
+    for (let r = 0; r < rows; r++) b.grid[r].splice(0, 0, ...slots.map(() => null));
+    slots.forEach((slot, c) => {
+        const key = slot === 'second_uu' ? 'uu2' : 'uu1';
+        [0, 1].forEach(n => {
+            if (at[n] >= rows) return;
+            const id = `Unit_${key}_${n}_${b.node_id}`;
+            treeData.units_techs.push({
+                id, node_id: `${key}.${n}`, building_id: b.node_id, use_type: 'Unit', node_type: 'UniqueUnit',
+                link_id: n ? `${key}.0` : null, link_node_type: n ? 'UniqueUnit' : 'BuildingTech',
+                picture_index: 0, age_id: n ? 4 : 3, row: at[n],
+                uu: { slot, n }, name: '', name_string_id: -1, help_string_id: -1,
+                image_url: uu.image(slot),
             });
+            b.grid[at[n]][c] = id;
         });
+    });
+}
+
+// The Krepost, Feitoria and Caravanserai (2.8.0): a column each, crossed until
+// picked, in any layout; the Krepost with the unique units' tiles.
+function _applyUniqueBuildings(treeData) {
+    for (const { after, node } of _UNIQUE_BUILDINGS) {
+        let b = _findBuilding(treeData, node.node_id);
+        if (!b) {
+            const at = treeData.buildings.findIndex(x => x.node_id === after);
+            b = _insertStub(treeData, node, at === -1 ? treeData.buildings.length : at + 1);
+        }
+        if (node.node_id === _KREPOST && _canEdit && window.efUU) {
+            // A layout's own Krepost units (the Konnik) are another civ's.
+            const ids = new Set(treeData.units_techs.filter(i => i.building_id === _KREPOST).map(i => i.id));
+            for (const row of b.grid) for (let c = 0; c < row.length; c++) if (ids.has(row[c])) row[c] = null;
+            _addUuTiles(treeData, b, window.efUU);
+        }
     }
 }
 
@@ -1730,12 +1890,12 @@ function _castleFull() {
 
 // ── "+ Add Unit" (added_lines.py) ────────────────────────────────────────────
 // Buildings that can take an added line.
-const _ADD_LINE_BUILDINGS = new Set([12, 87, 101, 49, 45, 104, 1806, 109, 82]);
+const _ADD_LINE_BUILDINGS = new Set([12, 87, 101, 49, 45, 104, 1806, 109, 82, 1251, 1189]);
 // A building that is another one upgraded trains on its slots (civ_schema.
 // TRAINS_AS): the Fortified Church is the Monastery, so the Monastery's lines
 // and "+" go under the church when the tree has it (#186), and either id
 // saved in a line means the same building.
-const _TRAINS_AS = { 1806: 104 };
+const _TRAINS_AS = { 1806: 104, 1189: 45 };     // the Harbor is the Dock (2.8.0)
 const _home = id => _TRAINS_AS[id] ?? id;
 window._ttHome = _home;
 // The Castle's "+" adds its one extra unit (the user, 2026-11-13): a second
@@ -2072,16 +2232,16 @@ function _applyAddedLines(treeData) {
 // Not copies: each is the node at home under another id (`linked`), so the
 // panel edits the one unit, and both carry the link badge.  Not the Castle
 // (civ_schema.ALSO_AT_BUILDINGS).
-const _ALSO_AT_BUILDINGS = new Set([12, 87, 101, 49, 45, 104, 1806, 109]);
+const _ALSO_AT_BUILDINGS = new Set([12, 87, 101, 49, 45, 104, 1806, 109, 1189]);
 
 // The buildings a unit at `home` can also train at, for the panel: the
 // civ's own, not the Dock for a land unit (a ship trains nowhere else).
 window._ttAlsoBuildings = function (home) {
-    if (home === 45) return [];
+    if (_home(home) === 45) return [];
     const out = [];
     for (const id of _ALSO_AT_BUILDINGS) {
         const b = _nodeIndex[`${id}_${id}`];
-        if (_home(id) === _home(home) || id === 45 || !b || !_isSelected(b)) continue;
+        if (_home(id) === _home(home) || _home(id) === 45 || !b || !_isSelected(b)) continue;
         out.push({ id, name: formatName(data.strings[b.name_string_id] || b.name).replace(/\n/g, ' ') });
     }
     return out;
@@ -2126,7 +2286,7 @@ function _applyAlsoTrainAt(treeData) {
         for (const bid of also) {
             const b = treeData.buildings.find(x => _home(x.node_id) === _home(bid) && (!_canEdit || _isSelected(x)));
             if (!b || !b.grid || !b.grid.length) continue;
-            if (bid === 45 || home === 45) continue;              // ships only at the Dock
+            if (_home(bid) === 45 || _home(home) === 45) continue;  // ships only at the Dock (or Harbor)
             const rows = b.grid.length;
             const rowOf = age => { const r = (age - 1) * 2; return r <= b.row ? b.row + 1 : r; };
             const col = new Array(rows).fill(null);
@@ -2233,8 +2393,10 @@ function civ(civName) {
 
     loadJson(_treeroot + '/' + civName.toUpperCase() + '.json', function (treeData) {
         _stripCastleUuAndUt(treeData);
-        _applyBuildingVariantLayout(treeData);
+        // The Dock's ships first: the Harbor takes the Dock's columns whole.
         _applySiegeShipLayout(treeData);
+        _applyUniqueBuildings(treeData);
+        _applyBuildingVariantLayout(treeData);
         _applyAgeMoves(treeData);
         _applyRealReplacements(treeData);
         _applyRealUnits(treeData);
@@ -2444,6 +2606,7 @@ function _ttEnsureStyles() {
     ttStyle.id = 'tt-tree-styles';
     ttStyle.textContent = `
         .connection.is-highlight { stroke: #fff !important; stroke-width: 2px !important; }
+        #techtree svg, #techtree svg text { -webkit-user-select: none; user-select: none; }
         .node.is-highlight .node__overlay { outline: 2px solid #fff; border-radius: 2px; }
         #helptext {
             background: rgba(245,225,170,0.97);
@@ -2874,6 +3037,8 @@ function _fillAll() {
             // A siege ship variant replaces the Cannon Galleon: a deliberate
             // pick, like the other replacements, never "all".
             if (key === 'units' && _SIEGE_VARIANT_IDS.includes(item.node_id)) continue;
+            // The Turtle Ship and Caravel are opt-in too (2.8.0).
+            if (key === 'units' && _OPTIN_SHIP_IDS.has(item.node_id)) continue;
             // Second unique units are opt-in extras, and Bolas Rider / Xianbei
             // Raider would land on the Cavalry Archer's button — "Enable All"
             // should not quietly hand out a colliding tree.

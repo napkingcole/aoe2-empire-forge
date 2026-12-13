@@ -178,6 +178,7 @@ TESTS: list[tuple[str, str, str]] = [
     ("A unique unit without its Elite (#179)", "test_no_elite.py", "build"),
     ("Available from a later age", "test_age_later.py", "build"),
     ("A builder unit's building (#194)", "test_builder_unit.py", "build"),
+    ("Krepost, Donjon, Harbor and the other buildings in the tree (2.8.0)", "test_tree_buildings.py", "build"),
     ("Hero range, reload, accuracy, sight (#177)", "test_hero_stats.py", "build"),
     ("blank-civ seed (python)",         "test_full_seed.py",            "build"),
     ("Longship in the tree",            "test_longship_tree.py",        "build"),

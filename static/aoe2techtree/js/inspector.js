@@ -1009,7 +1009,7 @@
             if (!el.classList.contains('show')) return;
         }
         // The Dock trains ships only, and no other building trains them.
-        const naval = opts.building === 45;
+        const naval = (window._ttHome?.(opts.building) ?? opts.building) === 45;   // the Harbor is the Dock
         const units = opts.realOnly ? [] : (pool || catalog.units).filter(u => opts.pool || u.naval === naval)
             .filter(u => !opts.classes || opts.classes.includes(u.cls));
         groupsEl.hidden = grid.hidden = !!opts.realOnly;
@@ -1390,7 +1390,7 @@
         panel.querySelector('#tt-pick-uu2')?.addEventListener('click', () => window.efUU?.pick('second_uu'));
         // Saved new lines (not upgrades or replacements), ships at the Dock only.
         const savedFits = line ? null : e => e.line.from == null && e.line.replaces == null
-            && !!(catalog.byId[e.line.base] || {}).naval === (ctx.building === 45);
+            && !!(catalog.byId[e.line.base] || {}).naval === ((window._ttHome?.(ctx.building) ?? ctx.building) === 45);
         // Here too, not only in the window: one click puts a saved line in.
         if (savedFits) loadSaved().then(all => {
             const fit = all.filter(e => e.kind === 'line' && savedFits(e));
@@ -2287,7 +2287,8 @@
         return `
             ${nameRow}
             ${kind === 'unit' && !addedRef(inf.id) ? lookRow(inf) : ''}
-            ${kind === 'unit' && inf.builds != null && inf.builds !== 199 && !addedRef(inf.id) ? buildsRow(inf, e) : ''}
+            ${kind === 'unit' && (inf.builds != null || inf.can_build) && inf.builds !== 199 && !addedRef(inf.id) ? buildsRow(inf, e) : ''}
+            ${kind === 'building' && inf.id === 1665 ? donjonRow() : ''}
             ${notes.map(n => `<div class="tt-insp-note">${esc(n)}</div>`).join('')}
             <div class="tt-insp-section">Stats <span class="tt-insp-fu-status" id="tt-insp-fu-status">working out upgrades…</span></div>
             <div class="tt-insp-grid">${rows}
@@ -2381,17 +2382,30 @@
     }
 
     // #194: the one building a builder unit puts up (the Serjeant's Donjon):
-    // any building in this civ's tree, or its own.
+    // any building in this civ's tree, or its own.  A soldier with none may be
+    // given one (2.8.0); -1 is "nothing", the game's.
     function buildsRow(inf, e) {
-        const own = inf.builds;
+        const own = inf.builds ?? -1;
         const cur = e.builds ?? own;
         const name = id => window._ttBuildingName?.(id) || `building ${id}`;
-        const opts = [{ id: own, name: `${name(own)} (the game's)` },
+        const opts = [{ id: own, name: own < 0 ? "Nothing (the game's)" : `${name(own)} (the game's)` },
                       ...(window._ttTreeBuildings?.() || []).filter(b => b.id !== own)];
         return `<div class="tt-insp-row"><label class="tt-insp-label" for="tt-insp-builds">Builds</label>
             <select id="tt-insp-builds" class="${e.builds != null ? 'is-edited' : ''}"
                 title="The building it can put up, with its own button">${opts.map(o =>
                 `<option value="${o.id}" ${o.id === cur ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select></div>`;
+    }
+
+    // 2.8.0: when the Donjon trains the unique units (civ_appender.
+    // _donjon_uu_feudal).  The Serjeant is Feudal there whatever this says.
+    function donjonRow() {
+        const cur = window.efCiv?.get('donjon_uu') || '';
+        const opts = [['', 'From the Castle Age'], ['feudal', 'From the Feudal Age'],
+                      ['feudal_weaker', 'From the Feudal Age, weaker until the Castle Age']];
+        return `<div class="tt-insp-row"><label class="tt-insp-label" for="tt-insp-donjon-uu">Unique units</label>
+            <select id="tt-insp-donjon-uu" class="${cur ? 'is-edited' : ''}"
+                title="When the Donjon trains your unique units. Weaker: a third less HP, half the armour and 37.5% less attack until the Castle Age, as the Sicilians' Serjeant">${opts.map(([v, t]) =>
+                `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>`;
     }
 
     function pickLook(inf) {
@@ -2492,9 +2506,13 @@
             wireTechCost(body, 'tt-insp-tech', inf);
         } else {
             body.querySelector('#tt-insp-look')?.addEventListener('click', () => pickLook(inf));
+            body.querySelector('#tt-insp-donjon-uu')?.addEventListener('change', ev => {
+                window.efCiv?.set('donjon_uu', ev.target.value || null);
+                ev.target.classList.toggle('is-edited', !!ev.target.value);
+            });
             body.querySelector('#tt-insp-builds')?.addEventListener('change', ev => {
                 const v = +ev.target.value;
-                setUnitField(inf.id, 'builds', v === inf.builds ? null : v);
+                setUnitField(inf.id, 'builds', v === (inf.builds ?? -1) ? null : v);
                 rerender();
             });
             body.querySelector('#tt-insp-keep-proj')?.addEventListener('change', ev => {

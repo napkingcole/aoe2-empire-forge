@@ -4733,10 +4733,12 @@ function populateUUOverrides(unit) {
   const buildsRow = document.getElementById("uo-builds-row");
   const buildsSel = document.getElementById("uo-builds");
   if (buildsRow && buildsSel) {
-    const own = bv.builds;
+    // A soldier with no building of its own may be given one (2.8.0): -1 is
+    // "nothing", the game's.
+    const own = bv.builds ?? (bv.can_build ? -1 : null);
     buildsRow.classList.toggle("d-none", own == null);
     if (own != null) {
-      const opts = [{ id: own, name: `${bv.builds_name || `Building ${own}`} (the game's)` },
+      const opts = [{ id: own, name: own < 0 ? "Nothing (the game's)" : `${bv.builds_name || `Building ${own}`} (the game's)` },
                     ...(bv.build_options || []).filter(o => o.id !== own)];
       const cur = draft[_uuSlot]?.builds ?? own;
       buildsSel.innerHTML = opts.map(o => `<option value="${o.id}" ${o.id === cur ? "selected" : ""}>${o.name}</option>`).join("");
@@ -5046,6 +5048,7 @@ function _wireUUOverrides() {
     for (const r of _UO_EU) { const el = document.getElementById(`uo-eu-${r}`); if (el) el.disabled = e.target.checked; }
     saveDraft();
     _uoUpdateBadge();
+    window._ttRelayout?.();          // the tree's Elite tile crosses out with it
   });
   document.getElementById("uo-bonus-add")?.addEventListener("click", _uoAddBonus);
   document.getElementById("btn-clear-overrides")
@@ -5408,6 +5411,15 @@ function _uuPickerModal() {
   return _uuModal;
 }
 
+// Civ-level settings the tree's panels write (2.8.0: the Donjon's unique units).
+window.efCiv = {
+  get: key => draft[key],
+  set(key, value) {
+    if (value == null || value === "") delete draft[key]; else draft[key] = value;
+    saveDraft();
+  },
+};
+
 window.efUU = {
   slot: () => _uuSlot,
   has: slot => draft[slot]?.km_idx != null,
@@ -5437,6 +5449,24 @@ window.efUU = {
   remove(slot) {
     delete draft[slot];
     saveDraft();
+    window._ttRelayout?.();
+  },
+  // #179: the Elite upgrade switched off, from the panel's checkbox or a
+  // Shift-click on the tree's Elite tile.
+  noElite: slot => !!draft[slot]?.no_elite,
+  toggleElite(slot) {
+    if (!draft[slot]) return;
+    if (draft[slot].no_elite) delete draft[slot].no_elite; else draft[slot].no_elite = true;
+    saveDraft();
+    if (slot === _uuSlot) {
+      const box = document.getElementById("uo-no-elite");
+      if (box) box.checked = !!draft[slot].no_elite;
+      for (const r of _UO_EU) {
+        const el = document.getElementById(`uo-eu-${r}`);
+        if (el) el.disabled = !!draft[slot].no_elite;
+      }
+      _uoUpdateBadge();
+    }
     window._ttRelayout?.();
   },
   // Show the panels for `slot` inside `host` (the tree's side panel).
@@ -5712,12 +5742,11 @@ async function populateTtTemplates() {
 }
 
 // Civ-unique buildings.  They are in the "full" union tree because some civ
-// owns them, but the editor has no node for any of them — each is granted by a
-// bonus card (Krepost by bonus 93) or by a regional swap, never by ticking a
-// tree node.  A blank civ that starts with them gets two wrong things it cannot
-// undo: _deriveUnlockBonuses ticks Unlock cards nobody chose, and
-// _patch_per_civ_techtree marks the building available in the F2 viewer while
-// the DAT correctly refuses to enable it (the phantom Feitoria, issue #31).
+// owns them, and each is a node the editor draws since 2.8.0 (the Krepost,
+// Donjon, Feitoria, Caravanserai and Harbor; the Fortified Church and Pasture
+// before) — opt-in, so a blank civ never starts with one.  (Before 2.8.0 a
+// card granted most of them, and a seed holding one lit up a building the DAT
+// refused: the phantom Feitoria, issue #31.)
 //
 // Fish Trap (199) is deliberately NOT in this set.  It is also a node-less
 // "building" in the union data, but 53 civs have it — it is standard equipment,

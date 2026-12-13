@@ -108,7 +108,7 @@ _DAT_COSTS_CACHE: dict[str, dict] = {}
 _UU_STATS_CACHE: dict[str, dict] = {}
 
 # Bump this when _UU_TRAITS changes so stale disk caches are automatically invalidated.
-_UU_STATS_DISK_VERSION = 7  # bumped: a builder unit's building (#194)
+_UU_STATS_DISK_VERSION = 8  # bumped: any soldier can be given a building (2.8.0)
 
 def _cache_dir() -> Path:
     """Per-user, so it survives restarts: next to the code it lands in the
@@ -1797,7 +1797,9 @@ def api_builder_techtree():
     cv = civs[civ]
     return jsonify({
         "units":     cv.get("Unit",     []),
-        "buildings": cv.get("Building", []),
+        # The Malay list the Harbor, which their Castle Age UT gives them; in
+        # the tree it replaces the Dock from the start (2.8.0), so not here.
+        "buildings": [b for b in cv.get("Building", []) if b != 1189],
         "techs":     cv.get("Tech",     []),
     })
 
@@ -2277,13 +2279,15 @@ def _builds_info(dat, u) -> dict:
     import civ_overrides as co
     from civ_appender import _editor_nodes, _string_table
     b = co.own_building(u)
-    if b is None:
+    if b is None and not co.can_build(u):
         return {}
     units, names = dat.civs[0].units, _string_table()
     name = lambda i: names.get(units[i].language_dll_name) if 0 <= i < len(units) and units[i] is not None else None  # noqa: E731
     opts = sorted(({"id": i, "name": name(i)} for i in _editor_nodes()["buildings"]
                    if i not in (199, 45) and i < len(units) and units[i] is not None
                    and units[i].type == 80 and name(i)), key=lambda o: o["name"])
+    if b is None:                     # a soldier with no building of its own (2.8.0)
+        return {"builds": None, "can_build": True, "build_options": opts}
     return {"builds": b, "builds_name": name(b) or f"building {b}", "build_options": opts}
 
 
@@ -3897,6 +3901,7 @@ def api_builder_node_info():
         "accuracy": stats.get("accuracy"), "proj_speed": stats.get("proj_speed"),
         "injured_bonus": stats.get("injured_bonus"),                       # #193
         "builds": co.own_building(u),                                      # #194: the Serjeant's Donjon
+        "can_build": co.can_build(u) if kind == "unit" else False,        # any other soldier (2.8.0)
         # #148: seconds before the shot (game speed 1.0), and the most its
         # attack animation allows.
         "attack_delay": stats.get("attack_delay"),

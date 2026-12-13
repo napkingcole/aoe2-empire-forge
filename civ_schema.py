@@ -268,6 +268,7 @@ def to_draft(schema: dict) -> dict:
         "building_ages":           norm_building_ages(s.get("building_ages")),       # #146
 
         "second_uu":              norm_second_uu(s.get("second_uu")),
+        "donjon_uu":              norm_donjon_uu(s.get("donjon_uu")),                # 2.8.0
         # Phase Two pass-throughs (not yet consumed by build pipeline)
         "unit_edits":             norm_unit_edits(s.get("unit_edits")),
         "tech_edits":             norm_tech_edits(s.get("tech_edits")),
@@ -376,6 +377,7 @@ def from_draft(draft: dict) -> dict:
         "hero_unit":    hero_out,
         "unique_unit":  uu_out,
         "second_uu":    norm_second_uu(draft.get("second_uu")),
+        "donjon_uu":    norm_donjon_uu(draft.get("donjon_uu")),
 
         "bonuses":      _bonus_out(draft.get("bonuses")),
         "custom_bonuses": custom_bonus.normalize(draft.get("custom_bonuses")),
@@ -411,6 +413,12 @@ def from_draft(draft: dict) -> dict:
 
 
 # ── Format detection ──────────────────────────────────────────────────────────
+
+def norm_donjon_uu(raw) -> str | None:
+    """When the Donjon trains the unique units (2.8.0): "feudal",
+    "feudal_weaker", or None for the Castle Age (civ_appender.DONJON_UU_MODES)."""
+    return raw if raw in ("feudal", "feudal_weaker") else None
+
 
 def norm_elite_upgrade(raw) -> dict | None:
     """The Elite UU upgrade's custom cost and research time, or None if unset.
@@ -798,11 +806,11 @@ def norm_tech_edits(raw) -> dict:
 #   `role` is the AI's unit line it joins (a unitlines.json LineID, None = the
 #   one holding the base unit).  Built by added_lines.apply_added_lines.
 
-ADDED_LINE_BUILDINGS = (12, 87, 101, 49, 45, 104, 109, 82)  # Barracks .. Town Center, Castle
+ADDED_LINE_BUILDINGS = (12, 87, 101, 49, 45, 104, 109, 82, 1251)  # Barracks .. Castle, Krepost (2.8.0)
 # A building that is another one upgraded trains on that one's slots: the
-# Fortified Church is the Monastery (#186), so a line or "Also train at" the
-# editor puts at the church is kept as the Monastery's.
-TRAINS_AS = {1806: 104}
+# Fortified Church is the Monastery (#186), the Harbor the Dock (2.8.0), so a
+# line or "Also train at" the editor puts there is kept as the other's.
+TRAINS_AS = {1806: 104, 1189: 45}
 ADDED_LINE_MAX_TIERS = 4
 ADDED_LINE_DESC_MAX = 300
 
@@ -930,7 +938,7 @@ def norm_added_lines(raw) -> list:
 # Huskarl is trained at the Barracks too.  The same unit, not a copy: one more
 # train location (added_lines.apply_also_train_at).  Not the Castle: it takes
 # one unit beside its unique unit (the user, 2026-11-13).
-ALSO_AT_BUILDINGS = tuple(b for b in ADDED_LINE_BUILDINGS if b != 82)
+ALSO_AT_BUILDINGS = tuple(b for b in ADDED_LINE_BUILDINGS if b not in (82, 1251))
 
 
 def norm_also_at(raw, home: int | None = None) -> list[int]:

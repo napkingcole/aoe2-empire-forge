@@ -91,10 +91,25 @@ _SEEDED_BEFORE: dict[int, tuple[int, ...]] = {
 SEED_EXCLUDED_UNITS = frozenset(_SEEDED_BEFORE) | frozenset(
     u for spec in (*LINE_REPLACEMENTS.values(), *SIEGE_SHIP_REPLACEMENTS.values()) for u in spec["units"])
 
-# Card -> the tree's variant of a building (#162): Pastures is the Pasture in
-# the Farm's place, its Mill upgrades the Khitans' (civ_appender.PASTURE).
-BUILDING_CARDS: dict[int, tuple[int, int, dict]] = {356: (PASTURE, FARM, PASTURE_TECHS),
-                                                    316: (FORTIFIED_CHURCH, MONASTERY, {})}   # #171
+# Card -> (the tree's building, the buildings it takes the place of, techs it
+# swaps): Pastures is the Pasture in the Farm's place, its Mill upgrades the
+# Khitans' (#162, civ_appender.PASTURE).  The civ-unique buildings (2.8.0,
+# civ_appender.TREE_BUILDING_CARDS) stand beside the others, but the Donjon
+# replaces the tower line, as the Sicilians have it: no Watch Tower, Guard
+# Tower or Keep, and no Guard Tower or Keep upgrade at the University
+# (DONJON_TECHS_GONE); Arrowslits stays.  A civ with the Feitoria and the
+# Caravanserai cards (one villager button) keeps the first.
+WATCH_TOWER, GUARD_TOWER, KEEP, KREPOST, DONJON, FEITORIA, CARAVANSERAI = 79, 234, 235, 1251, 1665, 1021, 1754
+DONJON_TECHS_GONE = (140, 63)                                       # Guard Tower, Keep
+BUILDING_CARDS: dict[int, tuple[int, tuple[int, ...], dict]] = {
+    356: (PASTURE, (FARM,), PASTURE_TECHS),
+    316: (FORTIFIED_CHURCH, (MONASTERY,), {}),                      # #171
+    93: (KREPOST, (), {}),
+    109: (DONJON, (WATCH_TOWER, GUARD_TOWER, KEEP), {t: None for t in DONJON_TECHS_GONE}),
+    68: (FEITORIA, (), {}),
+    287: (CARAVANSERAI, (), {}),
+}
+_ONE_OF = ({FEITORIA, CARAVANSERAI},)
 
 # Card -> the tree's building upgrade it is (added_lines.BUILDING_UPGRADES):
 # City Walls, twice over in the catalog (KM's 239 and our 400), since 2.8.0.
@@ -215,10 +230,16 @@ def retire_cards(civ: dict, dat=None) -> list[str]:
             blds, tts = _tree_part(civ, "buildings", 1), _tree_part(civ, "techs", 2)
             if not units or blds is None:
                 continue                        # no tree: the slot's own, and the card builds it
-            blds[:] = [b for b in blds if b != gone] + ([] if bld in blds else [bld])
+            rival = next((o for g in _ONE_OF if bld in g for o in g - {bld} if o in blds), None)
+            if rival is not None:
+                notes.append(f"Card {bid} left: the tree already has building {rival}, which takes the same button")
+                done.add(bid)
+                continue
+            blds[:] = [b for b in blds if b not in gone] + ([] if bld in blds else [bld])
             if tts is not None:
-                tts[:] = [techs.get(t, t) for t in tts]
-            notes.append(f"Card {bid} is now in the tech tree (building {bld} in place of {gone})")
+                tts[:] = [t2 for t2 in (techs.get(t, t) for t in tts) if t2 is not None]
+            notes.append(f"Card {bid} is now in the tech tree (building {bld}"
+                         + (f" in place of {', '.join(map(str, gone))})" if gone else ")"))
         elif bid in UPGRADE_TREE_CARDS:
             if not units:
                 continue                        # no tree: the card builds it (civ_appender.city_wall_commands)

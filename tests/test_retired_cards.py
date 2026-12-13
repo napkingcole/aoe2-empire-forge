@@ -40,6 +40,7 @@ AUDIT_RETIRED = {
     457,                                                   # Palintonon
     356,                                                   # Pastures: the Pasture in the tree (#162)
     316,                                                   # the Fortified Church in the tree (#171)
+    93, 109, 68, 287,                                      # Krepost, Donjon, Feitoria, Caravanserai (2.8.0)
     239, 400,                                              # City Walls, a building upgrade in the tree
     282, 307, 416, 314, 417, 456, 362, 402,                # replacements (step 3)
 }
@@ -94,7 +95,7 @@ def home_of(bid, d):
     if bid in BUILDING_CARDS:
         bld, gone, _ = BUILDING_CARDS[bid]
         b = set(d["tree"].get("buildings") or [])
-        return "tree" if bld in b and gone not in b else None
+        return "tree" if bld in b and not set(gone) & b else None
     if bid in UPGRADE_TREE_CARDS:
         return "building upgrade" if any(e.get("id") == UPGRADE_TREE_CARDS[bid]
                                          for e in d.get("building_upgrades") or []) else None
@@ -270,8 +271,8 @@ bare = {"bonuses": [], "long_range_ship": "dromon"}
 retire_cards(bare, dat)
 check("no tree (the slot's own): nothing written, the fields still go",
       "tree" not in bare and "long_range_ship" not in bare)
-check("a variant in the tree beside the Cannon Galleon wins (as the picker had it)",
-      _tree_unit_ids({"tree": {"units": [CG, ECG, DROMON]}}) & SIEGE == {DROMON})
+check("a variant beside the Cannon Galleon: both stay, each its own node since 2.8.0 (the Rocket Cart's way)",
+      _tree_unit_ids({"tree": {"units": [CG, ECG, DROMON]}}) & SIEGE == {CG, ECG, DROMON})
 check("a tree Caravel or Turtle Ship keeps the demolition line (the button planner shares Dock button 8)",
       {1004, 1104, 527, 528} <= _tree_unit_ids({"tree": {"units": [1004, 1104, 527, 528, 13]}})
       and {831, 1104} <= _tree_unit_ids({"tree": {"units": [831, 1104]}}))

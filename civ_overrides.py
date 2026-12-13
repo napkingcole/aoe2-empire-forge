@@ -1061,6 +1061,14 @@ _HP_MODIFIER_TEMPLATE = 2612                 # the War Dog
 # button, or none for a civ without it).
 _BUILD_TASKS = (101, 106)
 _TRAIT_BUILDS = 4
+# Any other land soldier can be given a building too (2.8.0, the user
+# 2026-12-12): the Serjeant's two tasks, copied, with the soldier's attack
+# animation while it works (only the Champi line and the Serjeants have a
+# build animation of their own).  Not a ship, and not a unit whose trait
+# piece already names its other mode (the Ratha's, trait 8, #143).
+_BUILD_TEMPLATE = 1658                       # the Serjeant
+_SHIP_CLASSES = frozenset((2, 20, 21, 22, 53))
+_TRAIT_SWITCHES = 8
 
 
 def own_building(u) -> int | None:
@@ -1070,12 +1078,34 @@ def own_building(u) -> int | None:
     return next((t.unit_id for t in u.bird.tasks if t.action_type == 101 and t.unit_id >= 0), None)
 
 
+def can_build(u) -> bool:
+    """Can `u` be given a building it puts up (a soldier with none of its own)?"""
+    return (u is not None and u.type == 70 and u.bird is not None and _fights(u)
+            and u.class_ != _CIVILIAN_CLASS and u.class_ not in _SHIP_CLASSES
+            and not u.trait & _TRAIT_SWITCHES and own_building(u) is None)
+
+
 def write_builds(u, building: int, units) -> bool:
     """Builder unit `u` puts up `building` instead of its own (#194): its build
-    and repair tasks retargeted, and its trait piece, which is the button."""
+    and repair tasks retargeted, and its trait piece, which is the button.  A
+    soldier with none gets the Serjeant's tasks, working in its attack
+    animation (inferred from the DAT; not yet seen in game)."""
     old = own_building(u)
-    if old is None or not 0 <= building < len(units) or units[building] is None or units[building].type != 80:
+    if not 0 <= building < len(units) or units[building] is None or units[building].type != 80:
         return False
+    if old is None:
+        tmpl = units[_BUILD_TEMPLATE] if _BUILD_TEMPLATE < len(units) else None
+        if not can_build(u) or tmpl is None or tmpl.bird is None:
+            return False
+        look = u.type_50.attack_graphic if u.type_50.attack_graphic >= 0 else -1
+        nxt = max((t.id for t in u.bird.tasks), default=-1) + 1
+        for t in tmpl.bird.tasks:
+            if t.action_type in _BUILD_TASKS:
+                t = deepcopy(t)
+                t.id, nxt = nxt, nxt + 1
+                t.working_graphic_id = t.proceeding_graphic_id = look
+                u.bird.tasks.append(t)
+                old = t.unit_id
     for t in u.bird.tasks:
         if t.action_type in _BUILD_TASKS and t.unit_id == old:
             t.unit_id = building

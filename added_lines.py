@@ -397,16 +397,16 @@ def real_units(dat, building: int | None, catalog: list[dict]) -> list[dict]:
 def real_replacements(dat, catalog: list[dict]) -> list[dict]:
     """The game's own units that take a line's place (civ_appender.
     LINE_REPLACEMENTS): the Savar for the Paladin, the Scythian Horse Archer
-    for the Cavalry Archer line, and the Dock's siege ship variants for the
-    Cannon Galleon (SIEGE_SHIP_REPLACEMENTS, no card behind them).  The tree
+    for the Cavalry Archer line (the Dock's siege ship variants are nodes of
+    their own since 2.8.0, not replacements).  The tree
     draws the unit on the replaced node, and offers it from that node's
     "Replace" and from the "+" under the unit before it.  [{card, base, units,
     replaces, line, building, name, names, icons, source: "real"}]"""
-    from civ_appender import LINE_REPLACEMENTS, SIEGE_SHIP_REPLACEMENTS, unit_label
+    from civ_appender import LINE_REPLACEMENTS, unit_label
     rows = {r["id"]: r for r in catalog if not r.get("skin")}   # a Chronicles version shares its id (#145)
     name = lambda u: (rows.get(u) or {}).get("name") or unit_label(dat, 0, u).split(" (", 1)[-1][:-1]  # noqa: E731
     out = []
-    for bid, spec in {**LINE_REPLACEMENTS, **SIEGE_SHIP_REPLACEMENTS}.items():
+    for bid, spec in LINE_REPLACEMENTS.items():
         units = list(spec["units"])
         u = dat.civs[0].units[units[0]]
         if u is None or u.creatable is None or not u.creatable.train_locations:
@@ -625,6 +625,9 @@ def _upgrades_into_absent(dat, tech, present: set[int]) -> bool:
     return bool(ups) and not any(int(c.b) in present or int(c.a) in present for c in ups)
 
 
+_KREPOST = 1251
+
+
 def _occupied(dat, civ_index: int, civ_def: dict, building: int) -> set[int]:
     """Buttons the civ already uses at `building`: its units' and the techs it
     can research there.  A tech the tree page draws counts only when the tree
@@ -645,6 +648,11 @@ def _occupied(dat, civ_index: int, civ_def: dict, building: int) -> set[int]:
         u = units[uid] if 0 <= uid < len(units) else None
         if u is not None and u.creatable is not None:
             used |= {tl.button_id for tl in u.creatable.train_locations if tl.unit_id == building}
+    # The Krepost's unique units arrive after the lines (civ_appender.
+    # _castle_twins copies the Castle's buttons): keep theirs free.
+    if building == _KREPOST:
+        from civ_appender import SECOND_UU_BUTTON
+        used |= {1, SECOND_UU_BUTTON}
     tt = dat.effects[dat.civs[civ_index].tech_tree_id]
     disabled = {int(c.d) for c in tt.effect_commands if c.type == 102}
     drawn, tree = _editor_nodes()["techs"], _tree_tech_ids(civ_def)

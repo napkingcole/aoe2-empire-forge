@@ -1476,24 +1476,25 @@ _PROTECTED_UNITS     = {83}              # Villager
 _UPGRADE_ONLY_BUILDINGS = {
     1734: {"from": (68,), "bonus_ids": {280}},   # Folwark ← Mill
     1806: {"from": (104,), "bonus_ids": {316}},  # Fortified Church ← Monastery (#171)
+    1189: {"from": (45,), "bonus_ids": set()},   # Harbor ← Dock (2.8.0, _apply_harbor)
 }
 
-# Civ-unique buildings we do NOT know how to grant.  Each belongs to one vanilla
-# civ and is gated on a civ-specific make-avail tech that apply_civ nullifies
-# when it takes the slot over, so the DAT correctly refuses them — but
-# _patch_per_civ_techtree would still light the node up in the F2 viewer,
-# advertising a building that can never be built (issue #31: a civ replacing the
-# Portuguese "got" a Feitoria it could not place).
-#
-# Deliberately NOT here: Krepost (1251) comes from bonus 93, and Settlement
-# (2556) / Folwark (1734) / Mule Cart (1808) are wired up by Step 5b of
-# _apply_tree_wiring.  Those four really do work from the tree.
-UNSUPPORTED_UNIQUE_BUILDINGS = {
-    1021,  # Feitoria         — Portuguese
-    1189,  # Harbor           — Malay
-    1665,  # Donjon           — Sicilians
-    1754,  # Caravanserai     — Hindustanis, Persians
+# Civ-unique buildings the tree holds (2.8.0, the user 2026-12-12).  Each is
+# the card that built it before: a tree holding the building builds the card,
+# derived in get_civ_bonuses as the Pasture's and the Fortified Church's are,
+# and the card retires into the tree (retired_cards.BUILDING_CARDS).  The
+# Harbor has no card; _apply_harbor builds it.
+TREE_BUILDING_CARDS: dict[int, int] = {
+    1021: 68,    # Feitoria (Imperial Age), the Portuguese tech 570
+    1754: 287,   # Caravanserai (Imperial Age), the Hindustanis' 518
+    1251: 93,    # Krepost, the Bulgarians' 695
+    1665: 109,   # Donjon, the Sicilians' 775
 }
+# Civ-unique buildings we do NOT know how to grant, dropped from a tree rather
+# than half-honoured (issue #31: a civ replacing the Portuguese "got" a
+# Feitoria it could not place).  Empty since 2.8.0: every one the tree offers
+# is granted.  Kept as the guard for the next one.
+UNSUPPORTED_UNIQUE_BUILDINGS: frozenset[int] = frozenset()
 # The Pasture (#162) is the Farm's variant in the tree: a tree holding it
 # builds bonus 356 (get_civ_bonuses), with the Khitan Mill upgrades in place of
 # the farm ones.  Card 356 itself is hidden and moves into the tree
@@ -3463,12 +3464,14 @@ REPLACEMENT_CARD_ALIASES = {307: 416, 314: 417, 402: 362}
 
 _BUTTON_EIGHT_SHIPS = frozenset((831, 832, 1004, 1006))   # Turtle Ship, Caravel and Elites
 
-# The Dock's siege ship variants take the Cannon Galleon line's place, as their
-# civs have them (2026-11-11; the wizard's Siege Ship picker before).  No card
-# stands behind them — a tree unit is all they need — and the F2 viewer draws
-# them from their own shipped node (build_civ._inject_regional_unit_nodes), so
-# only the tree's offer and _apply_unit_replacements read this.  All of them
-# train at Dock button 9, the Cannon Galleon's.
+# The Dock's siege ship variants (2026-11-11; the wizard's Siege Ship picker
+# before).  No card stands behind them — a tree unit is all they need — and the
+# F2 viewer draws them from their own shipped node (build_civ.
+# _inject_regional_unit_nodes).  Since 2.8.0 (the user, 2026-12-12) each is a
+# node of its own beside the Cannon Galleon, off by default, as the Rocket Cart
+# is beside the Mangonel: a tree may hold both, and the button planner puts the
+# second on page 2 (all of them train at Dock button 9).  A civ's own template
+# still comes with its variant alone, as the Byzantines field the Dromon.
 SIEGE_SHIP_REPLACEMENTS: dict[str, dict] = {
     "catapult_galleon": {"units": (2633,), "replaces": (420, 691), "line": True},
     "dromon":           {"units": (1795,), "replaces": (420, 691), "line": True},
@@ -3509,9 +3512,6 @@ def _apply_unit_replacements(units: set, civ_def: dict | None = None) -> set:
         # Archer left the Cavalry Archer in the tree, where it held button 3
         # though the card hides it (#108).
         if out & set(spec["units"]) or bid in cards:
-            out -= set(spec["replaces"])
-    for spec in SIEGE_SHIP_REPLACEMENTS.values():
-        if out & set(spec["units"]):
             out -= set(spec["replaces"])
     return out
 
@@ -6987,6 +6987,10 @@ def get_civ_bonuses(civ_def: dict) -> list:
     if FORTIFIED_CHURCH in _tree_building_ids(civ_def) and not any(
             isinstance(e, (list, tuple)) and e and e[0] == 316 for e in entries):
         entries.append([316, 1])                     # the Fortified Church, from the tree (#171)
+    have = {e[0] for e in entries if isinstance(e, (list, tuple)) and e}
+    for bld, bid in TREE_BUILDING_CARDS.items():     # the Krepost, Donjon, ... from the tree (2.8.0)
+        if bld in _tree_building_ids(civ_def) and bid not in have:
+            entries.append([bid, 1])
     return entries
 
 def get_team_bonuses(civ_def: dict) -> list:
@@ -7994,6 +7998,116 @@ def _castle_twins(dat: DatFile, civ_index: int, civ_def: dict, unit_ids, has_kre
             if site == DONJON and tl.button_id == 1:
                 tl.hot_key_id = _DONJON_UU_HOTKEY
             cre.train_locations.append(tl)
+
+
+HARBOR, _THALASSOCRACY, _DOCK = 1189, 624, 45
+VILLAGER_BUILDER = 118                         # the villager every build button names
+_WATCH_TOWER = 79
+
+
+def _apply_harbor(dat: DatFile, civ_index: int, civ_def: dict) -> int | None:
+    """The Harbor in the Dock's place (2.8.0).  The Malay get it from their
+    Castle Age UT Thalassocracy (624): an upgrade of the Dock's four age copies
+    into the Harbor.  A tree holding it gets that upgrade from the start, in a
+    tech of the civ's own, and every tech that waits for Thalassocracy (the
+    Harbor's arrows, 669-671 and 734-736) takes it too.  The Dock stays enabled
+    under it (_UPGRADE_ONLY_BUILDINGS) and keeps its ships and techs, as the
+    Malay's do; the later age upgrades of the Dock find no Dock to convert.
+    Inferred from the DAT, as the Fortified Church's was.  The new tech id."""
+    if HARBOR not in _tree_building_ids(civ_def):
+        return None
+    src = dat.techs[_THALASSOCRACY]
+    eff = deepcopy(dat.effects[src.effect_id])
+    eff.name = "EF Harbor replaces Dock"
+    tid = len(dat.techs)
+    dat.techs.append(_make_tech("EF Harbor replaces Dock", _append_effect(dat, eff), civ_index))
+    _add_alt_prereq(dat, _THALASSOCRACY, tid, limit=tid)
+    return tid
+
+
+def _donjon_tower_button(dat: DatFile, civ_index: int, civ_def: dict) -> bool:
+    """The Donjon replaces the tower line (2.8.0, the user): with no Watch
+    Tower in the tree it takes the Watch Tower's villager button (9, military
+    page).  Its own is 5, the Krepost's too, so a civ with both had one button
+    for two buildings."""
+    tree = _tree_building_ids(civ_def)
+    if DONJON not in tree or _WATCH_TOWER in tree:
+        return False
+    units = dat.civs[civ_index].units
+    tower, donjon = units[_WATCH_TOWER], units[DONJON]
+    for tl in donjon.creatable.train_locations:
+        if tl.unit_id == VILLAGER_BUILDER:
+            src = next((t for t in tower.creatable.train_locations if t.unit_id == VILLAGER_BUILDER), None)
+            tl.button_id = src.button_id if src is not None else 9
+            if src is not None:
+                tl.hot_key_id = src.hot_key_id
+    return True
+
+
+# The unique unit at the Donjon (2.8.0, the user's choice): "castle" (the
+# default since 2026-11-17: the slot waits for the Castle Age), "feudal", or
+# "feudal_weaker" — Feudal, weaker until the Castle Age as the Serjeant is
+# (Feudal 50 HP, 2/1 armour, 5 attack; Castle 75, 4/2, 8): a third less HP,
+# 37.5% less attack, half the armour, never below 0, given back by a tech of
+# the civ's own when the Castle Age arrives.
+DONJON_UU_MODES = ("castle", "feudal", "feudal_weaker")
+_FEUDAL_HP, _FEUDAL_ATTACK = 2 / 3, 0.625
+_ATTACK_ATTR, _ARMOUR_ATTR, _HP_ATTR = 9, 8, 0
+
+
+def _donjon_uu_feudal(dat: DatFile, civ_index: int, civ_def: dict, make_avails) -> list[int]:
+    """Unique units at the Donjon from the Feudal Age: for each (make-avail
+    tech, unit), a Feudal tech of the civ's own with the make-avail's enable.
+    A unit already available in the Feudal Age (the Serjeant) is left alone.
+    The techs written."""
+    mode = civ_def.get("donjon_uu")
+    if mode not in ("feudal", "feudal_weaker") or DONJON not in _tree_building_ids(civ_def) and not any(
+            isinstance(e, (list, tuple)) and e and int(e[0]) == 109 for e in get_civ_bonuses(civ_def)):
+        return []
+    units = dat.civs[civ_index].units
+    out = []
+    for tid, uid in make_avails:
+        if tid is None or not 0 <= tid < len(dat.techs) or not 0 <= uid < len(units) or units[uid] is None:
+            continue
+        t = dat.techs[tid]
+        if 101 in t.required_techs:
+            continue
+        cmds = [deepcopy(c) for c in dat.effects[t.effect_id].effect_commands
+                if c.type == EC_ENABLE and int(c.a) == uid and c.b != 0]
+        if not cmds:
+            continue
+        early = len(dat.techs)
+        dat.techs.append(_make_tech(f"EF Donjon {uid} Feudal", _append_effect(dat, Effect(
+            name=f"EF Donjon {uid} Feudal", effect_commands=cmds)), civ_index, age_req=101))
+        out.append(early)
+        if mode != "feudal_weaker":
+            continue
+        u = units[uid]
+        back = []
+        hp = int(round(u.hit_points * _FEUDAL_HP))
+        if 0 < hp < u.hit_points:
+            back.append(EffectCommand(type=EC_ADD, a=uid, b=-1, c=_HP_ATTR, d=float(u.hit_points - hp)))
+            u.hit_points = hp
+        if u.type_50 is not None:
+            for a in u.type_50.attacks:
+                if a.class_ in (3, 4) and a.amount > 0:
+                    new = int(round(a.amount * _FEUDAL_ATTACK))
+                    if new < a.amount:
+                        back.append(EffectCommand(type=EC_ADD, a=uid, b=-1, c=_ATTACK_ATTR,
+                                                  d=float(a.class_ * 256 + a.amount - new)))
+                        a.amount = new
+            for a in u.type_50.armours:
+                if a.class_ in (3, 4) and a.amount > 0:
+                    new = a.amount // 2
+                    if new < a.amount:
+                        back.append(EffectCommand(type=EC_ADD, a=uid, b=-1, c=_ARMOUR_ATTR,
+                                                  d=float(a.class_ * 256 + a.amount - new)))
+                        a.amount = new
+        if back:
+            dat.techs.append(_make_tech(f"EF Donjon {uid} Castle Age", _append_effect(dat, Effect(
+                name=f"EF Donjon {uid} Castle Age", effect_commands=back)), civ_index, age_req=102))
+            out.append(len(dat.techs) - 1)
+    return out
 
 
 def _uu_unit_pair(dat: DatFile, make_avail: int, elite_tech: int) -> tuple[int, int]:
@@ -9287,6 +9401,13 @@ def apply_civ(dat: DatFile, civ_def: dict, target_slot: int | None = None) -> di
     uu2_base = uu2_ids[:-1] or uu2_ids
     uu2_elite = uu2_ids[-1:]
     _castle_twins(dat, civ_index, civ_def, (uu_id, elite_uu_id, *uu2_ids), has_krepost)
+    # 2.8.0: the Harbor in the Dock's place, the Donjon on the Watch Tower's
+    # button, and the unique units at the Donjon in the Feudal Age if picked.
+    _apply_harbor(dat, civ_index, civ_def)
+    _donjon_tower_button(dat, civ_index, civ_def)
+    _donjon_uu_feudal(dat, civ_index, civ_def, [
+        (km_uu_make_avail_tech_id, uu_id),
+        *([(second_uu["make_avail"], second_uu["unit_id"])] if second_uu else [])])
 
     # 6c. Patch deferred UU-substitution effect commands (see
     #     UU_SUBSTITUTION_TYPES / _build_ut_effect_cmds) now that this civ's
