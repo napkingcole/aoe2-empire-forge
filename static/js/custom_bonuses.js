@@ -1576,11 +1576,13 @@ async function _cbLibraryPage() {
     }
     list.innerHTML = library.map(c => cbCardHtml(c, {
       attrs: `data-id="${cbEsc(c.id)}"`,
+      // Each button its own tooltip: the card's (its text) answered for
+      // everything inside it, so hovering a button never said what it does.
       actions: `<div class="cb-card-actions">
-        <a class="btn btn-sm btn-link" href="/api/custom-bonuses/export?ids=${encodeURIComponent(c.id)}" title="Download to share" aria-label="Download to share"><i class="fa-solid fa-download"></i></a>
-        <button type="button" class="btn btn-sm btn-link cb-edit" title="Edit" aria-label="Edit"><i class="fa-solid fa-pen"></i></button>
-        <button type="button" class="btn btn-sm btn-link cb-copy" title="Duplicate" aria-label="Duplicate"><i class="fa-solid fa-copy"></i></button>
-        <button type="button" class="btn btn-sm btn-link cb-remove" title="Delete" aria-label="Delete"><i class="fa-solid fa-trash"></i></button>
+        <a class="btn btn-sm btn-link" href="/api/custom-bonuses/export?ids=${encodeURIComponent(c.id)}" data-tip="Download to share" aria-label="Download to share"><i class="fa-solid fa-download"></i></a>
+        <button type="button" class="btn btn-sm btn-link cb-edit" data-tip="Edit" aria-label="Edit"><i class="fa-solid fa-pen"></i></button>
+        <button type="button" class="btn btn-sm btn-link cb-copy" data-tip="Duplicate" aria-label="Duplicate"><i class="fa-solid fa-copy"></i></button>
+        <button type="button" class="btn btn-sm btn-link cb-remove" data-tip="Delete" aria-label="Delete"><i class="fa-solid fa-trash"></i></button>
       </div>`,
     })).join("");
     list.querySelectorAll(".cb-card[data-id]").forEach(row => {

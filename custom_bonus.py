@@ -239,14 +239,18 @@ _RES_COST = {"food": 103, "wood": 104, "gold": 105, "stone": 106}
 #   armour         116 melee, 117 pierce — no table names them; the Sparabara
 #                  gives nearby units +2 on 117, the Hoplite phalanx 116
 #                  (inferred, so check in game)
+# "icon" is the aura's button in the unit panel (the task's gather_type), as
+# the game's own auras set it: 19 armour (Clever Tactics), 21 healing (Liu
+# Bei, Bimaristan), 22 attack speed (Cao Cao), 23 speed (Sun Jian, the
+# Caravanserai).  The game has none for work rate or attack (20 is range).
 AURA_STATS: dict[str, dict] = {
     "work_rate":    {"label": "work rate",           "attr": 13,  "pct": True, "max": 100},
-    "speed":        {"label": "movement speed",      "attr": 5,   "pct": True, "max": 100},
-    "attack_speed": {"label": "attack speed",        "attr": 10,  "pct": True, "max": 100},
-    "regen":        {"label": "HP regeneration per minute", "attr": 109, "max": 300},
+    "speed":        {"label": "movement speed",      "attr": 5,   "pct": True, "max": 100, "icon": 23},
+    "attack_speed": {"label": "attack speed",        "attr": 10,  "pct": True, "max": 100, "icon": 22},
+    "regen":        {"label": "HP regeneration per minute", "attr": 109, "max": 300, "icon": 21},
     "attack":       {"label": "attack",              "attr": 9,   "max": 20},
-    "melee_armor":  {"label": "melee armor",         "attr": 116, "max": 20},
-    "pierce_armor": {"label": "pierce armor",        "attr": 117, "max": 20},
+    "melee_armor":  {"label": "melee armor",         "attr": 116, "max": 20, "icon": 19},
+    "pierce_armor": {"label": "pierce armor",        "attr": 117, "max": 20, "icon": 19},
 }
 AURA_RANGE = (1, 20, 8)          # min, max, default — the game's run 3 to 16
 
@@ -384,6 +388,18 @@ def aura_text(a: dict) -> str:
         return (f"gives nearby enemy {_aura_affects_label(a['affects'])} -{amount} {st['label']} "
                 f"(range {a['range']})")
     return f"gives nearby {_aura_affects_label(a['affects'])} +{amount} {st['label']} (range {a['range']})"
+
+
+def aura_tooltip(a: dict) -> str:
+    """The aura button's hover in the unit panel, in the game's shape: a bold
+    name, then what it does ("<b>Protector of the People<b>\\nNearby units
+    regenerate hitpoints.")."""
+    st = AURA_STATS[a["stat"]]
+    amount = f"{_fmt_num(a['value'])}{'%' if st.get('pct') else ''}"
+    whose = "enemy " if a.get("who") == "enemy" else ""
+    sign = "-" if whose else "+"
+    return (f"<b>Aura<b>\\nNearby {whose}{_aura_affects_label(a['affects'])}: {sign}{amount} "
+            f"{st['label']} (range {_fmt_num(a['range'])}).")
 
 
 def _aura_target(affects: str) -> dict | None:

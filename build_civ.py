@@ -1295,6 +1295,16 @@ def _patch_per_civ_techtree(civ_json_path: Path, civ_def: dict,
             "names": second["names"][:n], "ages": [3, 4][:n],
             "techs": [second["make_avail"], second["elite_tech"]][:n], "building": 82}])
     if added:
+        # A line added at the Monastery trains in the Fortified Church that
+        # stands in for it (civ_schema.TRAINS_AS), and F2 hangs it there, as
+        # the Georgians' Monk: a node under a building the tree doesn't draw
+        # isn't shown at all.
+        from civ_schema import TRAINS_AS
+        drawn = {n.get("Node ID") for n in data.get("civ_techs_buildings", [])}
+        for node in added:
+            for stand_in, home in TRAINS_AS.items():
+                if node["Building ID"] == home and home not in drawn and stand_in in drawn:
+                    node["Building ID"] = stand_in
         data.setdefault("civ_techs_units", []).extend(added)
         changed += len(added)
 

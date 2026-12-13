@@ -3,8 +3,9 @@
 
 The Serjeant's Build (101) and Repair (106) tasks name the Donjon (1665); the
 Donjon lists only the Villager as its builder.  A "builds" edit retargets
-both, down the line (the Elite Serjeant too).  Inferred from the DAT — the
-button placement wants an in-game look.  DAT-gated.
+both, down the line (the Elite Serjeant too), and the trait piece
+(unit.nothing) with them: that is the build button (qa_36 probe, in game:
+tasks moved, piece left = the old building's button or none).  DAT-gated.
 
     venv/bin/python tests/test_builder_unit.py
 """
@@ -72,10 +73,16 @@ for uid, name in ((SERJEANT, "Serjeant"), (ELITE_SERJEANT, "Elite Serjeant")):
     tasks = [(t.action_type, t.unit_id) for t in U[uid].bird.tasks if t.action_type in (101, 106)]
     check(f"{name}: builds and repairs Watch Towers, not the Donjon",
           tasks and all(u == WATCH_TOWER for _, u in tasks), tasks)
+    check(f"{name}: its build button (trait 4, piece) is the Watch Tower",
+          U[uid].trait & 4 and U[uid].nothing == WATCH_TOWER, (U[uid].trait, U[uid].nothing))
 check("another civ's Serjeant still builds the Donjon", co.own_building(dat.civs[2].units[SERJEANT]) == DONJON)
 champi = [t.unit_id for t in U[CHAMPI_WARRIOR].bird.tasks if t.action_type in (101, 106)]
 check("a tree unit's node (the Champi Warrior's Outposts) to Watch Towers",
       champi and all(u == WATCH_TOWER for u in champi) and co.own_building(U0[CHAMPI_WARRIOR]) == OUTPOST, champi)
+check("the Champi Warrior's button too (trait 20 kept, piece the Watch Tower)",
+      U[CHAMPI_WARRIOR].trait == 20 and U[CHAMPI_WARRIOR].nothing == WATCH_TOWER,
+      (U[CHAMPI_WARRIOR].trait, U[CHAMPI_WARRIOR].nothing))
+check("another civ's Serjeant keeps the Donjon's button", dat.civs[2].units[SERJEANT].nothing == DONJON)
 
 print("\nPASS" if not failures else "\nFAIL", f"({failures} failure(s))")
 sys.exit(1 if failures else 0)

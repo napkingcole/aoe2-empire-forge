@@ -640,7 +640,7 @@ footer {
 .bottom-nav {
   position: sticky;
   bottom: 0;
-  z-index: 10;
+  z-index: 20;
   padding: 10px;
   background: var(--bg-plaster);
   transition: background-color 0.15s;
@@ -976,7 +976,7 @@ footer {
   position: sticky;
   top: 0;
   padding-block: 10px 5px;
-  z-index: 10;
+  z-index: 20;
 }
 .filter-nav {
   background-color: var(--parch-light);

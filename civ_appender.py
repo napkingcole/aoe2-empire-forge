@@ -4370,8 +4370,13 @@ def _upgrade_line(neighbours: dict[int, set[int]], unit_id: int) -> set[int]:
 # multiply, 2 = circular, 4 = show the range, 32 = the advanced range
 # indicator (UGC xsAddAura constants); target_diplomacy 1 = your own units.
 # Ours are 2+4+32 as the Three Kingdoms heroes' (39 with multiply): without 2
-# the range is the Caravanserai's square box, and it reads "Caravanserai" in
-# game (qa_32, 2026-12-02).
+# the range is the Caravanserai's square box (qa_32, 2026-12-02).
+# The aura's button in the unit panel: gather_type is its icon
+# (custom_bonus.AURA_STATS "icon") and the two Wwise sound fields hold its
+# hover text's string id (XS: cTaskAttrGatheringSoundInt32 / DepositSoundInt32),
+# on the aura's FIRST task only — the game's twin tasks carry 0, or the panel
+# shows one button per task.  Copied as they were, every aura of ours showed
+# the Caravanserai's speed foot and "Nearby Trade units move faster".
 _AURA_ACTION = 155
 _CARAVANSERAI = 1754
 _AURA_MULTIPLY, _AURA_SHOWN = 1, 2 | 4 | 32
@@ -4391,16 +4396,35 @@ def aura_aims(target: dict, line_of, resolve) -> list[tuple[int, int]]:
     return [(c, -1) for c in aff_classes] + [(-1, u) for u in sorted(aff_ids)]
 
 
-def add_aura_tasks(unit, template, aura: dict, aims) -> None:
+def aura_string(dat: DatFile, civ_index: int, aura: dict) -> int:
+    """A string id for this aura's hover text, written by every build route
+    (apply_civ_with_overrides moves it into extra_unit_strings)."""
+    import custom_bonus
+    sid = _editor_sid(dat)
+    text = custom_bonus.aura_tooltip(aura)
+    _OWN_STRING_NAMES[sid] = text
+    pending = getattr(dat, "_ef_aura_strings", None)
+    if pending is None:
+        pending = dat._ef_aura_strings = {}
+    pending.setdefault(civ_index, []).append({"sid": sid, "name": text})
+    return sid
+
+
+def add_aura_tasks(unit, template, aura: dict, aims, sid: int | None = None) -> None:
     """Append one aura task per aim to `unit` (custom_bonus.norm_aura's
-    shape): its stat, amount, range and whose units it reaches.  Doesn't
-    touch the switch (Combat Ability bit 32)."""
+    shape): its stat, amount, range and whose units it reaches; the first
+    carries the panel button (its icon, and `sid`'s text).  Doesn't touch the
+    switch (Combat Ability bit 32)."""
     import custom_bonus
     enemy = aura.get("who") == "enemy"
     value, mult = custom_bonus.aura_task_value(aura["stat"], float(aura["value"]), enemy)
+    icon = custom_bonus.AURA_STATS[aura["stat"]].get("icon", 0)
     tasks = unit.bird.tasks
-    for cls, uid in aims:
+    for k, (cls, uid) in enumerate(aims):
         t = deepcopy(template)
+        shown = k == 0 and sid is not None
+        t.gather_type = icon if shown else 0
+        t.wwise_resource_gathering_sound_id = t.wwise_resource_deposit_sound_id = sid if shown else 0
         t.id = len(tasks)
         t.class_id, t.unit_id = cls, uid
         t.work_value_1 = value
@@ -4808,6 +4832,7 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
             reg[key] = []
             return []
         aims = aura_aims(target, line_of, resolve)
+        sid = aura_string(dat, civ_index, eff) if aims and ids else None
         out = []
         cleared = getattr(dat, "_ef_aura_cleared", None)
         if cleared is None:
@@ -4822,7 +4847,7 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
             if (civ_index, uid) not in cleared:
                 drop_dormant_auras(units[uid])
             cleared.add((civ_index, uid))
-            add_aura_tasks(units[uid], template, eff, aims)
+            add_aura_tasks(units[uid], template, eff, aims, sid)
             ca = (int(units[uid].type_50.break_off_combat or 0) | custom_bonus._AURA_BIT) & ~_SELF_AURA_BIT
             out.append((uid, ca))
         reg[key] = out

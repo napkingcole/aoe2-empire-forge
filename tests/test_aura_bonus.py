@@ -260,6 +260,40 @@ pop = sorted({int(c.a) for t in techs for c in dat.effects[t.effect_id].effect_c
               if c.type == 4 and int(c.c) == 21 and int(c.a) in TC_PARTS})
 check("population space: on the Town Center only, not each part", not pop, pop)
 
+print("\n=== the aura's button in the unit panel ===")
+# gather_type = the icon, the two Wwise sound fields = the hover text's string
+# id, on the aura's first task only (the game's twin tasks carry 0).  Copied
+# from the Caravanserai as they were, every aura showed its speed foot and
+# "Nearby Trade units move faster and regenerate health".
+cara_ids = {t.wwise_resource_gathering_sound_id for t in auras(1754)} - {0}
+dat = load_dat(str(dat_path))
+d2 = {**draft, "custom_bonuses": [card([{**AURA, "stat": "regen", "value": 20, "range": 8}], target=TC71),
+                                  card([{**AURA, "stat": "regen", "value": 20, "affects": "military"}],
+                                       target=TC71)]}
+with contextlib.redirect_stdout(io.StringIO()):
+    r, uu = apply_civ_with_overrides(dat, _draft_to_civ_def(d2), 1, d2)
+strings = {e["sid"]: e["name"] for e in r["bonus_results"].get("extra_unit_strings", [])}
+tc_tasks = [t for t in dat.civs[1].units[71].bird.tasks if t.action_type == 155]
+shown = [t for t in tc_tasks if t.wwise_resource_gathering_sound_id]
+check("Town Center: one button per card (two), not one per task",
+      len(shown) == 2 and len(tc_tasks) > 2, (len(shown), len(tc_tasks)))
+check("...the healing icon (21), as Liu Bei's and the Bimaristan's", all(t.gather_type == 21 for t in shown),
+      [t.gather_type for t in shown])
+check("...the other tasks carry no icon and no text",
+      all(t.gather_type == 0 and t.wwise_resource_deposit_sound_id == 0 for t in tc_tasks if t not in shown))
+check("...never the Caravanserai's text", not {t.wwise_resource_gathering_sound_id for t in tc_tasks} & cara_ids)
+texts = [strings.get(t.wwise_resource_gathering_sound_id) for t in shown]
+check("...each text written with the build's strings, as the game words its own",
+      texts == ["<b>Aura<b>\\nNearby Villagers: +20 HP regeneration per minute (range 8).",
+                "<b>Aura<b>\\nNearby Military units: +20 HP regeneration per minute (range 8)."]
+      and all(t.wwise_resource_deposit_sound_id == t.wwise_resource_gathering_sound_id for t in shown), texts)
+u = dat.civs[1].units[uu["unit_id"]]
+ut = [t for t in u.bird.tasks if t.action_type == 155 and t.wwise_resource_gathering_sound_id]
+check("the unique unit's camel aura: the speed icon (23) and its own text",
+      [t.gather_type for t in ut] == [23] and "+10% movement speed" in (strings.get(
+          ut[0].wwise_resource_gathering_sound_id) or "") if ut else False,
+      [(t.gather_type, strings.get(t.wwise_resource_gathering_sound_id)) for t in ut])
+
 print()
 print("FAIL" if failures else "PASS", f"({failures} failure(s))")
 sys.exit(1 if failures else 0)

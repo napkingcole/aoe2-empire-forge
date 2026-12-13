@@ -152,6 +152,8 @@ def verify(dat_path: Path, qa: list) -> int:
             for uid in {s.get("unit_id"), s.get("elite_id")} - {None}:
                 tasks = [t.unit_id for t in U[uid].bird.tasks if t.action_type in (101, 106)]
                 ok(f"unit {uid} builds Watch Towers", tasks and all(t == WATCH_TOWER for t in tasks), tasks)
+                ok(f"unit {uid}'s build button is the Watch Tower", U[uid].trait & 4 and U[uid].nothing == WATCH_TOWER,
+                   (U[uid].trait, U[uid].nothing))
             ok("no Elite Keshik", r.get("km_uu_elite_tech_id") in off)
         for w in r.get("warnings") or []:
             print(f"       warning: {w}")

@@ -497,7 +497,7 @@ def _apply_uu_overrides(dat, slot: int, uu_info: dict | None, draft: dict,
     aura = custom_bonus.norm_aura(flags.get("aura"))
     if aura:
         from civ_appender import (_aura_template, _custom_bonus_resolver, add_aura_tasks, aura_aims,
-                                  drop_dormant_auras)
+                                  aura_string, drop_dormant_auras)
         template = _aura_template(dat)
         line_of, resolve = _custom_bonus_resolver(dat, slot, draft)
         aims = aura_aims(custom_bonus._aura_target(aura["affects"]), line_of, resolve)
@@ -509,6 +509,7 @@ def _apply_uu_overrides(dat, slot: int, uu_info: dict | None, draft: dict,
             cleared = getattr(dat, "_ef_aura_cleared", None)
             if cleared is None:
                 cleared = dat._ef_aura_cleared = set()
+            sid = aura_string(dat, slot, aura)
             for uid in dict.fromkeys(x for x in (base_id, elite_id) if x is not None):
                 u = _unit(uid)
                 if not (u and u.type_50 and u.bird):
@@ -516,7 +517,7 @@ def _apply_uu_overrides(dat, slot: int, uu_info: dict | None, draft: dict,
                 if (slot, uid) not in cleared:
                     drop_dormant_auras(u)
                     cleared.add((slot, uid))
-                add_aura_tasks(u, template, aura, aims)
+                add_aura_tasks(u, template, aura, aims, sid)
                 u.type_50.break_off_combat = int(u.type_50.break_off_combat or 0) | custom_bonus._AURA_BIT
             print(f"       Unique unit aura: {custom_bonus.aura_text(aura)}")
 
@@ -1053,7 +1054,13 @@ _HP_MODIFIER_TEMPLATE = 2612                 # the War Dog
 # A unit that builds one building names it in its own tasks — the Serjeant's
 # Build (101) and Repair (106) both name the Donjon (1665); the Donjon lists
 # only the Villager as its builder.  Villagers build by class, not by id.
+# The button is the unit's trait: bit 4 ("builds") with the building in
+# unit.nothing (the trait piece) — the Serjeant 4/1665, the Champi 20/598.
+# The game shows it at slot 15 only while the civ can build that building
+# (qa_36 probe: tasks retargeted, piece left alone = the old building's
+# button, or none for a civ without it).
 _BUILD_TASKS = (101, 106)
+_TRAIT_BUILDS = 4
 
 
 def own_building(u) -> int | None:
@@ -1065,14 +1072,15 @@ def own_building(u) -> int | None:
 
 def write_builds(u, building: int, units) -> bool:
     """Builder unit `u` puts up `building` instead of its own (#194): its build
-    and repair tasks retargeted.  Inferred from the DAT, not seen in game:
-    the button should be the building's own (its train location's)."""
+    and repair tasks retargeted, and its trait piece, which is the button."""
     old = own_building(u)
     if old is None or not 0 <= building < len(units) or units[building] is None or units[building].type != 80:
         return False
     for t in u.bird.tasks:
         if t.action_type in _BUILD_TASKS and t.unit_id == old:
             t.unit_id = building
+    u.trait |= _TRAIT_BUILDS
+    u.nothing = building
     return True
 
 
@@ -2314,4 +2322,8 @@ def apply_civ_with_overrides(dat, civ_def: dict, slot: int,
     _apply_unit_names(dat, slot, overrides, civ_result, uu_info)
     from civ_appender import refresh_mercenary_unit
     refresh_mercenary_unit(dat, slot)       # after the unique unit's look, stats and name (#142)
+    # The auras' hover texts (civ_appender.aura_string), into the strings
+    # every route writes.
+    auras = (getattr(dat, "_ef_aura_strings", None) or {}).pop(slot, [])
+    civ_result.setdefault("bonus_results", {}).setdefault("extra_unit_strings", []).extend(auras)
     return civ_result, uu_info
