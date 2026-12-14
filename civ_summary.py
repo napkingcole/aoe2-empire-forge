@@ -190,10 +190,11 @@ def _tech_tree(tree: tuple, techtree: dict) -> dict:
 
 # A unit edit's numbers as the card says them (#153), in the panel's order.
 _EDIT_ROWS = (("hp", "HP"), ("attack", "Attack"), ("melee", "Melee armor"), ("pierce", "Pierce armor"),
-              ("range", "Range"), ("min_range", "Min range"), ("reload", "Reload"),
+              ("range", "Range"), ("min_range", "Min range"), ("accuracy", "Accuracy"),
+              ("proj_speed", "Projectile speed"), ("injured_bonus", "Vs injured"), ("reload", "Reload"),
               ("attack_delay", "Attack delay"), ("speed", "Speed"), ("los", "Line of sight"),
               ("train", "Train time"), ("pop", "Population"), ("reflect", "Reflects"))
-_EDIT_UNIT = {"reload": "s", "attack_delay": "s", "train": "s", "reflect": "% melee"}
+_EDIT_UNIT = {"reload": "s", "attack_delay": "s", "train": "s", "reflect": "% melee", "accuracy": "%"}
 _DEFAULT_SCOUT = 448
 _AGES = ("Dark", "Feudal", "Castle", "Imperial")
 

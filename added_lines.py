@@ -397,16 +397,16 @@ def real_units(dat, building: int | None, catalog: list[dict]) -> list[dict]:
 def real_replacements(dat, catalog: list[dict]) -> list[dict]:
     """The game's own units that take a line's place (civ_appender.
     LINE_REPLACEMENTS): the Savar for the Paladin, the Scythian Horse Archer
-    for the Cavalry Archer line, and the Dock's siege ship variants for the
-    Cannon Galleon (SIEGE_SHIP_REPLACEMENTS, no card behind them).  The tree
+    for the Cavalry Archer line (the Dock's siege ship variants are nodes of
+    their own since 2.8.0, not replacements).  The tree
     draws the unit on the replaced node, and offers it from that node's
     "Replace" and from the "+" under the unit before it.  [{card, base, units,
     replaces, line, building, name, names, icons, source: "real"}]"""
-    from civ_appender import LINE_REPLACEMENTS, SIEGE_SHIP_REPLACEMENTS, unit_label
+    from civ_appender import LINE_REPLACEMENTS, unit_label
     rows = {r["id"]: r for r in catalog if not r.get("skin")}   # a Chronicles version shares its id (#145)
     name = lambda u: (rows.get(u) or {}).get("name") or unit_label(dat, 0, u).split(" (", 1)[-1][:-1]  # noqa: E731
     out = []
-    for bid, spec in {**LINE_REPLACEMENTS, **SIEGE_SHIP_REPLACEMENTS}.items():
+    for bid, spec in LINE_REPLACEMENTS.items():
         units = list(spec["units"])
         u = dat.civs[0].units[units[0]]
         if u is None or u.creatable is None or not u.creatable.train_locations:
@@ -625,6 +625,9 @@ def _upgrades_into_absent(dat, tech, present: set[int]) -> bool:
     return bool(ups) and not any(int(c.b) in present or int(c.a) in present for c in ups)
 
 
+_KREPOST, _DONJON = 1251, 1665
+
+
 def _occupied(dat, civ_index: int, civ_def: dict, building: int) -> set[int]:
     """Buttons the civ already uses at `building`: its units' and the techs it
     can research there.  A tech the tree page draws counts only when the tree
@@ -645,6 +648,11 @@ def _occupied(dat, civ_index: int, civ_def: dict, building: int) -> set[int]:
         u = units[uid] if 0 <= uid < len(units) else None
         if u is not None and u.creatable is not None:
             used |= {tl.button_id for tl in u.creatable.train_locations if tl.unit_id == building}
+    # The Krepost's and Donjon's unique units arrive after the lines
+    # (civ_appender._castle_twins copies the Castle's buttons): keep theirs free.
+    if building in (_KREPOST, _DONJON):
+        from civ_appender import SECOND_UU_BUTTON
+        used |= {1, SECOND_UU_BUTTON}
     tt = dat.effects[dat.civs[civ_index].tech_tree_id]
     disabled = {int(c.d) for c in tt.effect_commands if c.type == 102}
     drawn, tree = _editor_nodes()["techs"], _tree_tech_ids(civ_def)
@@ -791,8 +799,8 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
     if not hasattr(dat, "_ef_added_units"):
         dat._ef_added_units = {}
     added_units = dat._ef_added_units.setdefault(civ_index, set())
-    from civ_appender import _tree_building_ids
-    have = _tree_building_ids(civ_def)
+    from civ_appender import tree_trains_at
+    have = tree_trains_at(civ_def)
     replaced: dict[int, tuple[int, list]] = {}      # vanilla unit -> (ours, its techs)
     # The Castle takes one extra unit beside its unique unit (the user,
     # 2026-11-13): a second unique unit, or one line added here.
@@ -1056,6 +1064,12 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
             u.creatable.hero_mode = 0
             before = read_unit_stats(u, dat.graphics)
             _write_edits(u, edits, dat.graphics)
+            if "proj_speed" in edits:                        # #181
+                from civ_overrides import write_projectile_speed
+                write_projectile_speed(dat, civ_index, u, edits["proj_speed"])
+            if "injured_bonus" in edits:                     # #193
+                from civ_overrides import write_injured_bonus
+                write_injured_bonus(dat, u, edits["injured_bonus"])
             if edits.get("age_gains"):                       # +X per age reached (#160)
                 from civ_overrides import write_age_gains
                 write_age_gains(dat, civ_index, [uid] + ([form_of[uid]] if uid in form_of else []),
@@ -1107,9 +1121,10 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
                 warnings.append(f"{names[n]}: no {wear_civ} civ in this game to take its look from — kept its own")
             elif wear is not None:
                 if appearance_ok(lu[wear], u):
-                    copy_unit_look(lu[wear], u, dat.graphics)
+                    keep = bool(line.get("keep_projectile"))         # #200
+                    copy_unit_look(lu[wear], u, dat.graphics, keep)
                     if fu is not None and appearance_ok(lu[form_look(lu, wear)], fu):
-                        copy_unit_look(lu[form_look(lu, wear)], fu, dat.graphics)
+                        copy_unit_look(lu[form_look(lu, wear)], fu, dat.graphics, keep)
                 else:
                     warnings.append(f"{names[n]}: {unit_label(dat, 0, wear)}'s look doesn't fit "
                                     "(not the same kind and size) — kept its own")
@@ -1291,7 +1306,7 @@ def apply_also_train_at(dat, civ_index: int, civ_def: dict, warnings: list) -> l
     there for everyone.  Before the added lines, so an upgrade added after
     the Paladin trains wherever it does.  Returns
     [{unit, units, building, button, as_monk}]."""
-    from civ_appender import _civ_present_units, _grid_hotkeys, _tree_building_ids, unit_label
+    from civ_appender import _civ_present_units, _grid_hotkeys, tree_trains_at, unit_label
     from civ_overrides import _descendants, unit_forms, upgrade_successors
     from civ_schema import norm_unit_edits
     edits = {int(k): e for k, e in norm_unit_edits(civ_def.get("unit_edits")).items() if e.get("also_at")}
@@ -1299,7 +1314,7 @@ def apply_also_train_at(dat, civ_index: int, civ_def: dict, warnings: list) -> l
         return []
     units = dat.civs[civ_index].units
     present = _civ_present_units(civ_def, dat, civ_index)
-    have, grid, succ = _tree_building_ids(civ_def), _grid_hotkeys(dat), upgrade_successors(dat)
+    have, grid, succ = tree_trains_at(civ_def), _grid_hotkeys(dat), upgrade_successors(dat)
     used_by_building: dict[int, set[int]] = {}
     out = []
     for uid, e in sorted(edits.items()):

@@ -239,14 +239,18 @@ _RES_COST = {"food": 103, "wood": 104, "gold": 105, "stone": 106}
 #   armour         116 melee, 117 pierce — no table names them; the Sparabara
 #                  gives nearby units +2 on 117, the Hoplite phalanx 116
 #                  (inferred, so check in game)
+# "icon" is the aura's button in the unit panel (the task's gather_type), as
+# the game's own auras set it: 19 armour (Clever Tactics), 21 healing (Liu
+# Bei, Bimaristan), 22 attack speed (Cao Cao), 23 speed (Sun Jian, the
+# Caravanserai).  The game has none for work rate or attack (20 is range).
 AURA_STATS: dict[str, dict] = {
     "work_rate":    {"label": "work rate",           "attr": 13,  "pct": True, "max": 100},
-    "speed":        {"label": "movement speed",      "attr": 5,   "pct": True, "max": 100},
-    "attack_speed": {"label": "attack speed",        "attr": 10,  "pct": True, "max": 100},
-    "regen":        {"label": "HP regeneration per minute", "attr": 109, "max": 300},
+    "speed":        {"label": "movement speed",      "attr": 5,   "pct": True, "max": 100, "icon": 23},
+    "attack_speed": {"label": "attack speed",        "attr": 10,  "pct": True, "max": 100, "icon": 22},
+    "regen":        {"label": "HP regeneration per minute", "attr": 109, "max": 300, "icon": 21},
     "attack":       {"label": "attack",              "attr": 9,   "max": 20},
-    "melee_armor":  {"label": "melee armor",         "attr": 116, "max": 20},
-    "pierce_armor": {"label": "pierce armor",        "attr": 117, "max": 20},
+    "melee_armor":  {"label": "melee armor",         "attr": 116, "max": 20, "icon": 19},
+    "pierce_armor": {"label": "pierce armor",        "attr": 117, "max": 20, "icon": 19},
 }
 AURA_RANGE = (1, 20, 8)          # min, max, default — the game's run 3 to 16
 
@@ -386,6 +390,18 @@ def aura_text(a: dict) -> str:
     return f"gives nearby {_aura_affects_label(a['affects'])} +{amount} {st['label']} (range {a['range']})"
 
 
+def aura_tooltip(a: dict) -> str:
+    """The aura button's hover in the unit panel, in the game's shape: a bold
+    name, then what it does ("<b>Protector of the People<b>\\nNearby units
+    regenerate hitpoints.")."""
+    st = AURA_STATS[a["stat"]]
+    amount = f"{_fmt_num(a['value'])}{'%' if st.get('pct') else ''}"
+    whose = "enemy " if a.get("who") == "enemy" else ""
+    sign = "-" if whose else "+"
+    return (f"<b>Aura<b>\\nNearby {whose}{_aura_affects_label(a['affects'])}: {sign}{amount} "
+            f"{st['label']} (range {_fmt_num(a['range'])}).")
+
+
 def _aura_target(affects: str) -> dict | None:
     if affects.startswith("job:"):
         return {"type": "job", "id": affects[4:]} if affects[4:] in JOBS else None
@@ -460,7 +476,17 @@ ATTRS: dict[str, dict] = {
     # Conscription, Chivalry, Perfusion and the Goths', Huns' and Britons' team
     # bonuses write it, on every age form of the building.
     "work_rate":     {"label": "work rate",        "ops": ("mul",),       "fields": [13],        "kinds": ("unit", "job", "building")},
-    "carry":         {"label": "carry capacity",   "ops": ("add",),       "fields": [14],        "kinds": ("unit", "job")},
+    # +N or +N% (#188): a percentage keeps its worth after Wheelbarrow and
+    # Hand Cart, which multiply (x1.27, x1.5), as the Spartans' x1.1 does.
+    "carry":         {"label": "carry capacity",   "ops": ("add", "mul"), "fields": [14],        "kinds": ("unit", "job")},
+    # Food in a Farm (#191): player resources, not a unit field.  36 is a
+    # farm's food and 69 the multiplier on what Horse Collar, Heavy Plow and
+    # Crop Rotation add (they add 75/125/175 x resource 69); 237 is the
+    # Folwark's tenth, refreshed after every change as those techs do.  A
+    # percentage is the Chinese team bonus exactly (effect 240), Pastures (288)
+    # included; a flat amount is the farm techs' add.  Farms only (FARM_FOOD).
+    "farm_food":     {"label": "farm food",        "ops": ("add", "mul"), "fields": [],          "kinds": ("building",),
+                      "max": 1000},
     "garrison":      {"label": "garrison space",   "ops": ("add",),       "fields": [2],         "kinds": ("unit", "building")},
     # Population a building supports (#64): attribute 21, the amount of its
     # first resource storage — vanilla's "Houses +5 pop" and Chinese "Town
@@ -558,7 +584,23 @@ ATTRS: dict[str, dict] = {
     "convert_time":  {"label": "monk conversion time", "ops": ("add",), "max": 10, "kinds": ("civ",)},
     "convert_resist": {"label": "conversion resistance", "ops": ("add",), "positive": True, "max": 10,
                        "kinds": ("civ",)},
+    # High ground (#168), player-wide as the game's own are — no per-unit
+    # field exists, and nothing changes speed with elevation.  Resource 211
+    # adds to the x1.25 damage from higher ground (Tatars +0.25, card 95);
+    # 273 is damage taken when attacked from lower ground (Georgians -0.15,
+    # card 320); 272 damage taken from higher ground (Macedonians -0.1).
+    "high_ground_attack":  {"label": "damage from higher ground", "ops": ("add",), "positive": True, "max": 100,
+                            "pct": True, "kinds": ("civ",)},
+    "high_ground_defense": {"label": "less damage taken on higher ground", "ops": ("add",), "positive": True,
+                            "max": 90, "pct": True, "kinds": ("civ",)},
+    "low_ground_defense":  {"label": "less damage taken from higher ground", "ops": ("add",), "positive": True,
+                            "max": 90, "pct": True, "kinds": ("civ",)},
 }
+# Attribute -> (resource, sign): what a high-ground card adds, in fractions.
+_ELEVATION_RES = {"high_ground_attack": (211, 1), "high_ground_defense": (273, -1), "low_ground_defense": (272, -1)}
+_ELEVATION_TEXT = {"high_ground_attack": "Units deal +{n}% damage from higher ground",
+                   "high_ground_defense": "Units take -{n}% damage when on higher ground",
+                   "low_ground_defense": "Units take -{n}% damage from enemies on higher ground"}
 
 CIV_RESOURCES = ("food", "wood", "stone", "gold", "each")
 _RES_INDEX = {"food": 0, "wood": 1, "stone": 2, "gold": 3}
@@ -569,6 +611,44 @@ _TC_SPAWN, _TC_EXISTS = 639, 307       # "Town Center Spawn", "Shadow TC Annex" 
 # Imperial Age" does.  Absent = from the start.
 CIV_AGES = {101: "Feudal", 102: "Castle", 103: "Imperial"}
 _POP_CAP_RESOURCE = 32
+# Farm food (#191): what a target must be, and the resources it writes.
+FARM_FOOD_UNITS = frozenset({50, 1187})                  # Farm, Rice Farm
+_FARMISH = frozenset(GROUPS["farms"]["buildings"])      # ...and the rest of the Farms group
+_FARM_FOOD, _FARM_FOOD_MULT, _FOLWARK_SHARE, _PASTURE_FOOD = 36, 69, 237, 288
+
+
+def farm_food_ok(ids) -> bool:
+    """Farm food fits a target of farms: a Farm or Rice Farm among them, and
+    nothing that isn't a farm (a Fish Trap's food is another resource)."""
+    ids = set(ids)
+    return bool(ids & FARM_FOOD_UNITS) and ids <= _FARMISH
+
+
+def _building_ids(targets) -> set[int]:
+    """The building ids a card's targets name; -1 for a class-wide group,
+    which reaches more than its list."""
+    out: set[int] = set()
+    for t in targets:
+        if t["type"] == "group":
+            g = GROUPS.get(t["id"]) or {}
+            out |= set(g.get("buildings", ())) | ({-1} if g.get("classes") else set())
+        elif t["type"] == "unit":
+            out.add(int(t["id"]))
+        else:
+            out.add(-1)
+    return out
+
+
+def farm_food_commands(eff: dict) -> list:
+    v = float(eff["value"])
+    if eff["op"] == "mul":
+        m = 1 + v / 100
+        cmds = [EffectCommand(type=EC_RESOURCE, a=_FARM_FOOD, b=0, c=_FARM_FOOD, d=m),
+                EffectCommand(type=EC_RESOURCE, a=_PASTURE_FOOD, b=0, c=_PASTURE_FOOD, d=m),
+                EffectCommand(type=6, a=_FARM_FOOD_MULT, b=-1, c=-1, d=m)]
+    else:
+        cmds = [EffectCommand(type=EC_RESOURCE, a=_FARM_FOOD, b=1, c=-1, d=v)]
+    return cmds + [EffectCommand(type=EC_RESOURCE, a=_FOLWARK_SHARE, b=0, c=_FARM_FOOD, d=0.1)]
 
 # ── When a card takes effect ─────────────────────────────────────────────────
 # card["when"], optional — absent = from the start, as every card before it:
@@ -851,6 +931,7 @@ def allowed_attrs(dat, entries: list[tuple[str, str, int]]) -> dict[str, list[st
     def allowed(kind, ids) -> list[str]:
         us = [(u, i) for i in ids if (u := real(i)) is not None] if ids is not None else None
         return [k for k, a in ATTRS.items() if kind in a["kinds"]
+                and (k != "farm_food" or (ids is not None and farm_food_ok(ids)))
                 and (k not in _CAPABLE or us is None or any(capable(k, kind, u, i) for u, i in us))]
 
     out = {key: allowed(kind, with_forms(set(tid) if isinstance(tid, (set, frozenset, list, tuple))
@@ -1029,6 +1110,8 @@ def _norm_card(raw) -> dict | None:
     norm_eff = _norm_stepped_effect if when.get("steps") else _norm_effect
     effects = [e for e in (norm_eff(x) for x in (raw.get("effects") or []))
                if e and kinds <= set(ATTRS[e["attr"]]["kinds"])]
+    if any(e["attr"] == "farm_food" for e in effects) and not farm_food_ok(_building_ids(targets)):
+        effects = [e for e in effects if e["attr"] != "farm_food"]     # farms only (#191)
     # A replaced cost: one effect per resource (the last wins), at most
     # _COST_SET_MAX, and not on a card that grows — "costs 60 food" has no
     # running total to step.  A generating building does grow: each age adds
@@ -1441,6 +1524,8 @@ def _civ_effect_text(eff: dict, age, building: bool = False) -> str:
         what = "of each resource" if eff.get("resource") == "each" else eff.get("resource", "gold")
         when = f" on reaching the {era} Age" if era else "" if building else " at the start"
         return f"{num} {what}{when}"
+    if eff["attr"] in _ELEVATION_TEXT:
+        return _ELEVATION_TEXT[eff["attr"]].format(n=_fmt_num(abs(v))) + (f" from the {era} Age" if era else "")
     if eff["attr"] == "convert_time":
         n = abs(v)
         text = f"Monks convert {_fmt_num(n)} second{'s' if n != 1 else ''} {'faster' if v < 0 else 'slower'}"
@@ -1471,6 +1556,9 @@ def civ_steps(card: dict, resolve=None) -> list[dict]:
     for e in card["effects"]:
         if e["attr"] == "pop_cap":
             gated.append(EffectCommand(type=1, a=_POP_CAP_RESOURCE, b=1, c=-1, d=float(e["value"])))
+        elif e["attr"] in _ELEVATION_RES:
+            res, sign = _ELEVATION_RES[e["attr"]]
+            gated.append(EffectCommand(type=1, a=res, b=1, c=-1, d=sign * float(e["value"]) / 100))
         elif e["attr"] in ("convert_time", "convert_resist"):
             for r in ((176, 177) if e["attr"] == "convert_time" else (178, 179)):
                 gated.append(EffectCommand(type=1, a=r, b=1, c=-1, d=float(e["value"])))
@@ -1880,16 +1968,14 @@ def _plain_commands(card: dict, line_of, resolve=None) -> list[EffectCommand]:
             cmds.extend(EffectCommand(type=EC_SET, a=a, b=b, c=_RES_COST[eff["resource"]], d=float(eff["value"]))
                         for a, b in cost_sel)
         elif eff["attr"] == "aura":
-            # Tasks on this civ's sources (the build), then the switch: Combat
-            # Ability bit 32, ADDed as the game's own scripts do (Stronghold,
-            # Bimaristan) — and only where the unit lacks it, since adding a bit
-            # it has would carry into the next one.  Not a SET (Thracians,
-            # Delian League): a projectiles card ADDs bit 16 to the same
-            # attribute, and a SET would wipe it.
-            if resolve:
-                cmds.extend(EffectCommand(type=EC_ADD, a=uid, b=-1, c=_COMBAT_ABILITY, d=float(_AURA_BIT))
-                            for uid, _ in resolve("aura", (sel, eff))
-                            if resolve("ability_bit", (uid, _AURA_BIT, eff)))
+            # Tasks on this civ's sources, the switch (bit 32) in the units
+            # (the build), then the gates, as Ends of the World and Agoge set
+            # theirs (#201, civ_appender._aura_gate): the card's on, the aura
+            # it replaces off.
+            if resolve and resolve("aura", (sel, eff)):
+                on, off = resolve("aura_gates", (sel, eff))
+                cmds.extend(EffectCommand(type=EC_RESOURCE, a=r, b=0, c=-1, d=v)
+                            for r, v in ((on, 1.0), (off, 0.0)) if r is not None)
         elif spec.get("stinger"):
             # The same, for an on-hit effect: its task on the units (the
             # build), then Combat Ability bit 128 — what Curare's script ADDs.
@@ -1899,6 +1985,8 @@ def _plain_commands(card: dict, line_of, resolve=None) -> list[EffectCommand]:
                             if resolve("ability_bit", (uid, _STINGER_BIT, eff)))
         elif spec.get("dat_only"):
             continue                    # written onto the units by the build (dat_only_units)
+        elif eff["attr"] == "farm_food":
+            cmds.extend(farm_food_commands(eff))           # player resources (#191)
         elif eff["attr"] == "trickle":
             # The buildings get a generate task scaled by a civ resource of its
             # own; this card adds its rate to that resource (an add, so two

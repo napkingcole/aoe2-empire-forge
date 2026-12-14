@@ -276,7 +276,12 @@ MONASTERY_SKIN_OPTIONS: list[dict] = [
     {"value": 26, "label": "West African",     "example": "Malians"},
     {"value": 15, "label": "Mesoamerican",     "example": "Aztecs, Mayans"},
     {"value": 21, "label": "Andean",           "example": "Incas, Muisca, Mapuche, Tupi"},
+    # Scenario buildings on the Monastery's 3x3 (#198), as the Priest is a Monk
+    # look: value is the unit id, past the civs (SCENARIO_MONASTERY_SKINS).
+    {"value": 1712, "label": "Pagan Shrine",   "example": "scenario editor", "scenario": True},
+    {"value": 1264, "label": "Shrine",         "example": "scenario editor", "scenario": True},
 ]
+SCENARIO_MONASTERY_SKINS = frozenset(o["value"] for o in MONASTERY_SKIN_OPTIONS if o.get("scenario"))
 
 
 # A destroyed building leaves its rubble: a separate unit (its dead_unit_id,
@@ -302,6 +307,35 @@ def _copy_rubble(src_units, dst_units, building_ids, skip=frozenset()) -> None:
         r_dst.standing_graphic = r_src.standing_graphic
         r_dst.dying_graphic    = r_src.dying_graphic
         r_dst.undead_graphic   = r_src.undead_graphic
+
+
+def _copy_scenario_monastery_skin(dat: DatFile, unit_id: int, dst_civ) -> bool:
+    """A scenario building's art on the four Monastery units (#198): the
+    Pagan Shrine and Shrine stand on the Monastery's 3x3 with its box.  Its
+    graphics only, every age alike (the shrine has one look); the Monastery
+    keeps its own building data — garrison, sounds, what it trains — and its
+    rubble takes the shrine's.  False when this game lacks the unit."""
+    src_units = dat.civs[0].units
+    src = src_units[unit_id] if 0 <= unit_id < len(src_units) else None
+    if src is None or src.type != 80:
+        return False
+    for i in _MONASTERY_SKIN_UNITS:
+        dst = dst_civ.units[i] if i < len(dst_civ.units) else None
+        if dst is None:
+            continue
+        dst.standing_graphic = src.standing_graphic
+        dst.dying_graphic    = src.dying_graphic
+        dst.undead_graphic   = src.undead_graphic
+        dst.damage_graphics  = deepcopy(src.damage_graphics)
+        if src.building is not None and dst.building is not None:
+            for f in ("construction_graphic_id", "snow_graphic_id", "destruction_graphic_id",
+                      "destruction_rubble_graphic_id", "researching_graphic", "research_completed_graphic"):
+                setattr(dst.building, f, getattr(src.building, f))
+    rubble = src_units[src.dead_unit_id] if 0 <= src.dead_unit_id < len(src_units) else None
+    mine = dst_civ.units[_MONASTERY_RUBBLE] if _MONASTERY_RUBBLE < len(dst_civ.units) else None
+    if rubble is not None and mine is not None:
+        mine.standing_graphic, mine.dying_graphic = rubble.standing_graphic, rubble.dying_graphic
+    return True
 
 
 def _copy_monastery_skin(src_civ, dst_civ) -> None:
@@ -1442,24 +1476,25 @@ _PROTECTED_UNITS     = {83}              # Villager
 _UPGRADE_ONLY_BUILDINGS = {
     1734: {"from": (68,), "bonus_ids": {280}},   # Folwark ← Mill
     1806: {"from": (104,), "bonus_ids": {316}},  # Fortified Church ← Monastery (#171)
+    1189: {"from": (45,), "bonus_ids": set()},   # Harbor ← Dock (2.8.0, _apply_harbor)
 }
 
-# Civ-unique buildings we do NOT know how to grant.  Each belongs to one vanilla
-# civ and is gated on a civ-specific make-avail tech that apply_civ nullifies
-# when it takes the slot over, so the DAT correctly refuses them — but
-# _patch_per_civ_techtree would still light the node up in the F2 viewer,
-# advertising a building that can never be built (issue #31: a civ replacing the
-# Portuguese "got" a Feitoria it could not place).
-#
-# Deliberately NOT here: Krepost (1251) comes from bonus 93, and Settlement
-# (2556) / Folwark (1734) / Mule Cart (1808) are wired up by Step 5b of
-# _apply_tree_wiring.  Those four really do work from the tree.
-UNSUPPORTED_UNIQUE_BUILDINGS = {
-    1021,  # Feitoria         — Portuguese
-    1189,  # Harbor           — Malay
-    1665,  # Donjon           — Sicilians
-    1754,  # Caravanserai     — Hindustanis, Persians
+# Civ-unique buildings the tree holds (2.8.0, the user 2026-12-12).  Each is
+# the card that built it before: a tree holding the building builds the card,
+# derived in get_civ_bonuses as the Pasture's and the Fortified Church's are,
+# and the card retires into the tree (retired_cards.BUILDING_CARDS).  The
+# Harbor has no card; _apply_harbor builds it.
+TREE_BUILDING_CARDS: dict[int, int] = {
+    1021: 68,    # Feitoria (Imperial Age), the Portuguese tech 570
+    1754: 287,   # Caravanserai (Imperial Age), the Hindustanis' 518
+    1251: 93,    # Krepost, the Bulgarians' 695
+    1665: 109,   # Donjon, the Sicilians' 775
 }
+# Civ-unique buildings we do NOT know how to grant, dropped from a tree rather
+# than half-honoured (issue #31: a civ replacing the Portuguese "got" a
+# Feitoria it could not place).  Empty since 2.8.0: every one the tree offers
+# is granted.  Kept as the guard for the next one.
+UNSUPPORTED_UNIQUE_BUILDINGS: frozenset[int] = frozenset()
 # The Pasture (#162) is the Farm's variant in the tree: a tree holding it
 # builds bonus 356 (get_civ_bonuses), with the Khitan Mill upgrades in place of
 # the farm ones.  Card 356 itself is hidden and moves into the tree
@@ -1907,11 +1942,13 @@ def _apply_tree_wiring(dat: DatFile, civ_index: int, civ_def: dict,
             for _c in dat.effects[_t.effect_id].effect_commands:
                 if _c.type == EC_UPGRADE and _c.a >= 0 and _c.b >= 0:
                     _auto_up.setdefault(int(_c.a), set()).add(int(_c.b))
+    _direct = {t: set(us) for t, us in _enables.items()}
     for _us in _enables.values():
         _us |= {b for a in list(_us) for b in _auto_up.get(a, ())}
 
     _extra_disable: set[int] = set()
     _forced_off:    list[int] = []
+    _partial: dict[int, set[int]] = {}      # shared make-avail tech -> unticked units it enables
     for _uid in sorted(_unticked):
         _makers = [t for t, us in _enables.items() if _uid in us]
         # Only techs whose entire enable set is unticked — a tech shared with a
@@ -1920,6 +1957,17 @@ def _apply_tree_wiring(dat: DatFile, civ_index: int, civ_def: dict,
                  if not (_enables[t] & _tree_all) and t not in _PROTECTED_TECHS]
         if _safe:
             _extra_disable.update(_safe)
+        elif _makers:
+            # ...but not as it is: "Wall 2 (make avail)" (189) enables the Stone
+            # Wall AND the Gate, so a tree keeping gates kept Stone Walls too
+            # (#176); the Palisade Wall and Palisade Gate share 523 the same way.
+            # Those are the only two shared pairs among the editor's nodes.
+            # Not when the kept unit IS this one upgraded with no click: the
+            # Camel Rider arrives as a Camel Scout (#110), so 235 stays whole.
+            for t in _makers:
+                if dat.techs[t].civ == -1 and t not in _PROTECTED_TECHS \
+                        and _uid in _direct.get(t, ()) and not (_auto_up.get(_uid, set()) & _tree_all):
+                    _partial.setdefault(t, set()).add(_uid)
         elif not _makers:
             # No make-avail tech anywhere → the enabled flag is the only lever.
             try:
@@ -1929,6 +1977,22 @@ def _apply_tree_wiring(dat: DatFile, civ_index: int, civ_def: dict,
             if u is not None and u.enabled:
                 u.enabled = 0
                 _forced_off.append(_uid)
+
+    # A shared make-avail tech goes off for this civ, and a private copy
+    # enables only what the tree keeps (the shape of the "Also needs" copy,
+    # civ_overrides; a type=102 can't take one unit out of a tech).
+    for _tid, _drop in sorted(_partial.items()):
+        _src = dat.techs[_tid]
+        _cmds = [deepcopy(c) for c in dat.effects[_src.effect_id].effect_commands
+                 if not (_is_enable(c) and int(c.a) in _drop)]
+        dat.effects.append(Effect(name=f"{_src.name}, {dat.civs[civ_index].name} tree", effect_commands=_cmds))
+        _copy = shipped_tech_copy(dat, _tid, civ_index)
+        _copy.effect_id = len(dat.effects) - 1
+        _add_alt_prereq(dat, _tid, _append_tech(dat, _copy))
+        _extra_disable.add(_tid)
+        keep_enabled.discard(_tid)
+        print(f"       Unticked {unit_labels(dat, civ_index, sorted(_drop))}: "
+              f"tech {_tid} ({_src.name}) replaced by a copy without them")
 
     all_disableable |= _extra_disable
 
@@ -2885,9 +2949,7 @@ def _resolve_button_collisions(dat: DatFile, civ_index: int, civ_def: dict,
             own = tid
             if dat.techs[tid].civ != civ_index:
                 if tid not in copies:
-                    copy = deepcopy(dat.techs[tid])
-                    copy.civ = civ_index
-                    copies[tid] = _append_tech(dat, copy)
+                    copies[tid] = _append_tech(dat, shipped_tech_copy(dat, tid, civ_index))
                     # Drop the tree's unlock of the original as well as
                     # disabling it: with both a type=8 and a later type=102,
                     # the original STILL showed on page 1 (Elite Battle
@@ -2943,8 +3005,7 @@ def _allocate_tech(dat: DatFile, tech_id: int, civ_index: int,
     if src_tech.civ == -1:
         return tech_id
 
-    new_tech  = deepcopy(src_tech)
-    new_tech.civ = civ_index
+    new_tech  = shipped_tech_copy(dat, tech_id, civ_index)
 
     # Deepcopy the effect so multiplying it later cannot affect other civs.
     src_eff_id = src_tech.effect_id
@@ -3403,12 +3464,14 @@ REPLACEMENT_CARD_ALIASES = {307: 416, 314: 417, 402: 362}
 
 _BUTTON_EIGHT_SHIPS = frozenset((831, 832, 1004, 1006))   # Turtle Ship, Caravel and Elites
 
-# The Dock's siege ship variants take the Cannon Galleon line's place, as their
-# civs have them (2026-11-11; the wizard's Siege Ship picker before).  No card
-# stands behind them — a tree unit is all they need — and the F2 viewer draws
-# them from their own shipped node (build_civ._inject_regional_unit_nodes), so
-# only the tree's offer and _apply_unit_replacements read this.  All of them
-# train at Dock button 9, the Cannon Galleon's.
+# The Dock's siege ship variants (2026-11-11; the wizard's Siege Ship picker
+# before).  No card stands behind them — a tree unit is all they need — and the
+# F2 viewer draws them from their own shipped node (build_civ.
+# _inject_regional_unit_nodes).  Since 2.8.0 (the user, 2026-12-12) each is a
+# node of its own beside the Cannon Galleon, off by default, as the Rocket Cart
+# is beside the Mangonel: a tree may hold both, and the button planner puts the
+# second on page 2 (all of them train at Dock button 9).  A civ's own template
+# still comes with its variant alone, as the Byzantines field the Dromon.
 SIEGE_SHIP_REPLACEMENTS: dict[str, dict] = {
     "catapult_galleon": {"units": (2633,), "replaces": (420, 691), "line": True},
     "dromon":           {"units": (1795,), "replaces": (420, 691), "line": True},
@@ -3449,9 +3512,6 @@ def _apply_unit_replacements(units: set, civ_def: dict | None = None) -> set:
         # Archer left the Cavalry Archer in the tree, where it held button 3
         # though the card hides it (#108).
         if out & set(spec["units"]) or bid in cards:
-            out -= set(spec["replaces"])
-    for spec in SIEGE_SHIP_REPLACEMENTS.values():
-        if out & set(spec["units"]):
             out -= set(spec["replaces"])
     return out
 
@@ -4310,8 +4370,13 @@ def _upgrade_line(neighbours: dict[int, set[int]], unit_id: int) -> set[int]:
 # multiply, 2 = circular, 4 = show the range, 32 = the advanced range
 # indicator (UGC xsAddAura constants); target_diplomacy 1 = your own units.
 # Ours are 2+4+32 as the Three Kingdoms heroes' (39 with multiply): without 2
-# the range is the Caravanserai's square box, and it reads "Caravanserai" in
-# game (qa_32, 2026-12-02).
+# the range is the Caravanserai's square box (qa_32, 2026-12-02).
+# The aura's button in the unit panel: gather_type is its icon
+# (custom_bonus.AURA_STATS "icon") and the two Wwise sound fields hold its
+# hover text's string id (XS: cTaskAttrGatheringSoundInt32 / DepositSoundInt32),
+# on the aura's FIRST task only — the game's twin tasks carry 0, or the panel
+# shows one button per task.  Copied as they were, every aura of ours showed
+# the Caravanserai's speed foot and "Nearby Trade units move faster".
 _AURA_ACTION = 155
 _CARAVANSERAI = 1754
 _AURA_MULTIPLY, _AURA_SHOWN = 1, 2 | 4 | 32
@@ -4331,16 +4396,36 @@ def aura_aims(target: dict, line_of, resolve) -> list[tuple[int, int]]:
     return [(c, -1) for c in aff_classes] + [(-1, u) for u in sorted(aff_ids)]
 
 
-def add_aura_tasks(unit, template, aura: dict, aims) -> None:
+def aura_string(dat: DatFile, civ_index: int, aura: dict) -> int:
+    """A string id for this aura's hover text, written by every build route
+    (apply_civ_with_overrides moves it into extra_unit_strings)."""
+    import custom_bonus
+    sid = _editor_sid(dat)
+    text = custom_bonus.aura_tooltip(aura)
+    _OWN_STRING_NAMES[sid] = text
+    pending = getattr(dat, "_ef_aura_strings", None)
+    if pending is None:
+        pending = dat._ef_aura_strings = {}
+    pending.setdefault(civ_index, []).append({"sid": sid, "name": text})
+    return sid
+
+
+def add_aura_tasks(unit, template, aura: dict, aims, sid: int | None = None, gate: int = -1) -> None:
     """Append one aura task per aim to `unit` (custom_bonus.norm_aura's
-    shape): its stat, amount, range and whose units it reaches.  Doesn't
-    touch the switch (Combat Ability bit 32)."""
+    shape): its stat, amount, range and whose units it reaches; the first
+    carries the panel button (its icon, and `sid`'s text).  `gate` is the
+    resource that holds it back (_aura_gate); -1 runs whenever the unit's
+    auras do.  Doesn't touch the switch (Combat Ability bit 32)."""
     import custom_bonus
     enemy = aura.get("who") == "enemy"
     value, mult = custom_bonus.aura_task_value(aura["stat"], float(aura["value"]), enemy)
+    icon = custom_bonus.AURA_STATS[aura["stat"]].get("icon", 0)
     tasks = unit.bird.tasks
-    for cls, uid in aims:
+    for k, (cls, uid) in enumerate(aims):
         t = deepcopy(template)
+        shown = k == 0 and sid is not None
+        t.gather_type = icon if shown else 0
+        t.wwise_resource_gathering_sound_id = t.wwise_resource_deposit_sound_id = sid if shown else 0
         t.id = len(tasks)
         t.class_id, t.unit_id = cls, uid
         t.work_value_1 = value
@@ -4349,6 +4434,7 @@ def add_aura_tasks(unit, template, aura: dict, aims) -> None:
         t.search_wait_time = float(custom_bonus.AURA_STATS[aura["stat"]]["attr"])
         t.combat_level_flag = _AURA_SHOWN | (_AURA_MULTIPLY if mult else 0)
         t.target_diplomacy = custom_bonus.AURA_WHO["enemy" if enemy else "own"]
+        t.enabled = gate
         tasks.append(t)
 
 
@@ -4374,6 +4460,92 @@ def _aura_template(dat: DatFile):
     u = units[_CARAVANSERAI] if _CARAVANSERAI < len(units) else None
     return next((t for t in (u.bird.tasks if u is not None and u.bird else ())
                  if t.action_type == _AURA_ACTION), None)
+
+
+# Aura gates (#201).  A task's `enabled` names a player resource, and the task
+# runs only while that resource isn't 0.  The game holds an aura back this way
+# beside one that runs from the start — the Fortified Outpost ships with bit 32
+# and a task on 560, which Ends of the World sets to 1 — and swaps one aura
+# for another: Agoge sets 522 to 0 and 523 to 1 (the Hoplite's), Leaf-Headed
+# Shafts 561/562 (the Pattiyodha's).  So a card's aura gets a gate its tech
+# sets to 1, and the unit carries bit 32 from the start: no ADD, which on a
+# unit that already had the bit (a unique unit's own aura) carried into bit
+# 64 and turned every aura inward.  An aura the unit already has, of the same
+# stat on the same side — its own, or the unique unit's trait — gets a gate
+# that starts at 1 for this civ, and the card sets it to 0: the card is the
+# truth, stronger or weaker (the user, 2026-12-13).  Cards don't replace
+# each other.  The gates come from the trickle's unused resources.
+def _aura_gate(dat: DatFile, civ_index: int, start: float) -> int | None:
+    """A spare resource for an aura gate, `start` for this civ; None when
+    the pool is used up."""
+    gates = getattr(dat, "_ef_res_gates", None)
+    if gates is None:
+        gates = dat._ef_res_gates = set()
+    taken = gates | set((getattr(dat, "_ef_trickle", None) or {}).values())
+    r = next((r for r in _TRICKLE_RESOURCES if r not in taken
+              and all(r < len(c.resources) and c.resources[r] == 0 for c in dat.civs)), None)
+    if r is None:
+        return None
+    gates.add(r)
+    dat.civs[civ_index].resources[r] = float(start)
+    return r
+
+
+def _aura_side(t) -> tuple[int, bool]:
+    """(stat attribute, on enemies) of an aura task."""
+    import custom_bonus
+    return int(t.search_wait_time), t.target_diplomacy == custom_bonus.AURA_WHO["enemy"]
+
+
+def aura_tasks_to_replace(unit, stat_attr: int, enemy: bool) -> list:
+    """The ungated aura tasks of `unit` a card's aura of this stat and side
+    replaces (the game's gated ones it leaves alone)."""
+    return [t for t in (unit.bird.tasks if unit.bird else ()) if t.action_type == _AURA_ACTION
+            and t.enabled == -1 and _aura_side(t) == (stat_attr, enemy)]
+
+
+def aura_yield_to_cards(dat: DatFile, civ_index: int, uid: int, tasks: list) -> bool:
+    """A unique unit's own aura `tasks` on `uid` (written after the cards)
+    give way to a card's aura of the same stat and side: they get a gate that
+    starts at 1, and each such card's tech sets it to 0.  True when one did."""
+    if not tasks:
+        return False
+    side = _aura_side(tasks[0])
+    ons = [on for stat, enemy, on in (getattr(dat, "_ef_aura_cards", None) or {}).get((civ_index, uid), ())
+           if (stat, enemy) == side and on is not None]
+    if not ons:
+        return False
+    shared = getattr(dat, "_ef_aura_yield", None)          # one gate for the line (base, elite)
+    if shared is None:
+        shared = dat._ef_aura_yield = {}
+    key = (civ_index, side, tuple(sorted(ons)))
+    off = shared.get(key) or _aura_gate(dat, civ_index, 1.0)
+    if off is None:
+        print("       WARNING: aura: no spare resource left to switch the unit's own aura off — both run")
+        return False
+    shared[key] = off
+    for t in tasks:
+        t.enabled = off
+    for t in dat.techs:
+        if t.civ != civ_index or not 0 <= t.effect_id < len(dat.effects):
+            continue
+        cmds = dat.effects[t.effect_id].effect_commands
+        if any(c.type == 1 and int(c.a) in ons and int(c.b) == 0 and c.d == 1.0 for c in cmds) \
+                and not any(c.type == 1 and int(c.a) == off for c in cmds):
+            cmds.append(EffectCommand(type=1, a=off, b=0, c=-1, d=0.0))
+    return True
+
+
+def drop_ability_adds(dat: DatFile, civ_index: int, uid: int, bit: int) -> None:
+    """Remove this civ's cards' ADDs of Combat Ability `bit` to `uid`, for a
+    unit given the bit in its data after the cards were written: ADDing a bit
+    it has carries into the next one (#201: 128 + 128 = 256)."""
+    for t in dat.techs:
+        if t.civ != civ_index or not 0 <= t.effect_id < len(dat.effects):
+            continue
+        cmds = dat.effects[t.effect_id].effect_commands
+        cmds[:] = [c for c in cmds if not (c.type == EC_ADD and int(c.a) == uid
+                                           and int(c.c) == 63 and int(c.d) == bit)]
 
 
 # On-hit tasks (#133): copied from the game's own — the Liao Dao's bleed, the
@@ -4457,7 +4629,7 @@ def _trickle_rate_resource(dat: DatFile, unit_ids: set[int], res_index: int,
     key = (frozenset(unit_ids), res_index)
     if key in reg:
         return reg[key]
-    taken = set(reg.values())
+    taken = set(reg.values()) | (getattr(dat, "_ef_res_gates", None) or set())      # aura gates
     free = [r for r in _TRICKLE_RESOURCES if r not in taken
             and all(r < len(c.resources) and c.resources[r] == 0 for c in dat.civs)]
     template = _generate_template(dat, _STONE_MINER if villager else _FEITORIA)
@@ -4534,6 +4706,29 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
         if u is not None and u.type == 80 and u.language_dll_name > 0:
             copies.setdefault((u.language_dll_name, u.class_), set()).add(i)
 
+    # The parts a building is assembled from: the Town Center's quadrants
+    # (618-620, and each age's 614-616/481-483/611-613 that age-ups swap in)
+    # and its foundations (621/617/484/597, which stack 109 on top) share its
+    # name and class, so same_building takes them in — right for costs and
+    # productivity, which the game's own TC bonuses write on every part, wrong
+    # for what each built copy carries once.  An aura on all of them stacked
+    # four times (+20 HP/min gave +80, #182); population space would too.  The
+    # game's own TC auras, population and garrison sit on 71/109/141/142 only;
+    # the parts have no tasks at all, and are an annex or name another unit
+    # as their head or stack.
+    listed_annexes = {a.unit_id for u in units
+                      if u is not None and u.type == 80 and u.building is not None
+                      for a in u.building.annexes if a.unit_id >= 0}
+
+    def _is_part(i: int, u) -> bool:
+        if u is None or u.type != 80 or u.building is None or (u.bird and u.bird.tasks):
+            return False
+        b = u.building
+        return (i in listed_annexes or b.head_unit not in (-1, i)
+                or b.stack_unit_id not in (-1, i))
+
+    annex_parts = {i for i, u in enumerate(units) if _is_part(i, u)}
+
     def same_building(uid: int) -> set[int]:
         u = units[uid] if uid < n_units else None
         if u is None or u.type != 80:
@@ -4578,7 +4773,7 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
         classes = {b for a, b in selectors if a < 0 and b >= 0}
         ids |= {i for i, u in enumerate(units) if u is not None and u.type == 80 and u.class_ in classes}
         out = []
-        for uid in sorted(ids):
+        for uid in sorted(ids - annex_parts):
             u = units[uid] if uid < n_units else None
             if not custom_bonus.pop_space_ok(u):
                 continue
@@ -4703,17 +4898,25 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
     tree_buildings = _tree_building_ids(civ_def)
 
     # An aura (custom effect "aura", #103): tasks on this civ's own copies of
-    # the sources, once per card effect; returns (source, Combat Ability with
-    # the aura bit) for the card to SET.  Only this civ's units carry them, as
-    # the Centurion's and Caravanserai's live on the civ units alone.
+    # the sources, once per card effect, behind a gate of its own (#201,
+    # _aura_gate); returns [(source, Combat Ability)].  The bit goes into the
+    # unit; the card sets the gate (aura_gates).  Only this civ's units carry
+    # them, as the Centurion's and Caravanserai's live on the civ units alone.
     def aura_sources(selectors, eff):
+        return aura_entry(selectors, eff)["units"]
+
+    def aura_gates(selectors, eff):
+        e = aura_entry(selectors, eff)
+        return e["on"], e["off"]
+
+    def aura_entry(selectors, eff):
         reg = getattr(dat, "_ef_auras", None)
         if reg is None:
             reg = dat._ef_auras = {}
         ids = {a for a, _ in selectors if a >= 0}
         classes = {b for a, b in selectors if a < 0 and b >= 0}
         ids |= {i for i, u in enumerate(units) if u is not None and u.class_ in classes}
-        ids = sorted(i for i in ids if i < n_units and units[i] is not None
+        ids = sorted(i for i in ids - annex_parts if i < n_units and units[i] is not None
                      and units[i].bird is not None and units[i].type_50 is not None)
         key = (civ_index, tuple(ids), eff["stat"], eff["affects"], eff["range"], eff["value"], eff.get("who"))
         if key in reg:
@@ -4722,9 +4925,19 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
         target = custom_bonus._aura_target(eff["affects"])
         if template is None or target is None:
             print("       WARNING: aura: no aura task in this game to copy — skipped")
-            reg[key] = []
-            return []
+            reg[key] = {"units": [], "on": None, "off": None}
+            return reg[key]
         aims = aura_aims(target, line_of, resolve)
+        sid = aura_string(dat, civ_index, eff) if aims and ids else None
+        on = off = None
+        if aims and ids:
+            on = _aura_gate(dat, civ_index, 0.0)
+            if on is None:
+                print("       WARNING: aura: no spare resource left to hold it back — it runs from the start")
+        side = (int(custom_bonus.AURA_STATS[eff["stat"]]["attr"]), eff.get("who") == "enemy")
+        cards = getattr(dat, "_ef_aura_cards", None)
+        if cards is None:
+            cards = dat._ef_aura_cards = {}
         out = []
         cleared = getattr(dat, "_ef_aura_cleared", None)
         if cleared is None:
@@ -4739,11 +4952,20 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
             if (civ_index, uid) not in cleared:
                 drop_dormant_auras(units[uid])
             cleared.add((civ_index, uid))
-            add_aura_tasks(units[uid], template, eff, aims)
+            # The aura it already has of this stat gives way when the card's
+            # tech runs (_aura_gate): the card is the truth.
+            old = aura_tasks_to_replace(units[uid], *side) if on is not None else []
+            if old and off is None:
+                off = _aura_gate(dat, civ_index, 1.0)
+            for t in old if off is not None else ():
+                t.enabled = off
+            add_aura_tasks(units[uid], template, eff, aims, sid, -1 if on is None else on)
             ca = (int(units[uid].type_50.break_off_combat or 0) | custom_bonus._AURA_BIT) & ~_SELF_AURA_BIT
+            units[uid].type_50.break_off_combat = ca
+            cards.setdefault((civ_index, uid), []).append((*side, on))
             out.append((uid, ca))
-        reg[key] = out
-        return out
+        reg[key] = {"units": out, "on": on, "off": off}
+        return reg[key]
 
     # An on-hit effect (custom effects "dot" and "slow", #133): its task on
     # this civ's own copies of the units, once per card effect; returns the
@@ -4825,6 +5047,8 @@ def _custom_bonus_resolver(dat: DatFile, civ_index: int, civ_def: dict,
             return u.type_50.blast_attack_level if u is not None and u.type_50 is not None else None
         if kind == "aura":
             return [] if team else aura_sources(*arg)
+        if kind == "aura_gates":
+            return (None, None) if team else aura_gates(*arg)
         if kind == "stinger":
             return [] if team else stinger_sources(*arg)
         if kind == "no_drop_off":
@@ -5302,6 +5526,19 @@ _AURA_ENABLE_BIT = 32
 # quicker to build.  It stays unit 82, so the UU, unique techs, Trebuchets,
 # Castle bonuses and the AI all still find it.  Same 4x4 footprint.
 _WOODEN_CASTLE_BONUS = 460
+# The Romans' card 305 (infantry, their 889-891) for the other armoured lines
+# (#196): each Blacksmith armour tech's own commands again, on a civ tech that
+# waits for it — the shape of the Romans' "C-Bonus, Double Scale Mail".  Read
+# from the game at build time, so a patch to Barding or Archer Armor carries.
+# Incendiaries (tech 910, named "Clinker Construction" in the DAT): Fire Ships
+# explode when sunk — attribute 57 (the dead unit, 2624's blast) and 73 on each.
+# Card 467 (#192): the Trade Cog too, the same two commands on a civ tech that
+# waits for Incendiaries, read from the game at build time.
+_INCENDIARIES, _INCENDIARIES_BONUS, _TRADE_COG = 910, 467, 17
+_DOUBLE_ARMOR_BONUSES = {
+    465: ("Barding", (81, 82, 80)),             # Scale, Chain, Plate Barding Armor
+    466: ("Archer Armor", (211, 212, 219)),     # Padded, Leather, Ring Archer Armor
+}
 _WOODEN_FORT = 2600
 _WOODEN_CASTLE_HP = 3000
 _WOODEN_CASTLE_COST = ((2, 300), (1, 500))    # stone, wood
@@ -5443,6 +5680,8 @@ HANDLED_BONUS_IDS = {
     404,   # Mining Camp techs free (Bohemians)
     _ELEVATION_BONUS, _FORT_AURA_BONUS,   # 458/459: Thracians (Chronicles, #74)
     _WOODEN_CASTLE_BONUS,                 # 460: the Castle is the campaign Wooden Fort
+    *_DOUBLE_ARMOR_BONUSES,               # 465/466: cavalry, archers double Blacksmith armour (#196)
+    _INCENDIARIES_BONUS,                  # 467: Incendiaries reach Trade Cogs (#192)
     *_UNLOCK_UNIT_BONUSES,   # 405-416: regional / second unique unit unlocks
     *_UNIT_SKIN_BONUSES,     # 457: Palintonon (Chronicles skin of the Trebuchet)
 }
@@ -5613,6 +5852,28 @@ def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
     tooltip instead of the bare-name fallback in FIXED_UNIT_NAME_STRINGS.
     """
     mult = multiplier
+
+    if bonus_id == _INCENDIARIES_BONUS:
+        src = dat.techs[_INCENDIARIES] if _INCENDIARIES < len(dat.techs) else None
+        cmds = dat.effects[src.effect_id].effect_commands if src is not None and src.effect_id >= 0 else []
+        first = next((int(c.a) for c in cmds if c.type == EC_SET), None)
+        mine = [EffectCommand(type=c.type, a=_TRADE_COG, b=c.b, c=c.c, d=c.d)
+                for c in cmds if c.type == EC_SET and int(c.a) == first]
+        if not mine:
+            print("       WARNING: card 467: no Incendiaries in this game to copy — skipped")
+            return True
+        _add_auto_fire_tech(dat, civ_index, mine, age_req=_INCENDIARIES, name="C-Bonus, Incendiary Trade Cogs")
+        return True
+
+    if bonus_id in _DOUBLE_ARMOR_BONUSES:
+        label, armour_techs = _DOUBLE_ARMOR_BONUSES[bonus_id]
+        for tid in armour_techs:
+            src = dat.techs[tid]
+            if not 0 <= src.effect_id < len(dat.effects):
+                continue
+            cmds = [deepcopy(c) for _ in range(mult) for c in dat.effects[src.effect_id].effect_commands]
+            _add_auto_fire_tech(dat, civ_index, cmds, age_req=tid, name=f"C-Bonus, Double {src.name}")
+        return True
 
     # ── Free monastery tech sets ──────────────────────────────────────────────
     if bonus_id == 156:          # {SANCTITY, FERVOR} free
@@ -6775,6 +7036,15 @@ def _tree_building_ids(civ_def: dict) -> set[int]:
     return set()
 
 
+def tree_trains_at(civ_def: dict) -> set[int]:
+    """The tree's buildings, plus each one an upgrade-only building stands in
+    for: the Fortified Church IS the Monastery upgraded, so whatever trains at
+    the Monastery trains in it, as the Armenians' Monks do (#186).  For "is
+    this line's building in the tree?" — not the disable sweep."""
+    have = _tree_building_ids(civ_def)
+    return have | {f for b, spec in _UPGRADE_ONLY_BUILDINGS.items() if b in have for f in spec["from"]}
+
+
 def _tree_tech_ids(civ_def: dict) -> set[int]:
     """Tech IDs from the civ's tree, for either civ_def format."""
     tree = civ_def.get("tree") or []
@@ -6833,6 +7103,10 @@ def get_civ_bonuses(civ_def: dict) -> list:
     if FORTIFIED_CHURCH in _tree_building_ids(civ_def) and not any(
             isinstance(e, (list, tuple)) and e and e[0] == 316 for e in entries):
         entries.append([316, 1])                     # the Fortified Church, from the tree (#171)
+    have = {e[0] for e in entries if isinstance(e, (list, tuple)) and e}
+    for bld, bid in TREE_BUILDING_CARDS.items():     # the Krepost, Donjon, ... from the tree (2.8.0)
+        if bld in _tree_building_ids(civ_def) and bid not in have:
+            entries.append([bid, 1])
     return entries
 
 def get_team_bonuses(civ_def: dict) -> list:
@@ -7032,8 +7306,7 @@ def _apply_bonuses(dat: DatFile, civ_index: int, civ_def: dict,
                             new_eff = Effect(name=f"C-Bonus extra {bonus_id}",
                                              effect_commands=extra)
                             dat.effects.append(new_eff)
-                            extra_tech = deepcopy(dat.techs[tech_id])
-                            extra_tech.civ = civ_index
+                            extra_tech = shipped_tech_copy(dat, tech_id, civ_index)
                             extra_tech.effect_id = len(dat.effects) - 1
                             dat.techs.append(extra_tech)
                 else:
@@ -7843,6 +8116,116 @@ def _castle_twins(dat: DatFile, civ_index: int, civ_def: dict, unit_ids, has_kre
             cre.train_locations.append(tl)
 
 
+HARBOR, _THALASSOCRACY, _DOCK = 1189, 624, 45
+VILLAGER_BUILDER = 118                         # the villager every build button names
+_WATCH_TOWER = 79
+
+
+def _apply_harbor(dat: DatFile, civ_index: int, civ_def: dict) -> int | None:
+    """The Harbor in the Dock's place (2.8.0).  The Malay get it from their
+    Castle Age UT Thalassocracy (624): an upgrade of the Dock's four age copies
+    into the Harbor.  A tree holding it gets that upgrade from the start, in a
+    tech of the civ's own, and every tech that waits for Thalassocracy (the
+    Harbor's arrows, 669-671 and 734-736) takes it too.  The Dock stays enabled
+    under it (_UPGRADE_ONLY_BUILDINGS) and keeps its ships and techs, as the
+    Malay's do; the later age upgrades of the Dock find no Dock to convert.
+    Inferred from the DAT, as the Fortified Church's was.  The new tech id."""
+    if HARBOR not in _tree_building_ids(civ_def):
+        return None
+    src = dat.techs[_THALASSOCRACY]
+    eff = deepcopy(dat.effects[src.effect_id])
+    eff.name = "EF Harbor replaces Dock"
+    tid = len(dat.techs)
+    dat.techs.append(_make_tech("EF Harbor replaces Dock", _append_effect(dat, eff), civ_index))
+    _add_alt_prereq(dat, _THALASSOCRACY, tid, limit=tid)
+    return tid
+
+
+def _donjon_tower_button(dat: DatFile, civ_index: int, civ_def: dict) -> bool:
+    """The Donjon replaces the tower line (2.8.0, the user): with no Watch
+    Tower in the tree it takes the Watch Tower's villager button (9, military
+    page).  Its own is 5, the Krepost's too, so a civ with both had one button
+    for two buildings."""
+    tree = _tree_building_ids(civ_def)
+    if DONJON not in tree or _WATCH_TOWER in tree:
+        return False
+    units = dat.civs[civ_index].units
+    tower, donjon = units[_WATCH_TOWER], units[DONJON]
+    for tl in donjon.creatable.train_locations:
+        if tl.unit_id == VILLAGER_BUILDER:
+            src = next((t for t in tower.creatable.train_locations if t.unit_id == VILLAGER_BUILDER), None)
+            tl.button_id = src.button_id if src is not None else 9
+            if src is not None:
+                tl.hot_key_id = src.hot_key_id
+    return True
+
+
+# The unique unit at the Donjon (2.8.0, the user's choice): "castle" (the
+# default since 2026-11-17: the slot waits for the Castle Age), "feudal", or
+# "feudal_weaker" — Feudal, weaker until the Castle Age as the Serjeant is
+# (Feudal 50 HP, 2/1 armour, 5 attack; Castle 75, 4/2, 8): a third less HP,
+# 37.5% less attack, half the armour, never below 0, given back by a tech of
+# the civ's own when the Castle Age arrives.
+DONJON_UU_MODES = ("castle", "feudal", "feudal_weaker")
+_FEUDAL_HP, _FEUDAL_ATTACK = 2 / 3, 0.625
+_ATTACK_ATTR, _ARMOUR_ATTR, _HP_ATTR = 9, 8, 0
+
+
+def _donjon_uu_feudal(dat: DatFile, civ_index: int, civ_def: dict, make_avails) -> list[int]:
+    """Unique units at the Donjon from the Feudal Age: for each (make-avail
+    tech, unit), a Feudal tech of the civ's own with the make-avail's enable.
+    A unit already available in the Feudal Age (the Serjeant) is left alone.
+    The techs written."""
+    mode = civ_def.get("donjon_uu")
+    if mode not in ("feudal", "feudal_weaker") or DONJON not in _tree_building_ids(civ_def) and not any(
+            isinstance(e, (list, tuple)) and e and int(e[0]) == 109 for e in get_civ_bonuses(civ_def)):
+        return []
+    units = dat.civs[civ_index].units
+    out = []
+    for tid, uid in make_avails:
+        if tid is None or not 0 <= tid < len(dat.techs) or not 0 <= uid < len(units) or units[uid] is None:
+            continue
+        t = dat.techs[tid]
+        if 101 in t.required_techs:
+            continue
+        cmds = [deepcopy(c) for c in dat.effects[t.effect_id].effect_commands
+                if c.type == EC_ENABLE and int(c.a) == uid and c.b != 0]
+        if not cmds:
+            continue
+        early = len(dat.techs)
+        dat.techs.append(_make_tech(f"EF Donjon {uid} Feudal", _append_effect(dat, Effect(
+            name=f"EF Donjon {uid} Feudal", effect_commands=cmds)), civ_index, age_req=101))
+        out.append(early)
+        if mode != "feudal_weaker":
+            continue
+        u = units[uid]
+        back = []
+        hp = int(round(u.hit_points * _FEUDAL_HP))
+        if 0 < hp < u.hit_points:
+            back.append(EffectCommand(type=EC_ADD, a=uid, b=-1, c=_HP_ATTR, d=float(u.hit_points - hp)))
+            u.hit_points = hp
+        if u.type_50 is not None:
+            for a in u.type_50.attacks:
+                if a.class_ in (3, 4) and a.amount > 0:
+                    new = int(round(a.amount * _FEUDAL_ATTACK))
+                    if new < a.amount:
+                        back.append(EffectCommand(type=EC_ADD, a=uid, b=-1, c=_ATTACK_ATTR,
+                                                  d=float(a.class_ * 256 + a.amount - new)))
+                        a.amount = new
+            for a in u.type_50.armours:
+                if a.class_ in (3, 4) and a.amount > 0:
+                    new = a.amount // 2
+                    if new < a.amount:
+                        back.append(EffectCommand(type=EC_ADD, a=uid, b=-1, c=_ARMOUR_ATTR,
+                                                  d=float(a.class_ * 256 + a.amount - new)))
+                        a.amount = new
+        if back:
+            dat.techs.append(_make_tech(f"EF Donjon {uid} Castle Age", _append_effect(dat, Effect(
+                name=f"EF Donjon {uid} Castle Age", effect_commands=back)), civ_index, age_req=102))
+            out.append(len(dat.techs) - 1)
+    return out
+
+
 def _uu_unit_pair(dat: DatFile, make_avail: int, elite_tech: int) -> tuple[int, int]:
     """(unit, elite) for a unique unit's two techs: the unit its make-avail
     tech enables, and what the Elite upgrade turns THAT unit into.  Not the
@@ -8204,6 +8587,21 @@ def _original_civ(dat: DatFile, idx: int):
     return _original_civs(dat).get(idx, dat.civs[idx])
 
 
+def shipped_tech_copy(dat: DatFile, tid: int, civ_index: int):
+    """A copy of tech `tid` for `civ_index`, as the game shipped it: replacing
+    a slot sends that civ's own techs to civ 99 AND takes them off their
+    buildings, so a plain deepcopy of one (the Romans' Legionary, for a civ in
+    the Romans' slot) could be researched nowhere (#180).  The effect is the
+    caller's to copy or replace."""
+    copy = deepcopy(dat.techs[tid])
+    copy.civ = civ_index
+    shipped = getattr(dat, "_ef_original_tech_locations", {}).get(tid)
+    if shipped is not None:
+        for loc, where in zip(copy.research_locations or [], shipped):
+            loc.location_id = where
+    return copy
+
+
 def _shipped_tech_civ(dat: DatFile, tid: int) -> int:
     """The civ tech `tid` was gated to as the game shipped it.
 
@@ -8418,10 +8816,23 @@ def copy_monk_look(src, dst) -> None:
 # Kind -> the kinds whose looks it may wear.  The ranged kinds share (#159, the
 # user's call 2026-12-01: a Hand Cannoneer line may look like any ranged unit);
 # the selection box below still keeps a foot archer off a horse.
-_APPEARANCE_GROUPS = {6: (6,), 12: (12,), 0: (0, 44, 36, 23), 44: (0, 44, 36, 23),
+# The Scout Cavalry is class 47, the only unit in it, and a rider like any
+# cavalry: with no group of its own it could wear only its civ versions (#136).
+_APPEARANCE_GROUPS = {6: (6,), 12: (12, 47), 47: (12, 47), 0: (0, 44, 36, 23), 44: (0, 44, 36, 23),
                       36: (0, 44, 36, 23), 23: (0, 44, 36, 23)}
-APPEARANCE_KINDS = tuple(_APPEARANCE_GROUPS)   # infantry, cavalry, archers, gunners, cav archers, mounted gunners
+APPEARANCE_KINDS = tuple(_APPEARANCE_GROUPS)   # infantry, cavalry (scouts too), archers, gunners, cav archers, mounted gunners
 APPEARANCE_SIZE_SLACK = 0.05         # selection box: a Knight can't wear an elephant
+
+
+# Units whose selection box understates their art, sized here as what they
+# look like.  Lautaro (#187) rides a horse as big as a Knight's (his idle
+# sprite 115x184 px to the Knight's 107x137) in a 0.3 box, the only cavalry
+# unit narrower than 0.4, so no cavalry look fitted him.
+_APPEARANCE_SIZE_AS = {2637: 0.4}
+
+
+def _look_size(u) -> float:
+    return _APPEARANCE_SIZE_AS.get(u.id, u.outline_size_x)
 
 
 def appearance_ok(src, dst) -> bool:
@@ -8434,7 +8845,7 @@ def appearance_ok(src, dst) -> bool:
     refused for being the same unit only when it is the same object."""
     return bool(src is not None and dst is not None and src is not dst
                 and src.class_ in _APPEARANCE_GROUPS.get(dst.class_, ())
-                and abs(src.outline_size_x - dst.outline_size_x) <= APPEARANCE_SIZE_SLACK + 1e-6
+                and abs(_look_size(src) - _look_size(dst)) <= APPEARANCE_SIZE_SLACK + 1e-6
                 and src.dead_fish is not None and src.type_50 is not None
                 and src.dead_fish.walking_graphic >= 0 and src.type_50.attack_graphic >= 0)
 
@@ -8509,10 +8920,11 @@ def _apply_building_age_looks(dat: DatFile, civ_index: int, option) -> int:
     return n
 
 
-def copy_unit_look(src, dst, graphics=None) -> None:
+def copy_unit_look(src, dst, graphics=None, keep_projectile: bool = False) -> None:
     """Dress `dst` in `src`'s look (see APPEARANCE_KINDS's note).  With
     `graphics`, its attack delay stays the same in seconds: it is counted in
-    frames of the attack animation, which the look replaces (#148)."""
+    frames of the attack animation, which the look replaces (#148).
+    `keep_projectile`: it fires its own shot whatever the look (#200)."""
     from civ_overrides import attack_delay, write_attack_delay
     delay = attack_delay(dst, graphics)
     dst.standing_graphic = src.standing_graphic
@@ -8520,8 +8932,9 @@ def copy_unit_look(src, dst, graphics=None) -> None:
     dst.undead_graphic   = src.undead_graphic
     dst.icon_id          = src.icon_id
     dst.dead_unit_id     = src.dead_unit_id
-    dst.outline_size_x, dst.outline_size_y, dst.outline_size_z = (
-        src.outline_size_x, src.outline_size_y, src.outline_size_z)
+    if src.id not in _APPEARANCE_SIZE_AS:     # a box that understates its art isn't passed on
+        dst.outline_size_x, dst.outline_size_y, dst.outline_size_z = (
+            src.outline_size_x, src.outline_size_y, src.outline_size_z)
     dst.dead_fish.walking_graphic = src.dead_fish.walking_graphic
     dst.dead_fish.running_graphic = src.dead_fish.running_graphic
     dst.type_50.attack_graphic    = src.type_50.attack_graphic
@@ -8530,7 +8943,10 @@ def copy_unit_look(src, dst, graphics=None) -> None:
     dst.type_50.graphic_displacement = src.type_50.graphic_displacement
     # A bow fires arrows and a gun bullets: across the two ranged kinds the
     # missile goes with the look (#159; within one kind it stays the unit's own).
-    if (src.class_ in (44, 23)) != (dst.class_ in (44, 23)) and src.class_ in _APPEARANCE_GROUPS[0]:
+    # Unless the player keeps the unit's own (#200): an archer line dressed as the
+    # Gastraphetoros, a gunpowder slot, took its gunpowder-slot bolt.
+    if (not keep_projectile and (src.class_ in (44, 23)) != (dst.class_ in (44, 23))
+            and src.class_ in _APPEARANCE_GROUPS[0]):
         dst.type_50.projectile_unit_id = src.type_50.projectile_unit_id
         if src.creatable is not None and dst.creatable is not None:
             dst.creatable.secondary_projectile_unit = src.creatable.secondary_projectile_unit
@@ -8582,7 +8998,7 @@ def _apply_uu_appearance(dat: DatFile, civ_index: int, civ_def: dict,
     for n, uid in enumerate(uu_ids):
         dst = units[uid] if 0 <= uid < len(units) else None
         if n == 1 and elite_src_id is not None and appearance_ok(template[elite_src_id], dst):
-            copy_unit_look(template[elite_src_id], dst, dat.graphics)
+            copy_unit_look(template[elite_src_id], dst, dat.graphics, bool(uu.get("keep_projectile")))
             print(f"       UU appearance: {unit_label(dat, civ_index, uid)} wears {unit_label(dat, 0, elite_src_id)}")
             continue
         if not appearance_ok(src, dst):
@@ -8591,7 +9007,7 @@ def _apply_uu_appearance(dat: DatFile, civ_index: int, civ_def: dict,
             print(f"       WARNING: {msg}")
             warnings.append(msg)
             continue
-        copy_unit_look(src, dst, dat.graphics)
+        copy_unit_look(src, dst, dat.graphics, bool(uu.get("keep_projectile")))
         print(f"       UU appearance: {unit_label(dat, civ_index, uid)} wears {unit_label(dat, 0, src_id)}")
 
 
@@ -8728,6 +9144,11 @@ def apply_civ(dat: DatFile, civ_def: dict, target_slot: int | None = None) -> di
             dat._ef_original_tech_civs.setdefault(i, t.civ)   # see _shipped_tech_civ
             t.civ = 99  # civ 99 never exists → tech silently never fires
             # Also remove from all research location panels to prevent ghost buttons.
+            # Kept as shipped for a copy of it (shipped_tech_copy): the Romans'
+            # own Legionary, copied for a civ in the Romans' slot, came out
+            # researchable nowhere (#180).
+            dat.__dict__.setdefault("_ef_original_tech_locations", {}).setdefault(
+                i, [loc.location_id for loc in (t.research_locations or [])])
             for loc in (t.research_locations or []):
                 loc.location_id = -1
             n_nullified += 1
@@ -8865,6 +9286,11 @@ def apply_civ(dat: DatFile, civ_def: dict, target_slot: int | None = None) -> di
         _copy_monastery_skin(_monastery_from, dat.civs[civ_index])
         if monastery_src_civ is not None:
             print(f"       Monastery: from DAT civ {monastery_src} ({monastery_src_civ.name!r})")
+    if monastery_src in SCENARIO_MONASTERY_SKINS:
+        if _copy_scenario_monastery_skin(dat, monastery_src, dat.civs[civ_index]):
+            print(f"       Monastery: the scenario editor's {unit_label(dat, 0, monastery_src)}")
+        else:
+            print(f"       WARNING: Monastery look {monastery_src} isn't in this game — the architecture's instead")
 
     # Buildings that keep one age's look (#146), after every other building art.
     _apply_building_age_looks(dat, civ_index, civ_def.get("building_ages"))
@@ -9091,6 +9517,13 @@ def apply_civ(dat: DatFile, civ_def: dict, target_slot: int | None = None) -> di
     uu2_base = uu2_ids[:-1] or uu2_ids
     uu2_elite = uu2_ids[-1:]
     _castle_twins(dat, civ_index, civ_def, (uu_id, elite_uu_id, *uu2_ids), has_krepost)
+    # 2.8.0: the Harbor in the Dock's place, the Donjon on the Watch Tower's
+    # button, and the unique units at the Donjon in the Feudal Age if picked.
+    _apply_harbor(dat, civ_index, civ_def)
+    _donjon_tower_button(dat, civ_index, civ_def)
+    _donjon_uu_feudal(dat, civ_index, civ_def, [
+        (km_uu_make_avail_tech_id, uu_id),
+        *([(second_uu["make_avail"], second_uu["unit_id"])] if second_uu else [])])
 
     # 6c. Patch deferred UU-substitution effect commands (see
     #     UU_SUBSTITUTION_TYPES / _build_ut_effect_cmds) now that this civ's

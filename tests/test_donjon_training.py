@@ -67,7 +67,8 @@ def build(bonuses=(DONJON_CARD,), second=None, lines=(), first=MAILLOTINS):
              "unique_unit": {"km_idx": first}, "second_uu": second,
              "castle_ut": {"mode": "vanilla", "effects": [{"id": 3, "multiplier": 1}]},
              "imperial_ut": {"mode": "vanilla", "effects": [{"id": 4, "multiplier": 1}]},
-             "tree": {"units": units, "buildings": buildings, "techs": techs},
+             # Copies: the build retires card 109 into this tree in place (2.8.0).
+             "tree": {"units": list(units), "buildings": list(buildings), "techs": list(techs)},
              "added_lines": list(lines)}
     dat = load_dat(str(dat_path))
     with contextlib.redirect_stdout(io.StringIO()):

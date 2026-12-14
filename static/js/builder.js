@@ -532,7 +532,10 @@ const SCENE_SLOTS = {
     set:     v => { if (v < 0) delete draft.monastery_skin_building; else draft.monastery_skin_building = v; },
     art:     v => _sceneArt("monastery_skin_building", v),
     name:    v => (window._metaMonasteries || []).find(o => o.value === v)?.label || `#${v}`,
-    caption: v => `${SCENE_SLOTS.monastery_skin_building.name(v)} Monastery`,
+    // A scenario building (#198) is named as itself: "Pagan Shrine", not "... Monastery".
+    caption: v => (window._metaMonasteries || []).find(o => o.value === v)?.scenario
+      ? SCENE_SLOTS.monastery_skin_building.name(v)
+      : `${SCENE_SLOTS.monastery_skin_building.name(v)} Monastery`,
     defaultable: true,
     // The architecture's own Monastery (its representative civ, a DAT index).
     resolveDefault: () => { const c = _archRep(draft.architecture ?? DEFAULT_ARCHITECTURE); return c === null ? null : c + 1; },
@@ -1803,6 +1806,7 @@ function _heroSave() {
   for (const [elId, key] of [
     ["hero-ov-hp", "hp"], ["hero-ov-speed", "speed"], ["hero-ov-attack", "attack"],
     ["hero-ov-melee", "melee_armor"], ["hero-ov-pierce", "pierce_armor"], ["hero-ov-train", "train_time"],
+    ["hero-ov-range", "range"], ["hero-ov-reload", "reload"], ["hero-ov-accuracy", "accuracy"], ["hero-ov-los", "los"],
   ]) {
     const v = numOrNull(g(elId)?.value ?? "");
     if (v !== null) ov[key] = v;
@@ -1952,6 +1956,7 @@ function _heroRefreshUI() {
   if (g("hero-ov-melee")) g("hero-ov-melee").value = ov.melee_armor  ?? "";
   if (g("hero-ov-pierce"))g("hero-ov-pierce").value= ov.pierce_armor ?? "";
   if (g("hero-ov-train")) g("hero-ov-train").value = ov.train_time   ?? "";
+  for (const k of ["range", "reload", "accuracy", "los"]) if (g(`hero-ov-${k}`)) g(`hero-ov-${k}`).value = ov[k] ?? "";
   const fl = hu.flags || {};
   if (g("hero-flag-regen")) g("hero-flag-regen").checked = !!fl.regen_hp;
 }
@@ -1978,7 +1983,8 @@ document.getElementById("hero-clear-btn").addEventListener("click", () => {
 
 // Stat + flag fields
 ["hero-name","hero-description","hero-ov-hp","hero-ov-speed",
- "hero-ov-attack","hero-ov-melee","hero-ov-pierce","hero-ov-train"].forEach(id => {
+ "hero-ov-attack","hero-ov-melee","hero-ov-pierce","hero-ov-train",
+ "hero-ov-range","hero-ov-reload","hero-ov-accuracy","hero-ov-los"].forEach(id => {
   document.getElementById(id)?.addEventListener("input", _heroSave);
 });
 document.getElementById("hero-flag-regen")?.addEventListener("change", _heroSave);
@@ -4594,6 +4600,11 @@ async function _renderUUAppearance() {
   const icon = document.getElementById("uu-appearance-icon");
   const reset = document.getElementById("uu-appearance-reset");
   if (!nameEl) return;
+  const keepRow = document.getElementById("uu-keep-proj-row");
+  if (keepRow) {
+    keepRow.classList.toggle("d-none", id == null);
+    document.getElementById("uu-keep-proj").checked = !!draft[_uuSlot]?.keep_projectile;
+  }
   if (id == null) {
     nameEl.textContent = "Its own";
     icon.classList.add("d-none");
@@ -4609,7 +4620,7 @@ async function _renderUUAppearance() {
 
 function _setUUAppearance(id) {
   if (!draft[_uuSlot]) return;
-  if (id == null) delete draft[_uuSlot].appearance;
+  if (id == null) { delete draft[_uuSlot].appearance; delete draft[_uuSlot].keep_projectile; }
   else draft[_uuSlot].appearance = id;
   saveDraft();
   _renderUUAppearance();
@@ -4651,6 +4662,11 @@ async function openUUAppearancePicker() {
 
 document.getElementById("uu-appearance-btn")?.addEventListener("click", openUUAppearancePicker);
 document.getElementById("uu-appearance-reset")?.addEventListener("click", () => _setUUAppearance(null));
+document.getElementById("uu-keep-proj")?.addEventListener("change", ev => {
+  if (!draft[_uuSlot]) return;
+  if (ev.target.checked) draft[_uuSlot].keep_projectile = true; else delete draft[_uuSlot].keep_projectile;
+  saveDraft();
+});
 
 function clearUU() {
   delete draft[_uuSlot];
@@ -4713,6 +4729,23 @@ function populateUUOverrides(unit) {
     if (eliteDef) eliteDef.textContent = eDef  != null ? `Default: ${eDef}`  : "";
   }
 
+  // #194: a builder unit's one building (the Serjeant's Donjon).
+  const buildsRow = document.getElementById("uo-builds-row");
+  const buildsSel = document.getElementById("uo-builds");
+  if (buildsRow && buildsSel) {
+    // A soldier with no building of its own may be given one (2.8.0): -1 is
+    // "nothing", the game's.
+    const own = bv.builds ?? (bv.can_build ? -1 : null);
+    buildsRow.classList.toggle("d-none", own == null);
+    if (own != null) {
+      const opts = [{ id: own, name: own < 0 ? "Nothing (the game's)" : `${bv.builds_name || `Building ${own}`} (the game's)` },
+                    ...(bv.build_options || []).filter(o => o.id !== own)];
+      const cur = draft[_uuSlot]?.builds ?? own;
+      buildsSel.innerHTML = opts.map(o => `<option value="${o.id}" ${o.id === cur ? "selected" : ""}>${o.name}</option>`).join("");
+      buildsSel.dataset.own = own;
+    }
+  }
+
   // Cost default label
   const costStr = s?.cost || unit.training_cost || "";
   const costDef = document.getElementById("uo-cost-def");
@@ -4744,8 +4777,10 @@ function populateUUOverrides(unit) {
   const savedEu = draft[_uuSlot]?.elite_upgrade || {};
   for (const r of _UO_EU) {
     const el = document.getElementById(`uo-eu-${r}`);
-    if (el) el.value = (r === "time" ? savedEu.time : savedEu.cost?.[r]) || "";
+    if (el) { el.value = (r === "time" ? savedEu.time : savedEu.cost?.[r]) || ""; el.disabled = !!draft[_uuSlot]?.no_elite; }
   }
+  const noElite = document.getElementById("uo-no-elite");
+  if (noElite) noElite.checked = !!draft[_uuSlot]?.no_elite;
 
   _uoUpdateBadge();
   _uoRenderBonus(unit);
@@ -4930,11 +4965,13 @@ function clearUUOverrides() {
     const el = document.getElementById(`uo-cost-${r}`);
     if (el) el.value = "";
   }
-  if (draft[_uuSlot]) { delete draft[_uuSlot].elite_upgrade; saveDraft(); }
+  if (draft[_uuSlot]) { delete draft[_uuSlot].elite_upgrade; delete draft[_uuSlot].no_elite; delete draft[_uuSlot].builds; saveDraft(); }
   for (const r of _UO_EU) {
     const el = document.getElementById(`uo-eu-${r}`);
-    if (el) el.value = "";
+    if (el) { el.value = ""; el.disabled = false; }
   }
+  const noEliteBox = document.getElementById("uo-no-elite");
+  if (noEliteBox) noEliteBox.checked = false;
   _uoUpdateBadge();
   _uoDrawBonusRows();
   _uoDrawArmour();
@@ -4976,7 +5013,8 @@ function _uoUpdateBadge() {
   const badge = document.getElementById("uo-badge");
   if (!badge) return;
   const n = Object.keys(draft[_uuSlot]?.overrides || {}).length
-          + (draft[_uuSlot]?.elite_upgrade ? 1 : 0);
+          + (draft[_uuSlot]?.elite_upgrade ? 1 : 0) + (draft[_uuSlot]?.no_elite ? 1 : 0)
+          + (draft[_uuSlot]?.builds != null ? 1 : 0);
   if (n > 0) { badge.textContent = `${n} override${n > 1 ? "s" : ""}`; badge.classList.remove("d-none"); }
   else        { badge.classList.add("d-none"); }
 }
@@ -4996,6 +5034,22 @@ function _wireUUOverrides() {
     document.getElementById(`uo-eu-${r}`)
       ?.addEventListener("input", e => _uoSaveEliteUpgrade(r, e.target.value));
   }
+  document.getElementById("uo-builds")?.addEventListener("change", e => {
+    if (!draft[_uuSlot]) return;
+    const v = +e.target.value;
+    if (v === +e.target.dataset.own) delete draft[_uuSlot].builds; else draft[_uuSlot].builds = v;
+    saveDraft();
+    _uoUpdateBadge();
+  });
+  // #179: no Elite upgrade — the cost fields have nothing to price.
+  document.getElementById("uo-no-elite")?.addEventListener("change", e => {
+    if (!draft[_uuSlot]) return;
+    if (e.target.checked) draft[_uuSlot].no_elite = true; else delete draft[_uuSlot].no_elite;
+    for (const r of _UO_EU) { const el = document.getElementById(`uo-eu-${r}`); if (el) el.disabled = e.target.checked; }
+    saveDraft();
+    _uoUpdateBadge();
+    window._ttRelayout?.();          // the tree's Elite tile crosses out with it
+  });
   document.getElementById("uo-bonus-add")?.addEventListener("click", _uoAddBonus);
   document.getElementById("btn-clear-overrides")
     ?.addEventListener("click", clearUUOverrides);
@@ -5357,6 +5411,15 @@ function _uuPickerModal() {
   return _uuModal;
 }
 
+// Civ-level settings the tree's panels write (2.8.0: the Donjon's unique units).
+window.efCiv = {
+  get: key => draft[key],
+  set(key, value) {
+    if (value == null || value === "") delete draft[key]; else draft[key] = value;
+    saveDraft();
+  },
+};
+
 window.efUU = {
   slot: () => _uuSlot,
   has: slot => draft[slot]?.km_idx != null,
@@ -5386,6 +5449,24 @@ window.efUU = {
   remove(slot) {
     delete draft[slot];
     saveDraft();
+    window._ttRelayout?.();
+  },
+  // #179: the Elite upgrade switched off, from the panel's checkbox or a
+  // Shift-click on the tree's Elite tile.
+  noElite: slot => !!draft[slot]?.no_elite,
+  toggleElite(slot) {
+    if (!draft[slot]) return;
+    if (draft[slot].no_elite) delete draft[slot].no_elite; else draft[slot].no_elite = true;
+    saveDraft();
+    if (slot === _uuSlot) {
+      const box = document.getElementById("uo-no-elite");
+      if (box) box.checked = !!draft[slot].no_elite;
+      for (const r of _UO_EU) {
+        const el = document.getElementById(`uo-eu-${r}`);
+        if (el) el.disabled = !!draft[slot].no_elite;
+      }
+      _uoUpdateBadge();
+    }
     window._ttRelayout?.();
   },
   // Show the panels for `slot` inside `host` (the tree's side panel).
@@ -5661,12 +5742,11 @@ async function populateTtTemplates() {
 }
 
 // Civ-unique buildings.  They are in the "full" union tree because some civ
-// owns them, but the editor has no node for any of them — each is granted by a
-// bonus card (Krepost by bonus 93) or by a regional swap, never by ticking a
-// tree node.  A blank civ that starts with them gets two wrong things it cannot
-// undo: _deriveUnlockBonuses ticks Unlock cards nobody chose, and
-// _patch_per_civ_techtree marks the building available in the F2 viewer while
-// the DAT correctly refuses to enable it (the phantom Feitoria, issue #31).
+// owns them, and each is a node the editor draws since 2.8.0 (the Krepost,
+// Donjon, Feitoria, Caravanserai and Harbor; the Fortified Church and Pasture
+// before) — opt-in, so a blank civ never starts with one.  (Before 2.8.0 a
+// card granted most of them, and a seed holding one lit up a building the DAT
+// refused: the phantom Feitoria, issue #31.)
 //
 // Fish Trap (199) is deliberately NOT in this set.  It is also a node-less
 // "building" in the union data, but 53 civs have it — it is standard equipment,

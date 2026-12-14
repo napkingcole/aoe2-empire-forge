@@ -272,7 +272,7 @@ out = log.getvalue()
 check("both custom bonus cards were built",
       out.count("Custom bonus: ") == 2, [ln for ln in out.splitlines() if "Custom bonus" in ln])
 drop_line = next((ln for ln in out.splitlines() if "cannot grant" in ln), "")
-check("Feitoria (1021) is dropped, not honoured", "1021" in drop_line,
+check("Feitoria (1021) is honoured, not dropped (a tree building since 2.8.0: card 68)", not drop_line,
       f"drop line was: {drop_line.strip()!r}")
 
 for needle, why in (

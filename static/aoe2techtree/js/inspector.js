@@ -15,6 +15,9 @@
     const RES = ['food', 'wood', 'stone', 'gold'];
     const RES_LABEL = { food: 'Food', wood: 'Wood', stone: 'Stone', gold: 'Gold' };
     const SHORT = 32767;
+    // The Monastery, or the Fortified Church that is it upgraded (#186).
+    const _RANGED_CLASSES = new Set([0, 44, 36, 23]);     // archers, gunners, cav archers, mounted gunners
+    const _monastery = id => (window._ttHome ? window._ttHome(id) : id) === 104;
 
     // field, label, step, min, max, which nodes show it
     const STAT_FIELDS = [
@@ -30,6 +33,12 @@
         // #148: seconds into the attack animation before the shot (Archer 0.35,
         // Cavalry Archer 0.91); at most the animation's length (attack_delay_max).
         ['attack_delay', 'Attack delay (s)', 0.01, 0, 10, i => i.fights && i.range > 0 && i.attack_delay != null],
+        // #189: chance a shot hits (Archer 80; Thumb Ring makes it 100).
+        ['accuracy', 'Accuracy %', 1, 0, 100, i => i.fights && i.range > 0 && i.accuracy != null],
+        // #181: how fast its shot flies (an arrow 7, a Mangonel's rock 4.5).
+        ['proj_speed', 'Projectile speed', 0.5, 0.5, 50, i => i.fights && i.range > 0 && i.proj_speed != null],
+        // #193: more damage the more hurt the target (Kona, War Dog: 100); 0 = none.
+        ['injured_bonus', 'Vs injured %', 5, 0, 300, i => i.fights && i.injured_bonus != null],
         ['speed',  'Speed',         0.01, 0,      10,    i => i.moves],
         ['los',    'Line of sight', 1,    0,      100,   () => true],
         // Population taken (#121): 0.5 as the Karambit Warrior, 2 as the Sannahya.
@@ -45,10 +54,15 @@
         convert_resist: 'Seconds a Monk must spend before it can convert this unit (War Elephant: 2)',
         attack_delay: 'Seconds into the attack animation before the shot leaves',
         min_range: 'Minimum range: too close and it can\'t attack',
+        accuracy: 'Chance each shot hits its target, in percent (Archer: 80)',
+        injured_bonus: 'Deals more damage the more hurt its target is, up to this much more (Kona, War Dog: 100). 0 takes it away',
+        proj_speed: 'How fast its shots fly: faster is harder to dodge (an arrow: 7, a Mangonel\'s rock: 4.5)',
     };
     // The game's stat icons (static/icons/properties, as on the review step).
     const STAT_ICON = { hp: 'heart', attack: 'attack', melee: 'armor', pierce: 'pierce_armor',
                         range: 'range', min_range: 'range', reload: 'reload_time', attack_delay: 'reload_time', speed: 'speed',
+                        accuracy: 'fa-solid fa-crosshairs', proj_speed: 'fa-solid fa-angles-right',
+                        injured_bonus: 'fa-solid fa-droplet',
                         los: 'line_of_sight', pop: 'fa-solid fa-people-group', reflect: 'fa-solid fa-rotate-left',
                         convert_resist: 'fa-solid fa-hand-sparkles' };
     const statIcon = f => STAT_ICON[f].startsWith('fa-')
@@ -734,7 +748,7 @@
                 list: line.also_at || [], home: line.building, whole: null,
                 set(v) {
                     if (v.length) line.also_at = v; else delete line.also_at;
-                    if (line.building !== 104 && !v.includes(104)) delete line.as_monk;
+                    if (!_monastery(line.building) && !v.some(_monastery)) delete line.as_monk;
                 },
                 monk: tierBases(line).some(b => (catalog.byId[b] || {}).cls !== 18),
                 asMonk: line.as_monk !== false,
@@ -749,7 +763,7 @@
             whole: lineOf(head).length > 1 ? baseName(head) : null,
             set(v) {
                 setUnitField(head, 'also_at', v.length ? v : null);
-                if (!v.includes(104)) setUnitField(head, 'as_monk', null);
+                if (!v.some(_monastery)) setUnitField(head, 'as_monk', null);
             },
             monk: true, asMonk: e.as_monk !== false,
             setMonk(on) { setUnitField(head, 'as_monk', on ? null : false); },
@@ -779,7 +793,7 @@
                 reach it at every building${a.whole ? `, and the whole ${esc(a.whole)} line goes along` : ''}.
                 ${ref ? 'Its upgrades can be researched at each one too, as the Elite Konnik is at the Krepost.'
                       : `Its upgrades stay at ${window._ttBuildingName?.(a.home) ? 'the ' : ''}${esc(homeName)}: they are the game's own, shared with every civ.`}</div>
-            ${a.list.includes(104) && a.monk ? `<label class="tt-insp-include">
+            ${a.list.some(_monastery) && a.monk ? `<label class="tt-insp-include">
                 <input type="checkbox" id="tt-also-as-monk" ${a.asMonk ? 'checked' : ''}>
                 <span>Counts as a Monk</span></label>
             <div class="tt-insp-note">Gets the Monks' HP, speed and armour upgrades: Sanctity, Fervor, Orthodoxy and civ bonuses,
@@ -995,7 +1009,7 @@
             if (!el.classList.contains('show')) return;
         }
         // The Dock trains ships only, and no other building trains them.
-        const naval = opts.building === 45;
+        const naval = (window._ttHome?.(opts.building) ?? opts.building) === 45;   // the Harbor is the Dock
         const units = opts.realOnly ? [] : (pool || catalog.units).filter(u => opts.pool || u.naval === naval)
             .filter(u => !opts.classes || opts.classes.includes(u.cls));
         groupsEl.hidden = grid.hidden = !!opts.realOnly;
@@ -1376,7 +1390,7 @@
         panel.querySelector('#tt-pick-uu2')?.addEventListener('click', () => window.efUU?.pick('second_uu'));
         // Saved new lines (not upgrades or replacements), ships at the Dock only.
         const savedFits = line ? null : e => e.line.from == null && e.line.replaces == null
-            && !!(catalog.byId[e.line.base] || {}).naval === (ctx.building === 45);
+            && !!(catalog.byId[e.line.base] || {}).naval === ((window._ttHome?.(ctx.building) ?? ctx.building) === 45);
         // Here too, not only in the window: one click puts a saved line in.
         if (savedFits) loadSaved().then(all => {
             const fit = all.filter(e => e.kind === 'line' && savedFits(e));
@@ -1577,7 +1591,7 @@
             <div class="tt-insp-row"><label class="tt-insp-label" for="tt-line-role">Computer player trains it as</label>
                 <select id="tt-line-role"><option value="">${auto ? `Automatic: ${esc(auto)}` : 'Automatic (no line found; the computer player won\'t train it)'}</option>${roles}</select></div>
             ${line.tiers.length > 1 ? `<div class="tt-insp-note">The computer player trains the first tier only: it researches just the upgrades it knows by name.</div>` : ''}
-            ${line.building === 104 && tierBases(line).some(b => (catalog.byId[b] || {}).cls !== 18) ? `<label class="tt-insp-include">
+            ${_monastery(line.building) && tierBases(line).some(b => (catalog.byId[b] || {}).cls !== 18) ? `<label class="tt-insp-include">
                 <input type="checkbox" id="tt-line-as-monk" ${line.as_monk === false ? '' : 'checked'}>
                 <span>Counts as a Monk</span></label>
             <div class="tt-insp-note">Gets the Monks' HP, speed and armour upgrades: Sanctity, Fervor, Orthodoxy and civ bonuses,
@@ -1596,6 +1610,9 @@
                     : esc(lookName(own, line.tiers[n].appearance_civ))}</span>
                 <button type="button" class="tt-insp-link" id="tt-tier-look">change</button></div>`;
             })() : ''}
+            ${keepProjectileBox((line.appearance != null || line.tiers.some(t => t.appearance != null))
+                && tierBases(line).some(b => _RANGED_CLASSES.has((catalog.byId[b] || {}).cls)),
+                line.keep_projectile, 'tt-line-keep-proj')}
             <button type="button" class="tt-insp-reset" id="tt-line-save"><i class="fa-solid fa-bookmark me-1"></i>Save to your units</button>
             <button type="button" class="tt-insp-reset" id="tt-line-remove">${swap ? `Undo: back to the ${esc(was)}` : 'Remove this line'}</button>
         </div>`;
@@ -1644,6 +1661,10 @@
         });
         panel.querySelector('#tt-line-role')?.addEventListener('change', e => {
             line.role = e.target.value === '' ? null : +e.target.value;
+            later();
+        });
+        panel.querySelector('#tt-line-keep-proj')?.addEventListener('change', e => {
+            if (e.target.checked) line.keep_projectile = true; else delete line.keep_projectile;
             later();
         });
         panel.querySelector('#tt-line-as-monk')?.addEventListener('change', e => {
@@ -2012,10 +2033,10 @@
         body.innerHTML = ageRow(item, inf, kind) + (kind === 'tech' ? techBody(inf) : unitBody(inf, kind));
         body.querySelector('#tt-insp-age')?.addEventListener('change', async e => {
             const v = +e.target.value;
-            const was = kind === 'building' ? (unitEdit(item.node_id).age ?? inf.age_move.age) : null;
-            (kind === 'tech' ? setTechField : setUnitField)(item.node_id, 'age', v === inf.age_move.age ? null : v);
+            const was = kind === 'building' ? (unitEdit(item.node_id).age ?? gameAgeOf(inf)) : null;
+            (kind === 'tech' ? setTechField : setUnitField)(item.node_id, 'age', v === gameAgeOf(inf) ? null : v);
             // Back to the game's age: nothing to list, so no opt-out to keep.
-            if (v === inf.age_move.age) (kind === 'tech' ? setTechField : setUnitField)(item.node_id, 'show_bonus', null);
+            if (v === gameAgeOf(inf)) (kind === 'tech' ? setTechField : setUnitField)(item.node_id, 'show_bonus', null);
             // A building moved later takes the units and techs moved earlier
             // with it, as many ages (none ends up before it).
             if (kind === 'building' && v > was) await shiftContents(item, (own, game) => Math.max(v, own + v - was));
@@ -2028,7 +2049,7 @@
         body.querySelector('#tt-insp-shift')?.addEventListener('click', async () => {
             const own = unitEdit(item.node_id).age;
             if (own == null) return;
-            const n = inf.age_move.age - own;
+            const n = gameAgeOf(inf) - own;
             await shiftContents(item, (_, game) => Math.max(own, game - n), true);
             relayout(item.id);
         });
@@ -2058,23 +2079,31 @@
     }
 
     // "Available from": an age earlier than the game's, down to its building's
-    // and the unit or tech before it (civ_overrides._apply_age_moves).
+    // and the unit or tech before it (civ_overrides._apply_age_moves) — or, for
+    // a unit or building, later, up to the Imperial Age (Mahazona, 2026-12-08:
+    // the Elephant Archer in Imperial; add_unit_need with the age's tech).
+    function gameAgeOf(inf) {
+        return inf.age_move && inf.age_move.ok ? inf.age_move.age : (inf.game_age || 1);
+    }
     function ageOptions(item, inf, kind) {
-        const mv = inf.age_move;
-        if (!mv || !mv.ok) return null;
+        const mv = inf.age_move && inf.age_move.ok ? inf.age_move : null;
+        const later = kind !== 'tech' && inf.age_later && !addedRef(item.node_id);
+        if (!mv && !later) return null;
+        const game = mv ? mv.age : (inf.game_age || 1);
         const own = (kind === 'tech' ? techEdit(item.node_id) : unitEdit(item.node_id)).age;
-        const lo = Math.min(mv.age, window._ttMinAge ? window._ttMinAge(item) : 1);
+        const lo = mv ? Math.min(game, window._ttMinAge ? window._ttMinAge(item) : 1) : game;
+        const hi = later ? 4 : game;
         const opts = [];
-        for (let a = lo; a <= mv.age; a++) {
-            opts.push(`<option value="${a}" ${a === (own ?? mv.age) ? 'selected' : ''}>${AGE_NAMES[a - 1]}${a === mv.age ? ' (the game\'s)' : ''}</option>`);
+        for (let a = lo; a <= hi; a++) {
+            opts.push(`<option value="${a}" ${a === (own ?? game) ? 'selected' : ''}>${AGE_NAMES[a - 1]}${a === game ? ' (the game\'s)' : ''}</option>`);
         }
-        return { opts, own };
+        return { opts, own, game };
     }
     function ageRow(item, inf, kind) {
         const ao = ageOptions(item, inf, kind);
         if (!ao) return '';
         const { opts, own } = ao;
-        const n = kind === 'building' && own != null ? inf.age_move.age - own : 0;
+        const n = kind === 'building' && own != null ? Math.max(0, gameAgeOf(inf) - own) : 0;
         return `<div class="tt-insp-row"><label class="tt-insp-label" for="tt-insp-age">Available from</label>
             <select id="tt-insp-age" class="${own != null ? 'is-edited' : ''}" ${opts.length < 2 ? 'disabled' : ''}
                 title="${opts.length < 2 ? 'Its building, or what comes before it, isn\'t available any earlier' : ''}">${opts.join('')}</select></div>`
@@ -2258,6 +2287,8 @@
         return `
             ${nameRow}
             ${kind === 'unit' && !addedRef(inf.id) ? lookRow(inf) : ''}
+            ${kind === 'unit' && (inf.builds != null || inf.can_build) && inf.builds !== 199 && !addedRef(inf.id) ? buildsRow(inf, e) : ''}
+            ${kind === 'building' && inf.id === 1665 ? donjonRow() : ''}
             ${notes.map(n => `<div class="tt-insp-note">${esc(n)}</div>`).join('')}
             <div class="tt-insp-section">Stats <span class="tt-insp-fu-status" id="tt-insp-fu-status">working out upgrades…</span></div>
             <div class="tt-insp-grid">${rows}
@@ -2339,7 +2370,42 @@
         return `<div class="tt-insp-lookrow"><span class="tt-insp-label">Look</span>
                 ${img ? `<img class="tt-insp-lookimg" src="${esc(img)}" alt="">` : ''}
                 <span class="tt-insp-basename">${esc(now)}</span>
-                <button type="button" class="tt-insp-link" id="tt-insp-look">change</button></div>`;
+                <button type="button" class="tt-insp-link" id="tt-insp-look">change</button></div>
+                ${keepProjectileBox(e.appearance != null && !skin && inf.range > 0, e.keep_projectile, 'tt-insp-keep-proj')}`;
+    }
+
+    // #200: under another ranged kind's look (a bow on a gun, the Gastraphetoros
+    // on an archer) the unit fires the look's shot unless this is ticked.
+    function keepProjectileBox(show, on, id) {
+        return show ? `<label class="tt-insp-include" title="Under a look of the other ranged kind (a bow or a gun), the unit fires the look's projectile. Tick to keep its own.">
+                <input type="checkbox" id="${id}" ${on ? 'checked' : ''}> Keep its own projectile</label>` : '';
+    }
+
+    // #194: the one building a builder unit puts up (the Serjeant's Donjon):
+    // any building in this civ's tree, or its own.  A soldier with none may be
+    // given one (2.8.0); -1 is "nothing", the game's.
+    function buildsRow(inf, e) {
+        const own = inf.builds ?? -1;
+        const cur = e.builds ?? own;
+        const name = id => window._ttBuildingName?.(id) || `building ${id}`;
+        const opts = [{ id: own, name: own < 0 ? "Nothing (the game's)" : `${name(own)} (the game's)` },
+                      ...(window._ttTreeBuildings?.() || []).filter(b => b.id !== own)];
+        return `<div class="tt-insp-row"><label class="tt-insp-label" for="tt-insp-builds">Builds</label>
+            <select id="tt-insp-builds" class="${e.builds != null ? 'is-edited' : ''}"
+                title="The building it can put up, with its own button">${opts.map(o =>
+                `<option value="${o.id}" ${o.id === cur ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select></div>`;
+    }
+
+    // 2.8.0: when the Donjon trains the unique units (civ_appender.
+    // _donjon_uu_feudal).  The Serjeant is Feudal there whatever this says.
+    function donjonRow() {
+        const cur = window.efCiv?.get('donjon_uu') || '';
+        const opts = [['', 'From the Castle Age'], ['feudal', 'From the Feudal Age'],
+                      ['feudal_weaker', 'From the Feudal Age, weaker until the Castle Age']];
+        return `<div class="tt-insp-row"><label class="tt-insp-label" for="tt-insp-donjon-uu">Unique units</label>
+            <select id="tt-insp-donjon-uu" class="${cur ? 'is-edited' : ''}"
+                title="When the Donjon trains your unique units. Weaker: a third less HP, half the armour and 37.5% less attack until the Castle Age, as the Sicilians' Serjeant">${opts.map(([v, t]) =>
+                `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>`;
     }
 
     function pickLook(inf) {
@@ -2440,6 +2506,20 @@
             wireTechCost(body, 'tt-insp-tech', inf);
         } else {
             body.querySelector('#tt-insp-look')?.addEventListener('click', () => pickLook(inf));
+            body.querySelector('#tt-insp-donjon-uu')?.addEventListener('change', ev => {
+                window.efCiv?.set('donjon_uu', ev.target.value || null);
+                ev.target.classList.toggle('is-edited', !!ev.target.value);
+                window._ttRelayout?.();                      // the unique units' tiles move an age
+            });
+            body.querySelector('#tt-insp-builds')?.addEventListener('change', ev => {
+                const v = +ev.target.value;
+                setUnitField(inf.id, 'builds', v === (inf.builds ?? -1) ? null : v);
+                rerender();
+            });
+            body.querySelector('#tt-insp-keep-proj')?.addEventListener('change', ev => {
+                setUnitField(inf.id, 'keep_projectile', ev.target.checked || null);
+                rerender();
+            });
             const nm = body.querySelector('#tt-insp-name');
             nm?.addEventListener('change', () => {
                 const v = nm.value.replace(/\s+/g, ' ').trim().slice(0, 40);

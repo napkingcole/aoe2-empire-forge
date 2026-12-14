@@ -50,12 +50,13 @@ ORTHODOXY = 30                                               # the Castle UT lis
 units, buildings, techs = json.loads(civ_file.read_text(encoding="utf-8"))["tree"]
 
 
-def build(lines):
+def build(lines, tree_buildings=None):
     draft = {"alias": "Templars", "tree_version": TREE_VERSION, "architecture": 2, "language": 0,
              "bonuses": [], "team_bonuses": [], "custom_bonuses": [], "unique_unit": {"km_idx": 11},
              "castle_ut": {"mode": "vanilla", "effects": [{"id": ORTHODOXY, "multiplier": 1}]},
              "imperial_ut": {"mode": "vanilla", "effects": [{"id": 12, "multiplier": 1}]},
-             "tree": {"units": units, "buildings": buildings, "techs": techs}, "added_lines": lines}
+             "tree": {"units": units, "buildings": buildings if tree_buildings is None else tree_buildings,
+                      "techs": techs}, "added_lines": lines}
     dat = load_dat(str(dat_path))
     with contextlib.redirect_stdout(io.StringIO()):
         r, _ = apply_civ_with_overrides(dat, _draft_to_civ_def(draft), SLOT, draft)
@@ -100,6 +101,25 @@ dat, r = build([line(MONASTERY, MONK, tiers=[{"age": 4, "name": "Abbot"}])])
 u = r["added_lines"][0]["units"][0]
 check("a Monk copy: none by id, it has them by class",
       dat.civs[SLOT].units[u].class_ == 18 and not [x for x in on(dat, u, 0) if x[0] == SANCTITY])
+
+print("\n=== in the Fortified Church (#186) ===")
+# The church IS the Monastery upgraded, as the Armenians' Monks train in it:
+# a line saved at the Monastery stays when the tree swaps in the church, and
+# one the editor adds under the church is kept as the Monastery's.
+CHURCH = 1806
+church_tree = [b for b in buildings if b != MONASTERY] + [CHURCH]
+dat, r = build([line(MONASTERY, KNIGHT), dict(line(CHURCH, KNIGHT), id=2)], church_tree)
+got = r.get("added_lines") or []
+check("both lines built, not skipped for a missing Monastery", len(got) == 2, got)
+for g in got:
+    u = dat.civs[SLOT].units[g["units"][0]]
+    check(f"line {g.get('id')}: trains on the Monastery's slots",
+          [t.unit_id for t in u.creatable.train_locations] == [MONASTERY],
+          [(t.unit_id, t.button_id) for t in u.creatable.train_locations])
+    check(f"line {g.get('id')}: still counts as Monks (Sanctity)",
+          [x for x in on(dat, g["units"][0], 0) if x[0] == SANCTITY] == [(SANCTITY, 4, 15.0)])
+kept = to_draft(from_draft({"added_lines": [line(CHURCH, KNIGHT)]}))["added_lines"]
+check("saved at the church, kept as the Monastery's", [l["building"] for l in kept] == [MONASTERY], kept)
 
 print("\n=== saved with the civ ===")
 keep = to_draft(from_draft({"added_lines": [line(MONASTERY, KNIGHT, as_monk=False)]}))["added_lines"][0]

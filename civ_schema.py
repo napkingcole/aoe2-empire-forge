@@ -126,6 +126,12 @@ def norm_second_uu(raw) -> dict | None:
         out["elite_upgrade"] = elite_up
     if isinstance(raw.get("appearance"), int):
         out["appearance"] = raw["appearance"]
+        if raw.get("keep_projectile") is True:          # #200: fires its own shot under the look
+            out["keep_projectile"] = True
+    if raw.get("no_elite") is True:                     # #179: no Elite upgrade
+        out["no_elite"] = True
+    if isinstance(raw.get("builds"), int) and raw["builds"] >= 0:   # #194: the Serjeant's building
+        out["builds"] = raw["builds"]
     return out
 
 
@@ -167,6 +173,12 @@ def to_draft(schema: dict) -> dict:
         uu["elite_upgrade"] = elite_up
     if isinstance(raw_uu.get("appearance"), int):         # another unit's look (civ_appender)
         uu["appearance"] = raw_uu["appearance"]
+        if raw_uu.get("keep_projectile") is True:
+            uu["keep_projectile"] = True
+    if raw_uu.get("no_elite") is True:
+        uu["no_elite"] = True
+    if isinstance(raw_uu.get("builds"), int) and raw_uu["builds"] >= 0:
+        uu["builds"] = raw_uu["builds"]
 
     # ── UTs ──────────────────────────────────────────────────────────────────
     def _ut(raw: dict | None, own_tier: str) -> dict:
@@ -256,6 +268,7 @@ def to_draft(schema: dict) -> dict:
         "building_ages":           norm_building_ages(s.get("building_ages")),       # #146
 
         "second_uu":              norm_second_uu(s.get("second_uu")),
+        "donjon_uu":              norm_donjon_uu(s.get("donjon_uu")),                # 2.8.0
         # Phase Two pass-throughs (not yet consumed by build pipeline)
         "unit_edits":             norm_unit_edits(s.get("unit_edits")),
         "tech_edits":             norm_tech_edits(s.get("tech_edits")),
@@ -334,6 +347,12 @@ def from_draft(draft: dict) -> dict:
         uu_out["elite_upgrade"] = elite_up
     if isinstance(uu_raw.get("appearance"), int):
         uu_out["appearance"] = uu_raw["appearance"]
+        if uu_raw.get("keep_projectile") is True:
+            uu_out["keep_projectile"] = True
+    if uu_raw.get("no_elite") is True:
+        uu_out["no_elite"] = True
+    if isinstance(uu_raw.get("builds"), int) and uu_raw["builds"] >= 0:
+        uu_out["builds"] = uu_raw["builds"]
 
     schema: dict = {
         "format":         FORMAT_KEY,
@@ -358,6 +377,7 @@ def from_draft(draft: dict) -> dict:
         "hero_unit":    hero_out,
         "unique_unit":  uu_out,
         "second_uu":    norm_second_uu(draft.get("second_uu")),
+        "donjon_uu":    norm_donjon_uu(draft.get("donjon_uu")),
 
         "bonuses":      _bonus_out(draft.get("bonuses")),
         "custom_bonuses": custom_bonus.normalize(draft.get("custom_bonuses")),
@@ -393,6 +413,12 @@ def from_draft(draft: dict) -> dict:
 
 
 # ── Format detection ──────────────────────────────────────────────────────────
+
+def norm_donjon_uu(raw) -> str | None:
+    """When the Donjon trains the unique units (2.8.0): "feudal",
+    "feudal_weaker", or None for the Castle Age (civ_appender.DONJON_UU_MODES)."""
+    return raw if raw in ("feudal", "feudal_weaker") else None
+
 
 def norm_elite_upgrade(raw) -> dict | None:
     """The Elite UU upgrade's custom cost and research time, or None if unset.
@@ -508,6 +534,14 @@ _UNIT_EDIT_FIELDS: dict[str, tuple[type, float, float]] = {
     "range":  (float, 0,   100),
     "reload": (float, 0.1, 100),
     "min_range": (float, 0, 100),        # #135
+    # Chance a shot hits, percent (#189; the Archer's 80, Thumb Ring's 100).
+    "accuracy": (int, 0, 100),
+    # How fast its shot flies (#181; an arrow's 7, a Mangonel's rock 4.5).
+    # On a projectile of its own (civ_overrides.write_projectile_speed).
+    "proj_speed": (float, 0.5, 50),
+    # More damage the more hurt the target, as the Kona and War Dog deal (#193):
+    # the most it adds, percent (theirs 100).  0 takes it away.
+    "injured_bonus": (int, 0, 300),
     # Seconds into the attack animation before the shot (#148; Archer 0.35).
     "attack_delay": (float, 0, 10),
     # Melee damage reflected, percent (#138; Lamellar Armor's 25).
@@ -684,6 +718,8 @@ def norm_unit_edits(raw) -> dict:
             # ...as one civ's version of that unit (#159: the Gastraphetoros).
             if wc := _civ_name(e.get("appearance_civ")):
                 clean["appearance_civ"] = wc
+            if e.get("keep_projectile") is True:          # #200: its own shot under the look
+                clean["keep_projectile"] = True
         if e.get("no_convert") is True:
             clean["no_convert"] = True            # can't be converted (#139)
         # Its line also trains at these buildings (on the line's first unit;
@@ -696,6 +732,9 @@ def norm_unit_edits(raw) -> dict:
         # Also needs a tech (#144), as the Hand Cannoneer needs Chemistry.
         if e.get("needs") is not None and (nd := _num(e["needs"], int, 0, _SHORT)) is not None:
             clean["needs"] = nd
+        # The building a builder unit puts up (#194: the Serjeant's Donjon).
+        if e.get("builds") is not None and (bd := _num(e["builds"], int, 0, _SHORT)) is not None:
+            clean["builds"] = bd
         if e.get("defense_charge") in ("melee", "ranged"):
             clean["defense_charge"] = e["defense_charge"]       # a dodge (#137)
             clean.pop("charge_pool", None)                       # a unit has one charge
@@ -767,7 +806,11 @@ def norm_tech_edits(raw) -> dict:
 #   `role` is the AI's unit line it joins (a unitlines.json LineID, None = the
 #   one holding the base unit).  Built by added_lines.apply_added_lines.
 
-ADDED_LINE_BUILDINGS = (12, 87, 101, 49, 45, 104, 109, 82)  # Barracks .. Town Center, Castle
+ADDED_LINE_BUILDINGS = (12, 87, 101, 49, 45, 104, 109, 82, 1251, 1665)  # Barracks .. Castle, Krepost, Donjon (2.8.0)
+# A building that is another one upgraded trains on that one's slots: the
+# Fortified Church is the Monastery (#186), the Harbor the Dock (2.8.0), so a
+# line or "Also train at" the editor puts there is kept as the other's.
+TRAINS_AS = {1806: 104, 1189: 45}
 ADDED_LINE_MAX_TIERS = 4
 ADDED_LINE_DESC_MAX = 300
 
@@ -805,6 +848,7 @@ def norm_added_lines(raw) -> list:
             continue
         lid = _num(line.get("id"), int, 1, 1_000_000)
         building = _num(line.get("building"), int, -1, _SHORT)
+        building = TRAINS_AS.get(building, building)
         base = _id_key(line.get("base"))
         if lid is None or lid in seen or building not in ADDED_LINE_BUILDINGS or base is None:
             continue
@@ -876,6 +920,10 @@ def norm_added_lines(raw) -> list:
             out[-1]["skin"] = skin
         if look is not None and (wc := _civ_name(line.get("appearance_civ"))):
             out[-1]["appearance_civ"] = wc               # one civ's version of the look (#159)
+        # Every tier fires its own unit's shot under a look of the other
+        # ranged kind (#200: an archer line dressed as the Gastraphetoros).
+        if line.get("keep_projectile") is True:
+            out[-1]["keep_projectile"] = True
         # A Monastery line counts as Monks for HP, speed and armour unless
         # unticked (#154); only the opt-out is saved.
         if line.get("as_monk") is False:
@@ -890,7 +938,7 @@ def norm_added_lines(raw) -> list:
 # Huskarl is trained at the Barracks too.  The same unit, not a copy: one more
 # train location (added_lines.apply_also_train_at).  Not the Castle: it takes
 # one unit beside its unique unit (the user, 2026-11-13).
-ALSO_AT_BUILDINGS = tuple(b for b in ADDED_LINE_BUILDINGS if b != 82)
+ALSO_AT_BUILDINGS = tuple(b for b in ADDED_LINE_BUILDINGS if b not in (82, 1251, 1665))
 
 
 def norm_also_at(raw, home: int | None = None) -> list[int]:
@@ -900,6 +948,7 @@ def norm_also_at(raw, home: int | None = None) -> list[int]:
             b = int(b)
         except (TypeError, ValueError):
             continue
+        b = TRAINS_AS.get(b, b)
         if b in ALSO_AT_BUILDINGS and b != home and b not in out:
             out.append(b)
     return out

@@ -65,8 +65,8 @@ units, buildings, techs = json.loads(civ_file.read_text(encoding="utf-8"))["tree
 check("the template civ has a Monastery and Monks", MONASTERY in buildings and MONK in units)
 
 
-def build(slot, blds):
-    draft = to_draft({
+def build(slot, blds, **extra):
+    draft = to_draft({**extra, 
         "format": FORMAT_KEY, "alias": "Churchmen", "tree_version": TREE_VERSION, "architecture": 2, "language": 0,
         "bonuses": [], "team_bonuses": [], "custom_bonuses": [], "unique_unit": {"km_idx": 11},
         "castle_ut": {"mode": "vanilla", "effects": [{"id": 3, "multiplier": 1}]},
@@ -110,6 +110,18 @@ check("the church on, no Monastery node", blds.get(CHURCH) == "ResearchedComplet
       (blds.get(CHURCH), blds.get(MONASTERY)))
 check("the Monk and Devotion under the church", home.get(MONK) == CHURCH and home.get(46) == CHURCH,
       (home.get(MONK), home.get(46)))
+
+print("\n=== a line added at the Monastery (#186) ===")
+# It trains in the church (civ_schema.TRAINS_AS); its F2 node hung off the
+# Monastery the tree doesn't draw, so F2 showed it nowhere (qa_36).
+KNIGHT = 38
+dat3, civ_def3, r3, _ = build(SLOT, [b for b in buildings if b != MONASTERY] + [CHURCH],
+                              added_lines=[{"id": 1, "building": MONASTERY, "base": KNIGHT,
+                                            "tiers": [{"age": 3, "name": "Templar"}]}])
+templar = ((r3.get("added_lines") or [{}])[0].get("units") or [None])[0]
+blds, home = f2(dat3, civ_def3, r3, SLOT, "BRITONS.json")
+check("the Templar shows under the church in F2", templar is not None and home.get(templar) == CHURCH,
+      (templar, home.get(templar)))
 
 print("\n=== a Monastery civ in the Armenians' slot ===")
 arm = next(i for i, c in enumerate(dat.civs) if c.name == "Armenians")

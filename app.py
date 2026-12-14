@@ -108,7 +108,7 @@ _DAT_COSTS_CACHE: dict[str, dict] = {}
 _UU_STATS_CACHE: dict[str, dict] = {}
 
 # Bump this when _UU_TRAITS changes so stale disk caches are automatically invalidated.
-_UU_STATS_DISK_VERSION = 5  # bumped: scenario units' own costs (SCENARIO_COSTS)
+_UU_STATS_DISK_VERSION = 8  # bumped: any soldier can be given a building (2.8.0)
 
 def _cache_dir() -> Path:
     """Per-user, so it survives restarts: next to the code it lands in the
@@ -234,6 +234,19 @@ def _run_update_check():
 # the one-time "what's new" modal. Add the newest version at the top.
 CHANGELOG: dict[str, list[str]] = {
     "2.8.0": [
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>The Krepost, Donjon, Feitoria and Caravanserai in the tech tree</strong>, and their cards move in. The Krepost stands beside your Castle and trains both unique units, with a “+” for any other. The Feitoria and Caravanserai share a villager button, so it’s one or the other",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>The Donjon replaces the tower line</strong>, as the Sicilians have it: no Watch Tower, Guard Tower or Keep, and their University upgrades go with them (Arrowslits stays). It takes the Watch Tower’s button, trains Spearmen and your unique units — from the Castle Age, the Feudal Age, or the Feudal Age a little weaker until the Castle Age — and has a “+” of its own. Clicking a tower or a tower upgrade brings the towers back",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>The Harbor in the Dock’s place</strong>, as the Malay build it after Thalassocracy: it trains the Dock’s ships, researches its techs and shoots arrows. Click the Dock to switch back",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Unique ships at the Dock.</strong> The Turtle Ship, Caravel and Thirisadai have tree nodes of their own, off until you pick them. The Catapult Galleon, Dromon and Lou Chuan stand beside the Cannon Galleon instead of replacing it",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Soldiers who build.</strong> Give any land soldier a building to build and repair, as the Serjeant builds Donjons, from its tree panel or the unique unit’s. They build with their attack animation",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>No Elite upgrade</strong> for either unique unit: tick it in the panel, or Shift-click the Elite unique unit in the tree",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Available from a later age</strong>: hold a unit or building back an age, such as the Elephant Archer in the Imperial Age",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>More unit values</strong> on the tech tree: accuracy, projectile speed and bonus damage against injured units, like the Kona’s. Heroes get range, rate of fire, accuracy and line of sight",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>New cards:</strong> double Blacksmith armour for cavalry or archers, Incendiaries for Trade Cogs, high-ground damage (dealt, or taken on and from high ground), more food per Farm, and a percentage carry capacity",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Looks:</strong> the Pagan Shrine and Shrine for your Monastery; the Scout Cavalry can wear any cavalry look; a ranged unit can keep its own projectile under another’s look",
+        "<strong class=\"color-accent-2\">IMPROVED:</strong> Custom bonus library: <strong>Duplicate</strong> and <strong>Save as copy</strong>, and tooltips on the card buttons. An aura’s button in game shows its own icon and text",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> A unique tech’s aura on a unit that already had one turned both off and healed only the unit itself; now the tech’s aura takes the old one’s place, stronger or weaker (a slow or bleed on hit had the same problem)",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> A Town Center aura counted four times; the Fortified Church dropped the Monastery’s added units; the Romans’ Legionary upgrade did nothing; unticking Stone Walls left them buildable; Shift-click selected text in the tree",
         "<strong class=\"color-accent-2\">BUG FIX:</strong> Without the game's Enhanced Graphics pack, the Appearance scene and the unit previews drew everything at half size; they now match",
         "<strong class=\"color-accent-2\">BUG FIX:</strong> Custom bonuses: melee damage reflection and accuracy say % beside the amount, not \"flat\" (they always were a percentage)",
         "<strong class=\"color-accent-2\">BUG FIX:</strong> <strong>Wonders provide +50 population</strong> did nothing: a Wonder now houses 50 and raises the population limit by 50, one Wonder at a time, as Krakenmeister's original",
@@ -1593,6 +1606,11 @@ def api_builder_meta():
             _claimed = set()
             monastery_options = []
             for _o in MONASTERY_SKIN_OPTIONS:
+                if _o.get("scenario"):                       # a scenario building, if this game has it
+                    _su = _pd.civs[0].units
+                    if _o["value"] < len(_su) and _su[_o["value"]] is not None:
+                        monastery_options.append(_o)
+                    continue
                 _u = _pd.civs[_o["value"]].units[104] if _o["value"] < len(_pd.civs) else None
                 _g = _u.standing_graphic if _u is not None else None
                 if _g is None or _g in _claimed:
@@ -1792,7 +1810,9 @@ def api_builder_techtree():
     cv = civs[civ]
     return jsonify({
         "units":     cv.get("Unit",     []),
-        "buildings": cv.get("Building", []),
+        # The Malay list the Harbor, which their Castle Age UT gives them; in
+        # the tree it replaces the Dock from the start (2.8.0), so not here.
+        "buildings": [b for b in cv.get("Building", []) if b != 1189],
         "techs":     cv.get("Tech",     []),
     })
 
@@ -2265,6 +2285,25 @@ def _unit_stats_block(u, graphics=None) -> dict:
     }
 
 
+def _builds_info(dat, u) -> dict:
+    """#194: the one building a builder unit puts up (the Serjeant's Donjon),
+    and what else it may — the tech tree editor's land buildings, by name
+    (Gaia's copy, which no build renames).  {} for any other unit."""
+    import civ_overrides as co
+    from civ_appender import _editor_nodes, _string_table
+    b = co.own_building(u)
+    if b is None and not co.can_build(u):
+        return {}
+    units, names = dat.civs[0].units, _string_table()
+    name = lambda i: names.get(units[i].language_dll_name) if 0 <= i < len(units) and units[i] is not None else None  # noqa: E731
+    opts = sorted(({"id": i, "name": name(i)} for i in _editor_nodes()["buildings"]
+                   if i not in (199, 45) and i < len(units) and units[i] is not None
+                   and units[i].type == 80 and name(i)), key=lambda o: o["name"])
+    if b is None:                     # a soldier with no building of its own (2.8.0)
+        return {"builds": None, "can_build": True, "build_options": opts}
+    return {"builds": b, "builds_name": name(b) or f"building {b}", "build_options": opts}
+
+
 _UU_COMBAT_CACHE: dict[tuple, dict] = {}
 
 
@@ -2387,7 +2426,7 @@ def _build_all_uu_stats(dat_path: str) -> dict[int, dict]:
                     break
 
             out[km_idx] = {
-                "base":   _unit_stats_block(bu, dat.graphics),
+                "base":   {**_unit_stats_block(bu, dat.graphics), **_builds_info(dat, bu)},
                 "elite":  _unit_stats_block(eu, dat.graphics) if eu else None,
                 "ranged": bu.type_50.max_range > 0,
                 "traits": _UU_TRAITS.get(km_idx, []),
@@ -3842,7 +3881,7 @@ def api_builder_node_info():
         upgrade = {"id": tid, "name": _display_name(t.language_dll_name, t.name) or t.name,
                    "cost": cost_of(t.resource_costs), "time": co._tech_time(t)}
 
-    stats = co.read_unit_stats(u, dat.graphics)
+    stats = co.read_unit_stats(u, dat.graphics, units)
     slots = u.creatable.resource_costs if u.creatable else ()
     spendable = sum(1 for rc in slots if rc.type in co._SPENDABLE or rc.type == -1)
     bonus = []
@@ -3871,6 +3910,11 @@ def api_builder_node_info():
         "pierce": int(stats.get("pierce") or 0),
         "range": round(stats.get("range") or 0, 2), "reload": round(stats.get("reload") or 0, 3),
         "min_range": round(stats.get("min_range") or 0, 2), "reflect": stats.get("reflect") or 0,
+        # #189 / #181: a ranged unit's chance to hit and its shot's speed.
+        "accuracy": stats.get("accuracy"), "proj_speed": stats.get("proj_speed"),
+        "injured_bonus": stats.get("injured_bonus"),                       # #193
+        "builds": co.own_building(u),                                      # #194: the Serjeant's Donjon
+        "can_build": co.can_build(u) if kind == "unit" else False,        # any other soldier (2.8.0)
         # #148: seconds before the shot (game speed 1.0), and the most its
         # attack animation allows.
         "attack_delay": stats.get("attack_delay"),
@@ -3928,6 +3972,9 @@ def api_builder_node_info():
         "age_move": _age_move_info(dat, co.enabling_tech(dat, 1, nid)
                                    if co.enabling_tech(dat, 1, nid) is not None
                                    else co.enabling_tech(dat, None, nid)),
+        # ...or later: "Also needs" with the age's tech (civ_overrides.add_unit_need).
+        "age_later": co.needs_plan(dat, 1, nid)["ok"],
+        "game_age": co.unit_age(dat, 1, nid),
         # Other civs' versions of it, for the Look row (Palintonon for the Trebuchet).
         "skins": unit_skins(dat, nid) if kind == "unit" else [],
         # Whether it may wear another unit's look (civ_appender.appearance_ok's kinds).

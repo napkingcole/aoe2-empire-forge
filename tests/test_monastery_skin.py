@@ -49,7 +49,7 @@ print("=== the options ===")
 heads = {}
 for i, c in enumerate(dat.civs[1:], 1):
     heads.setdefault(c.units[104].standing_graphic[0], []).append(c.name)
-offered = [dat.civs[o["value"]].units[104].standing_graphic[0] for o in MONASTERY_SKIN_OPTIONS]
+offered = [dat.civs[o["value"]].units[104].standing_graphic[0] for o in MONASTERY_SKIN_OPTIONS if not o.get("scenario")]
 check("each option is a different Monastery", len(set(offered)) == len(offered))
 uncovered = [names for g, names in heads.items() if g not in offered and not set(names) <= CHRONICLES]
 check("every Monastery in the game is offered (Chronicles' aside)", not uncovered, uncovered)
@@ -73,6 +73,16 @@ d, civ = build(1, architecture=5)
 aztecs = d.civs[15]
 check("no choice: the architecture's own Monastery, rubble included (Mesoamerican = Aztecs')",
       look(civ) == look(aztecs), (look(civ), look(aztecs)))
+
+# #198: a scenario building on the Monastery's 3x3, as the Priest is a Monk look.
+SHRINE = 1712
+d, civ = build(1, architecture=2, monastery_skin_building=SHRINE)
+src = d.civs[0].units[SHRINE]
+check("the Pagan Shrine: its art on all four Monastery units, its rubble on the Monastery's",
+      look(civ) == (*(src.standing_graphic[0],) * 4, d.civs[0].units[src.dead_unit_id].standing_graphic[0]), look(civ))
+check("...but the Monastery's own building: its garrison, what it trains",
+      civ.units[104].garrison_capacity == d.civs[2].units[104].garrison_capacity
+      and civ.units[104].building.researching_graphic == src.building.researching_graphic)
 
 draft = to_draft({"format": FORMAT_KEY, "alias": "X", "monastery_skin_building": 3})
 check("the choice round-trips the civ file", from_draft(draft).get("monastery_skin_building") == 3)

@@ -571,6 +571,12 @@
             <button type="button" class="btn btn-sm btn-link d-none" id="uu-appearance-reset">Use its own</button>
             <button type="button" class="btn btn-sm btn-outline-secondary" id="uu-appearance-btn">Change look…</button>
           </div>
+          {# #200: under a bow or gun look of the other kind it fires the look's projectile #}
+          <div class="form-check mt-1 d-none" id="uu-keep-proj-row">
+            <input class="form-check-input" type="checkbox" id="uu-keep-proj">
+            <label class="form-check-label small" for="uu-keep-proj">Keep its own projectile
+              <span class="text-muted">— under a bow or gun look of the other kind, it fires the look's unless ticked</span></label>
+          </div>
         </div>
 
         {# Keep this unit, with its changes, for other civs (#150) #}
@@ -709,10 +715,22 @@
         </div>
         <div class="uo-def" id="uo-cost-def"></div>
 
+        {# ── What a builder unit puts up (#194: the Serjeant's Donjon) ─────────── #}
+        <div id="uo-builds-row" class="d-none mt-2">
+          <label class="form-label mb-1 small fw-semibold" for="uo-builds" style="color:var(--accent-2);">
+            <i class="fa-solid fa-hammer me-1"></i>Builds</label>
+          <select id="uo-builds" class="form-select form-select-sm"></select>
+          <div class="uo-def">The one building it can put up, on that building's own button.</div>
+        </div>
+
         {# ── Elite upgrade cost (#68) ─────────────────────────────────────────── #}
         <hr class="my-2" style="border-color:oklch(from var(--body-bg) calc(l + 0.12) c h);">
-        <div class="small fw-semibold mb-2" style="color:var(--accent-2);">
-          <i class="fa-solid fa-angles-up me-1"></i>Elite Upgrade
+        <div class="small fw-semibold mb-2 d-flex align-items-center gap-3" style="color:var(--accent-2);">
+          <span><i class="fa-solid fa-angles-up me-1"></i>Elite Upgrade</span>
+          {# #179: the unit stays at its base, as a civ with only the Teutonic Knight #}
+          <label class="form-check form-check-inline mb-0 small fw-normal text-body">
+            <input class="form-check-input" type="checkbox" id="uo-no-elite"> No Elite upgrade
+          </label>
         </div>
         <div class="row g-2 mb-1">
           {% for res_id, label, color in [("food","Food","#c97c2f"),("wood","Wood","#7aab4a"),("stone","Stone","#8a9ba8"),("gold","Gold","#d4a017"),("time","Research","var(--accent-3)")] %}
@@ -1226,6 +1244,27 @@
               <label class="form-label small mb-0">Train Time (s)</label>
               <input type="number" id="hero-ov-train" class="form-control form-control-sm"
                      min="1" placeholder="e.g. 30">
+            </div>
+            {# #177: range and rate of fire, as the tree editor's unit values #}
+            <div class="col-6 col-md-2">
+              <label class="form-label small mb-0">Range</label>
+              <input type="number" id="hero-ov-range" class="form-control form-control-sm"
+                     min="0" step="0.5" placeholder="e.g. 5">
+            </div>
+            <div class="col-6 col-md-2">
+              <label class="form-label small mb-0">Reload (s)</label>
+              <input type="number" id="hero-ov-reload" class="form-control form-control-sm"
+                     min="0.1" step="0.05" placeholder="e.g. 2">
+            </div>
+            <div class="col-6 col-md-2">
+              <label class="form-label small mb-0">Accuracy %</label>
+              <input type="number" id="hero-ov-accuracy" class="form-control form-control-sm"
+                     min="0" max="100" placeholder="e.g. 90">
+            </div>
+            <div class="col-6 col-md-2">
+              <label class="form-label small mb-0">Line of Sight</label>
+              <input type="number" id="hero-ov-los" class="form-control form-control-sm"
+                     min="0" placeholder="e.g. 8">
             </div>
           </div>
         </div>

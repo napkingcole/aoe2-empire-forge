@@ -832,6 +832,45 @@ def _inject_pasture_nodes(data: dict, building_ids: set, civ_json_dir: Path) -> 
     return added
 
 
+# The civ-unique buildings the tree holds (2.8.0): each one's node comes from
+# the file of a civ that has it.  The Harbor is in no file (the Malay reach it
+# by a UT), so it takes the Dock's node, and the Dock's ships and techs move
+# under it, as the Fortified Church takes the Monastery's.
+_UNIQUE_BUILDING_FILES = {1251: "BULGARIANS.json", 1665: "SICILIANS.json",
+                          1021: "PORTUGUESE.json", 1754: "INDIANS.json"}
+_HARBOR_NODE = {"Name": "Harbor", "Node ID": 1189, "Building ID": 1189, "Picture Index": 56,
+                "Name String ID": 14249, "Help String ID": 105249, "Node Type": "UniqueBuilding"}
+
+
+def _inject_unique_buildings(data: dict, building_ids: set, civ_json_dir: Path) -> int:
+    """The Krepost, Donjon, Feitoria and Caravanserai nodes for a tree that
+    holds them, and the Harbor in the Dock's place."""
+    if not building_ids:
+        return 0                                # no tree: the slot's own file stands
+    bldgs = data.setdefault("civ_techs_buildings", [])
+    is_node = lambda n, bid: n.get("Node ID") == bid and n.get("Use Type") == "Building"   # noqa: E731
+    changed = 0
+    for bid, fname in _UNIQUE_BUILDING_FILES.items():
+        if bid not in building_ids or any(is_node(n, bid) for n in bldgs):
+            continue
+        node = next((dict(n) for n in (_load_civ_json(civ_json_dir, fname) or {}).get("civ_techs_buildings", [])
+                     if is_node(n, bid)), None)
+        if node is None:
+            print(f"  WARNING: no node for building {bid} in {fname}; the F2 tech tree won't show it")
+            continue
+        bldgs.append(node)
+        changed += 1
+    dock = next((n for n in bldgs if is_node(n, 45)), None)
+    if 1189 in building_ids and dock is not None:
+        dock.update(_HARBOR_NODE)
+        for n in data.get("civ_techs_units", []):
+            if n.get("Building ID") == 45:
+                n["Building ID"] = 1189
+                changed += 1
+        changed += 1
+    return changed
+
+
 def _swap_monastery_church(data: dict, building_ids: set, civ_json_dir: Path) -> int:
     """The Fortified Church (#171) or the Monastery, whichever the tree holds:
     that one's node, with the other's Monk and techs moved under it (they name
@@ -1094,7 +1133,9 @@ def _patch_per_civ_techtree(civ_json_path: Path, civ_def: dict,
         node["Name String ID"] = dll_name + 10000
         node["Help String ID"] = dll_name + 100000
         node["Name"]           = name
-        node["Node Status"]    = STATUS_OK
+        # #179: no Elite upgrade, so its node is greyed as an unticked one is.
+        node["Node Status"]    = (STATUS_OFF if idx and (civ_def.get("unique_unit") or {}).get("no_elite")
+                                  else STATUS_OK)
 
     # The KM UU elite upgrade tech ID allocated by civ_appender for this civ.
     # Used to set Trigger Tech ID on the elite UniqueUnit node so the tech-tree
@@ -1229,6 +1270,8 @@ def _patch_per_civ_techtree(civ_json_path: Path, civ_def: dict,
     changed_p = _inject_pasture_nodes(data, building_ids, civ_json_path.parent)
     # The Fortified Church or the Monastery (#171), likewise.
     changed_p += _swap_monastery_church(data, building_ids, civ_json_path.parent)
+    # The Krepost, Donjon, Feitoria, Caravanserai and Harbor (2.8.0), likewise.
+    changed_p += _inject_unique_buildings(data, building_ids, civ_json_path.parent)
 
     # Before the status pass, so the retargeted nodes are judged as the new units.
     retargeted = _retarget_replaced_nodes(data, unit_ids, dat, slot, civ_json_path.parent)
@@ -1287,12 +1330,22 @@ def _patch_per_civ_techtree(civ_json_path: Path, civ_def: dict,
     # The second unique unit: a Castle line of its own (civ_appender._apply_second_uu).
     second = (civ_result or {}).get("second_uu")
     if second:
-        n = 1 if second["elite_id"] == second["unit_id"] else 2
+        n = 1 if second["elite_id"] == second["unit_id"] or (civ_def.get("second_uu") or {}).get("no_elite") else 2
         added += _added_line_nodes(dat, slot, [{
             "units": [second["unit_id"], second["elite_id"]][:n], "sids": second["sids"][:n],
             "names": second["names"][:n], "ages": [3, 4][:n],
             "techs": [second["make_avail"], second["elite_tech"]][:n], "building": 82}])
     if added:
+        # A line added at the Monastery trains in the Fortified Church that
+        # stands in for it (civ_schema.TRAINS_AS), and F2 hangs it there, as
+        # the Georgians' Monk: a node under a building the tree doesn't draw
+        # isn't shown at all.
+        from civ_schema import TRAINS_AS
+        drawn = {n.get("Node ID") for n in data.get("civ_techs_buildings", [])}
+        for node in added:
+            for stand_in, home in TRAINS_AS.items():
+                if node["Building ID"] == home and home not in drawn and stand_in in drawn:
+                    node["Building ID"] = stand_in
         data.setdefault("civ_techs_units", []).extend(added)
         changed += len(added)
 
