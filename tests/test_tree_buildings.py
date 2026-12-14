@@ -88,7 +88,9 @@ draft = {"alias": "Towers", "tree_version": TREE_VERSION, "architecture": 2, "la
          "tree": {"units": tree_u, "buildings": tree_b, "techs": tree_t},
          "unit_edits": {str(KNIGHT): {"builds": WATCH}},
          "added_lines": [{"id": 1, "building": KREPOST, "base": 4, "role": None, "appearance": None,
-                          "tiers": [{"age": 3, "name": "Krepost Archer"}]}]}
+                          "tiers": [{"age": 3, "name": "Krepost Archer"}]},
+                         {"id": 2, "building": DONJON, "base": 7, "role": None, "appearance": None,   # the Skirmisher
+                          "tiers": [{"age": 2, "name": "Donjon Skirmisher"}]}]}
 dat = load_dat(str(dat_path))
 n_techs = len(dat.techs)
 with contextlib.redirect_stdout(io.StringIO()):
@@ -129,6 +131,10 @@ line = next((ln for ln in r.get("added_lines") or [] if ln["building"] == KREPOS
 lbtn = [tl.button_id for tl in U[line["units"][0]].creatable.train_locations if tl.unit_id == KREPOST] if line else []
 check("a line added at the Krepost trains there, clear of the unique units' buttons (1, 4)",
       len(lbtn) == 1 and lbtn[0] not in (1, 4), lbtn)
+dline = next((ln for ln in r.get("added_lines") or [] if ln["building"] == DONJON), None)
+dbtn = [tl.button_id for tl in U[dline["units"][0]].creatable.train_locations if tl.unit_id == DONJON] if dline else []
+check("...and at the Donjon (the user, 2026-12-13), clear of the unique units (1, 4) and Spearmen (2)",
+      len(dbtn) == 1 and dbtn[0] not in (1, 2, 4), (dline, dbtn))
 
 early = [i for i in range(n_techs, len(dat.techs)) if dat.techs[i].civ == SLOT and dat.techs[i].name.startswith("EF Donjon")]
 feudal = [i for i in early if 101 in dat.techs[i].required_techs]

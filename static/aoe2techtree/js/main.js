@@ -415,7 +415,7 @@ const _REGIONAL_BUILDING_IDS = new Set(_REGIONAL_BUILDING_SWAPS.map(s => s.id));
 // Castle (it trains the unique units, and takes any unit as a line), the
 // Feitoria and Caravanserai after the Market — one or the other, as they share
 // the villager's button.  Copies of each one's node in its civ's layout.
-const _KREPOST = 1251, _FEITORIA = 1021, _CARAVANSERAI = 1754;
+const _KREPOST = 1251, _FEITORIA = 1021, _CARAVANSERAI = 1754, _DONJON = 1665;
 const _UNIQUE_BUILDINGS = [
     { after: 82, node: {
         age_id: 3, building_id: 1251, building_in_new_column: null, building_upgraded_from_id: -1,
@@ -744,7 +744,8 @@ function _isSelected(item) {
     // The Krepost's tiles while it stands; an Elite the panel (or a
     // Shift-click) switched off (#179).
     if (item.uu) {
-        if (item.building_id === _KREPOST && !_localtree.buildings.includes(_KREPOST)) return false;
+        if ((item.building_id === _KREPOST || item.building_id === _DONJON)
+                && !_localtree.buildings.includes(item.building_id)) return false;
         return !(item.uu.n === 1 && window.efUU?.noElite?.(item.uu.slot));
     }
     if (item.added || item.add || item.linked) return true;     // added lines are in by being there
@@ -783,6 +784,13 @@ function _dropBuilding(id) {
 
 function _addBuilding(id) {
     if (!_localtree.buildings.includes(id)) _localtree.buildings.push(id);
+}
+
+// The active swap that took this tech away (the Donjon: the Guard Tower and
+// Keep upgrades), if any.
+function _swapDroppingTech(item) {
+    if (item.use_type !== 'Tech' || _localtree.techs.includes(item.node_id)) return null;
+    return _activeBuildingSwaps().find(s => (s.drop_techs || []).includes(item.node_id)) || null;
 }
 
 // Give a swap's camps back and drop the regional building itself.
@@ -1298,6 +1306,16 @@ function _toggleNode(item, element_height) {
         if (_handleBuildingVariantClick(item.node_id)) return;
     }
 
+    // A tower upgrade the Donjon took away (the Guard Tower, the Keep): picking
+    // it brings the tower line back, as clicking a tower does (the user,
+    // 2026-12-13), so the tree never holds an upgrade with nothing to upgrade.
+    const dropper = _swapDroppingTech(item);
+    if (dropper) {
+        _clearSwap(dropper);
+        _refreshAfterVariantChange(`${dropper.replaced_label} restored, in place of the ${dropper.label}.`);
+        return;
+    }
+
     const key = _useTypeKey(item.use_type);
     if (!key) return;
     // A building upgrade's node is placed with the layout, under its building
@@ -1432,6 +1450,8 @@ function _variantHint(item) {
     if (item.real && item.real.restore) {
         return `The game's own ${item.name}, in this line's place. "Undo" in the panel gives the line back.`;
     }
+    const dropper = _swapDroppingTech(item);
+    if (dropper) return `Replaced by the ${dropper.label} — click to bring back the ${dropper.replaced_label}.`;
     if (item.use_type !== 'Building') return '';
     if (_REGIONAL_BUILDING_IDS.has(item.node_id)) {
         const swap = _REGIONAL_BUILDING_SWAPS.find(s => s.id === item.node_id);
@@ -1450,9 +1470,8 @@ function _variantHint(item) {
             ? `Replaced by the ${owner.label} — click to restore.`
             : 'Always available.';
     }
-    if (item.node_id === _MONASTERY && _swapOwningCamp(_MONASTERY)) {
-        return 'Replaced by the Fortified Church — click to restore.';
-    }
+    const owner = _swapOwningCamp(item.node_id);       // the Monastery, a tower, the Dock
+    if (owner) return `Replaced by the ${owner.label} — click to restore.`;
     if (HARD_ALWAYS_ON_BUILDINGS.has(item.node_id)) return 'Always available.';
     return '';
 }
@@ -1839,10 +1858,10 @@ function _stripCastleUuAndUt(treeData) {
 // the Castle Age row, its Elite one row below, as on every Castle.  (The
 // full-tree layouts have no unique-unit nodes to reuse.)  The Castle's, and
 // the Krepost's, which trains the same units (2.8.0).
-function _addUuTiles(treeData, b, uu) {
+function _addUuTiles(treeData, b, uu, age = 3) {
     const rows = b.grid.length;
     const rowOf = a => { const r = (a - 1) * 2; return r <= b.row ? b.row + 1 : r; };
-    const at = [rowOf(3), Math.max(rowOf(4), rowOf(3) + 1)];
+    const at = [rowOf(age), Math.max(rowOf(4), rowOf(age) + 1)];
     const slots = uu.has('second_uu') ? ['unique_unit', 'second_uu'] : ['unique_unit'];
     for (let r = 0; r < rows; r++) b.grid[r].splice(0, 0, ...slots.map(() => null));
     slots.forEach((slot, c) => {
@@ -1853,7 +1872,7 @@ function _addUuTiles(treeData, b, uu) {
             treeData.units_techs.push({
                 id, node_id: `${key}.${n}`, building_id: b.node_id, use_type: 'Unit', node_type: 'UniqueUnit',
                 link_id: n ? `${key}.0` : null, link_node_type: n ? 'UniqueUnit' : 'BuildingTech',
-                picture_index: 0, age_id: n ? 4 : 3, row: at[n],
+                picture_index: 0, age_id: n ? 4 : age, row: at[n],
                 uu: { slot, n }, name: '', name_string_id: -1, help_string_id: -1,
                 image_url: uu.image(slot),
             });
@@ -1880,6 +1899,19 @@ function _applyUniqueBuildings(treeData) {
     }
 }
 
+// The Donjon's unique units (2.8.0, the user 2026-12-13), as the Krepost's:
+// in the Feudal Age when its panel says so (civ_appender._donjon_uu_feudal).
+// After the variant layout, which puts the Donjon's column in the towers' place.
+function _applyDonjonTiles(treeData) {
+    const b = _findBuilding(treeData, _DONJON);
+    if (!b || !b.grid.length || !_canEdit || !window.efUU) return;
+    // A layout's own Donjon units (the Serjeant) are the Sicilians'.
+    const own = new Set(treeData.units_techs.filter(i => i.building_id === _DONJON
+        && i.node_type === 'UniqueUnit').map(i => i.id));
+    for (const row of b.grid) for (let c = 0; c < row.length; c++) if (own.has(row[c])) row[c] = null;
+    _addUuTiles(treeData, b, window.efUU, window.efCiv?.get('donjon_uu') ? 2 : 3);
+}
+
 // The Castle's one extra unit (civ_appender._apply_second_uu, added_lines):
 // a second unique unit, or one line added there.
 function _castleFull() {
@@ -1890,7 +1922,7 @@ function _castleFull() {
 
 // ── "+ Add Unit" (added_lines.py) ────────────────────────────────────────────
 // Buildings that can take an added line.
-const _ADD_LINE_BUILDINGS = new Set([12, 87, 101, 49, 45, 104, 1806, 109, 82, 1251, 1189]);
+const _ADD_LINE_BUILDINGS = new Set([12, 87, 101, 49, 45, 104, 1806, 109, 82, 1251, 1189, 1665]);
 // A building that is another one upgraded trains on its slots (civ_schema.
 // TRAINS_AS): the Fortified Church is the Monastery, so the Monastery's lines
 // and "+" go under the church when the tree has it (#186), and either id
@@ -2397,6 +2429,7 @@ function civ(civName) {
         _applySiegeShipLayout(treeData);
         _applyUniqueBuildings(treeData);
         _applyBuildingVariantLayout(treeData);
+        _applyDonjonTiles(treeData);
         _applyAgeMoves(treeData);
         _applyRealReplacements(treeData);
         _applyRealUnits(treeData);

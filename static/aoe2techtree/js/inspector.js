@@ -2509,6 +2509,7 @@
             body.querySelector('#tt-insp-donjon-uu')?.addEventListener('change', ev => {
                 window.efCiv?.set('donjon_uu', ev.target.value || null);
                 ev.target.classList.toggle('is-edited', !!ev.target.value);
+                window._ttRelayout?.();                      // the unique units' tiles move an age
             });
             body.querySelector('#tt-insp-builds')?.addEventListener('change', ev => {
                 const v = +ev.target.value;

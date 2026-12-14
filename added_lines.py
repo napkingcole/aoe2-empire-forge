@@ -625,7 +625,7 @@ def _upgrades_into_absent(dat, tech, present: set[int]) -> bool:
     return bool(ups) and not any(int(c.b) in present or int(c.a) in present for c in ups)
 
 
-_KREPOST = 1251
+_KREPOST, _DONJON = 1251, 1665
 
 
 def _occupied(dat, civ_index: int, civ_def: dict, building: int) -> set[int]:
@@ -648,9 +648,9 @@ def _occupied(dat, civ_index: int, civ_def: dict, building: int) -> set[int]:
         u = units[uid] if 0 <= uid < len(units) else None
         if u is not None and u.creatable is not None:
             used |= {tl.button_id for tl in u.creatable.train_locations if tl.unit_id == building}
-    # The Krepost's unique units arrive after the lines (civ_appender.
-    # _castle_twins copies the Castle's buttons): keep theirs free.
-    if building == _KREPOST:
+    # The Krepost's and Donjon's unique units arrive after the lines
+    # (civ_appender._castle_twins copies the Castle's buttons): keep theirs free.
+    if building in (_KREPOST, _DONJON):
         from civ_appender import SECOND_UU_BUTTON
         used |= {1, SECOND_UU_BUTTON}
     tt = dat.effects[dat.civs[civ_index].tech_tree_id]

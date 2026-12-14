@@ -806,7 +806,7 @@ def norm_tech_edits(raw) -> dict:
 #   `role` is the AI's unit line it joins (a unitlines.json LineID, None = the
 #   one holding the base unit).  Built by added_lines.apply_added_lines.
 
-ADDED_LINE_BUILDINGS = (12, 87, 101, 49, 45, 104, 109, 82, 1251)  # Barracks .. Castle, Krepost (2.8.0)
+ADDED_LINE_BUILDINGS = (12, 87, 101, 49, 45, 104, 109, 82, 1251, 1665)  # Barracks .. Castle, Krepost, Donjon (2.8.0)
 # A building that is another one upgraded trains on that one's slots: the
 # Fortified Church is the Monastery (#186), the Harbor the Dock (2.8.0), so a
 # line or "Also train at" the editor puts there is kept as the other's.
@@ -938,7 +938,7 @@ def norm_added_lines(raw) -> list:
 # Huskarl is trained at the Barracks too.  The same unit, not a copy: one more
 # train location (added_lines.apply_also_train_at).  Not the Castle: it takes
 # one unit beside its unique unit (the user, 2026-11-13).
-ALSO_AT_BUILDINGS = tuple(b for b in ADDED_LINE_BUILDINGS if b not in (82, 1251))
+ALSO_AT_BUILDINGS = tuple(b for b in ADDED_LINE_BUILDINGS if b not in (82, 1251, 1665))
 
 
 def norm_also_at(raw, home: int | None = None) -> list[int]:
