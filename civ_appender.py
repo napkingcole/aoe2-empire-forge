@@ -4475,18 +4475,31 @@ def _aura_template(dat: DatFile):
 # that starts at 1 for this civ, and the card sets it to 0: the card is the
 # truth, stronger or weaker (the user, 2026-12-13).  Cards don't replace
 # each other.  The gates come from the trickle's unused resources.
+# Per civ (#205): a player's resources are its own, only this civ's techs set
+# its gates (a team bonus can't carry an aura), and the tasks are on this
+# civ's units only, so another civ may use the same resource for its own.
+# Mod-wide, the 31 ran out at the 16th civ with two aura cards, and every aura
+# after that ran from the Dark Age.  The trickle's are mod-wide (its task is on
+# every civ's unit), so it keeps clear of every civ's gates (_ef_res_gates).
 def _aura_gate(dat: DatFile, civ_index: int, start: float) -> int | None:
     """A spare resource for an aura gate, `start` for this civ; None when
-    the pool is used up."""
+    this civ has used them all."""
     gates = getattr(dat, "_ef_res_gates", None)
     if gates is None:
         gates = dat._ef_res_gates = set()
-    taken = gates | set((getattr(dat, "_ef_trickle", None) or {}).values())
+    by_civ = getattr(dat, "_ef_civ_gates", None)
+    if by_civ is None:
+        by_civ = dat._ef_civ_gates = {}
+    mine = by_civ.setdefault(civ_index, set())
+    taken = mine | set((getattr(dat, "_ef_trickle", None) or {}).values())
+    # Another civ's gate starts at 1 on that civ; any other start is the game's.
     r = next((r for r in _TRICKLE_RESOURCES if r not in taken
-              and all(r < len(c.resources) and c.resources[r] == 0 for c in dat.civs)), None)
+              and all(r < len(c.resources) and (c.resources[r] == 0 or r in by_civ.get(i, ()))
+                      for i, c in enumerate(dat.civs))), None)
     if r is None:
         return None
     gates.add(r)
+    mine.add(r)
     dat.civs[civ_index].resources[r] = float(start)
     return r
 
