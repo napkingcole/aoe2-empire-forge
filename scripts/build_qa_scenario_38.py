@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Test scenario for qa_38 (see build_qa_mod_38.py).
+
+Play it from Single Player → Skirmish, game type "Custom Scenario", Data Mod
+"QA 3.8" (the Scenario menu skips the data mod).  Everyone starts with 20,000
+of each resource; flags are plates: walk any unit onto one.
+
+  QA_38_Pane  Feudal start: the unique unit (Raider) and its Elite, the Champi
+              line in looks that build, the Builder Knight after the Castle
+              Age, and three rows of archers shooting at frozen Teutonic
+              Knights for attack delay (#206)
+
+Needs AoE2ScenarioParser (dev-only):
+    venv/bin/python scripts/build_qa_scenario_38.py   # writes ignore/qa_38/
+"""
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from AoE2ScenarioParser.datasets.object_support import Civilization   # noqa: E402
+from AoE2ScenarioParser.datasets.trigger_lists import ObjectAttribute, Operation   # noqa: E402
+from qa_scenario import CASTLE, IMPERIAL, QAScenario                    # noqa: E402
+
+OUT = ROOT / "ignore" / "qa_38"
+TC, HOUSE, CASTLE_B, STABLE, BARRACKS = 109, 70, 82, 101, 12
+VIL_M, HUSKARL, E_HUSKARL = 83, 41, 555
+CHAMPI_RUNNER, CHAMPI_WARRIOR = 2588, 2552
+CAV_ARCHER, ARCHER, CROSSBOW, E_TK = 39, 4, 24, 554
+
+
+def base(q, pid, x, y, villagers=6, houses=4):
+    q.unit(pid, TC, x, y)
+    q.row(pid, VIL_M, x - 2, y + 4, villagers, dx=1.5)
+    for i in range(houses):
+        q.unit(pid, HOUSE, x - 12 + (i % 4) * 3, y - 10 - (i // 4) * 3)
+
+
+def pane():
+    q = QAScenario()
+    q.players((Civilization.BRITONS, "feudal", (30, 40)), (Civilization.FRANKS, "feudal", (30, 80)),
+              (Civilization.TEUTONS, "dark", (85, 50)))
+    base(q, 1, 20, 40)
+    q.unit(1, CASTLE_B, 34, 26, caption="Castle: Raider 9 s, Elite Raider 300F 200G, Quick Draw")
+    q.unit(1, STABLE, 26, 26, caption="Stable: Builder Knight (Castle Age)")
+    q.unit(1, BARRACKS, 18, 26, caption="Barracks page 2: the Champi line, upgrades free and instant")
+    q.row(1, HUSKARL, 34, 34, 2, dx=1.5)
+    q.unit(1, E_HUSKARL, 38, 34, caption="Elite Raider")
+    q.unit(1, CHAMPI_RUNNER, 30, 38, caption="Champi Runner: builds in the Man-at-Arms' attack")
+    q.unit(1, CHAMPI_WARRIOR, 32, 38, caption="Champi Warrior: builds as the Serjeant")
+    # #206: three rows, each before a row of frozen Teutonic Knights (1 damage a hit, they last).
+    rows = ((CAV_ARCHER, 46, "Cavalry Archers: Quick Draw -40% (the card)"),
+            (ARCHER, 52, "Archers: set to 9 frames at Flag C"),
+            (CROSSBOW, 58, "Crossbowmen: 0.20 s in the data"))
+    for uid, y, caption in rows:
+        q.unit(1, uid, 60, y, caption=caption)
+        q.row(1, uid, 61, y, 3, dx=1.5)
+        q.freeze(q.row(3, E_TK, 61, y - 4, 4, dx=1.5), 3)
+    q.plate(14, 56, "Castle Age", {1: [CASTLE]})
+    q.plate(18, 56, "Imperial Age", {1: [IMPERIAL]})
+    q.plate(22, 56, "Archers: frame delay set to 9 (from 15)", then=lambda t: t.new_effect.modify_attribute(
+        quantity=9, object_list_unit_id=ARCHER, source_player=1, operation=Operation.SET,
+        object_attributes=ObjectAttribute.FRAME_DELAY))
+    q.intro("QA Pane.", [
+        "1. (#202) Raider (the Huskarl, north-east): the Champion's look, 77 HP. Elite Raider: the Long Swordsman's look, "
+        "99 HP. At the Castle: Raider costs 30 food 70 gold and trains in 9 s.",
+        "2. (#203) Barracks, page 2 (the Champi line shares the Militia's button): the Champi Runner, Champi Warrior "
+        "and Elite Champi upgrades cost nothing and finish at once "
+        "(Warrior after Flag A, Elite after Flag B).",
+        "3. (#204) The Champi Runner builds an Outpost swinging as a Man-at-Arms; the Champi Warrior builds as the "
+        "Serjeant does. No Champi body mid-build.",
+        "4. (#207) After Flag A: the Builder Knight at the Stable builds Outposts (bottom right); so does its upgrade.",
+        "5. (#206) East: three archer rows shoot at frozen Teutonic Knights. Flag A, then research Quick Draw at the "
+        "Castle: do the Cavalry Archers shoot a little sooner into their draw (0.91 s to 0.55 s), or at once? "
+        "Flag C: the Archers' delay set to 9 frames (0.35 s to 0.21 s). The Crossbowmen have 0.20 s from the start.",
+        "6. (#202) After Flag B: research Elite Raider at the Castle (300 food 200 gold, 20 s).",
+    ], teams="You (QA Pane) and the Franks (control) against the Teutons.")
+    return q
+
+
+def main() -> None:
+    OUT.mkdir(parents=True, exist_ok=True)
+    path = OUT / "QA_38_Pane.aoe2scenario"
+    pane().write(path)
+
+
+if __name__ == "__main__":
+    main()

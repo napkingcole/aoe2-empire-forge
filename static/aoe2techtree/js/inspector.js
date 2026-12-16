@@ -114,7 +114,19 @@
         return tier ? { line, n: +m[2], tier, up: !!m[3] } : null;
     }
 
+    // A unique unit's tier (#202): "uu.0" / "uu.1" (its Elite), "su.*" for the
+    // second; its Elite upgrade "uu.1u".  Its edits live on the draft's unique
+    // unit (builder.js window.efUU), so the same panel code edits it.
+    const UU_KEY = /^(uu|su)\.([01])(u?)$/;
+    function uuRef(id) {
+        const m = UU_KEY.exec(String(id));
+        return m ? { slot: m[1] === 'su' ? 'second_uu' : 'unique_unit', n: +m[2], up: !!m[3] } : null;
+    }
+    const uuKey = (slot, n) => `${slot === 'second_uu' ? 'su' : 'uu'}.${n}`;
+
     function unitEdit(id) {
+        const uref = uuRef(id);
+        if (uref) return window.efUU ? window.efUU.tierEdit(uref.slot, uref.n) : {};
         const ref = addedRef(id);
         if (ref) return Object.assign({}, ref.tier.edits || {}, ref.tier.name ? { name: ref.tier.name } : {});
         return edits.unit_edits[String(id)] || {};
@@ -125,21 +137,26 @@
     // The civ's unique unit (the Castle's UniqueUnit node) is named on its own
     // wizard step; regional units share the node type and can be renamed.
     function canRename(item) {
+        if (item.uu) return item.uu.n === 0;              // the Elite is "Elite <name>"
         return kindOf(item) === 'unit'
             && !(item.node_type === 'UniqueUnit' && /_82$/.test(item.id));
     }
     function nameOf(item) {
-        if (item.uu) return window.efUU ? window.efUU.name(item.uu.slot, item.uu.n) : '';
+        if (item.uu) return window.efUU ? window.efUU.name(item.uu.slot, item.uu.n) : '';   // the pane's name row: uu tiers
         if (item.added) return tierName(item.node_id);
         return canRename(item) ? (unitEdit(item.node_id).name || '') : '';
     }
     function techEdit(id) {
+        const uref = uuRef(id);
+        if (uref) return window.efUU ? window.efUU.upgrade(uref.slot) : {};
         const ref = addedRef(id);
         if (ref) return ref.tier.upgrade || {};
         return edits.tech_edits[String(id)] || {};
     }
 
     function setUnitField(id, field, value) {
+        const uref = uuRef(id);
+        if (uref) { window.efUU?.setTierField(uref.slot, uref.n, field, value); return; }
         const ref = addedRef(id);
         if (ref) {
             if (field === 'name') ref.tier.name = value || '';
@@ -161,6 +178,8 @@
     }
 
     function setTechField(id, field, value) {
+        const uref = uuRef(id);
+        if (uref) { window.efUU?.setUpgrade(uref.slot, field, value); return; }
         const ref = addedRef(id);
         if (ref) {
             const e = Object.assign({}, ref.tier.upgrade);
@@ -1916,17 +1935,31 @@
 
     function later() { setTimeout(render, 0); window._ttCommit?.(); }
 
-    // The Castle's unique units (builder.js window.efUU): the Unique Unit step's
-    // own panels, moved in.  The first is always there; a second is optional.
-    function renderUU(item) {
+    // The Castle's unique units (#202): the tree's own unit pane, one tier per
+    // tile, read as the mod builds the unit (node-info ?uu=) and edited on the
+    // draft's unique unit (builder.js window.efUU).  Its description, traits
+    // and "Save to your units" are the Unique Unit step's own panels, moved in.
+    function uuInfo(km, n) {
+        const key = `uu:${km}:${n}`;
+        if (!infoCache[key]) {
+            infoCache[key] = fetch(`/api/builder/node-info?kind=unit&id=0&uu=${km}&tier=${n}${datQuery()}`)
+                .then(r => r.json()).catch(() => ({ status: 'error' }));
+        }
+        return infoCache[key];
+    }
+
+    async function renderUU(item) {
         const u = window.efUU;
         if (!u) return mount(panel);
         const { slot, n } = item.uu;
         const chosen = u.has(slot), second = slot === 'second_uu';
+        const focused = focusKey(document.activeElement);
+        const scrollTop = panel.scrollTop;
+        const key = uuKey(slot, n), baseKey = uuKey(slot, 0);
         panel.innerHTML = `<div class="tt-insp-head">
                 <img class="tt-insp-icon" src="${esc(u.image(slot))}" alt="">
                 <div>
-                    <div class="tt-insp-title">${esc(u.name(slot, 0))}</div>
+                    <div class="tt-insp-title">${esc(u.name(slot, n))}</div>
                     <div class="tt-insp-kind">${second ? 'Second unique unit' : 'Unique unit'} · Castle${n ? ' · its Elite upgrade' : ''}</div>
                 </div>
             </div>
@@ -1935,6 +1968,9 @@
                 : 'Your civilization\'s own unit, trained at the Castle, its Elite upgrade below it in the Imperial Age.'}</div>
             <button type="button" class="tt-insp-reset" id="tt-uu-pick">${chosen ? 'Change unit…' : 'Choose a unit…'}</button>
             ${second ? '<button type="button" class="tt-insp-reset" id="tt-uu-remove">Remove the second unique unit</button>' : ''}
+            ${chosen && n === 1 ? `<label class="tt-insp-include"><input type="checkbox" id="tt-uu-no-elite" ${u.noElite(slot) ? 'checked' : ''}>
+                <span>No Elite upgrade</span></label>` : ''}
+            <div id="tt-insp-body"></div>
             <div id="tt-uu-host" class="tt-uu-host"></div>`;
         panel.querySelector('#tt-uu-pick').addEventListener('click', () => u.pick(slot));
         const rm = panel.querySelector('#tt-uu-remove');
@@ -1946,7 +1982,43 @@
             }
             u.remove(slot);
         });
-        if (chosen) u.mount(panel.querySelector('#tt-uu-host'), slot);
+        panel.querySelector('#tt-uu-no-elite')?.addEventListener('change', () => { u.toggleElite(slot); later(); });
+        if (!chosen) return;
+        u.mount(panel.querySelector('#tt-uu-host'), slot);
+        const base = await uuInfo(u.km(slot), n);
+        if (!current || current.item !== item) return;      // clicked elsewhere meanwhile
+        const body = panel.querySelector('#tt-insp-body');
+        if (!base || base.status !== 'ok') {
+            body.innerHTML = `<div class="tt-insp-note">${base && base.status === 'no_dat'
+                ? 'Point Empire Forge at your game (step 1) to see and edit stats.'
+                : n ? 'This unit has no Elite of its own to edit.' : 'This unit has no stats to edit.'}</div>`;
+            return;
+        }
+        const inf = clone(base);
+        inf.unit = base.id;                                  // the game unit, for its looks
+        inf.id = key;
+        unitNames[baseKey] = u.name(slot, 0);
+        if (n === 1) {
+            // Cost, train time and what it builds come down from the base, as
+            // down a tree line (civ_overrides._uu_tier_edits).
+            inf.line_before = [baseKey];
+            const b = u.tierEdit(slot, 0);
+            if (b.builds !== undefined && u.tierEdit(slot, 1).builds === undefined) {
+                inf.builds = b.builds;
+                inf.builds_carried = true;
+            }
+            const up = base.upgrade || { cost: { food: 0, wood: 0, stone: 0, gold: 0 }, time: 0 };
+            inf.upgrade = { id: `${key}u`, name: u.name(slot, 1), any: true,
+                            cost: Object.assign({ food: 0, wood: 0, stone: 0, gold: 0 }, up.cost), time: up.time,
+                            note: base.upgrade ? '' : 'Built with the mod: leave it empty for the standard price.' };
+        }
+        body.innerHTML = unitBody(inf, 'unit');
+        const status = body.querySelector('#tt-insp-fu-status');
+        if (status) status.textContent = '';
+        wire(body, inf, 'unit');
+        redecorate();
+        panel.scrollTop = scrollTop;
+        restoreFocus(focused);
     }
 
     // The Castle's "+" once it has its extra unit.
@@ -2316,9 +2388,9 @@
             ${inf.upgrade ? upgradeSection(inf.upgrade) : ''}
             ${(Object.keys(e).length || (inf.upgrade && edits.tech_edits[String(inf.upgrade.id)]))
                 ? '<button type="button" class="tt-insp-reset" id="tt-insp-reset">Reset everything on this unit</button>' : ''}
-            ${kind === 'unit' && !addedRef(inf.id) && lineChanges(inf.id).many
+            ${kind === 'unit' && !addedRef(inf.id) && !uuRef(inf.id) && lineChanges(inf.id).many
                 ? '<button type="button" class="tt-insp-reset" id="tt-insp-line-reset">Reset this line</button>' : ''}
-            ${kind === 'unit' && !addedRef(inf.id) ? '<div id="tt-insp-lib"></div>' : ''}`;
+            ${kind === 'unit' && !addedRef(inf.id) && !uuRef(inf.id) ? '<div id="tt-insp-lib"></div>' : ''}`;
     }
 
     // "Reset this line": the game's line this unit is in (Militia to Champion),
@@ -2421,8 +2493,8 @@
             sub: 'Another civilization\'s own version of it (its art and name), or another unit of the same kind '
                 + 'and size. It stays the same unit, so its upgrades and bonuses still reach it.',
             // Its own unit's civ versions are the skins above, not looks.
-            pool: inf.looks ? looksFor(inf.id).then(ls => ls.filter(l => !(l.skin && l.id === inf.id))) : Promise.resolve([]),
-            current: e.skin ? null : e.appearance, currentCiv: e.skin ? null : e.appearance_civ, ownLook: inf.id,
+            pool: inf.looks ? looksFor(inf.unit ?? inf.id).then(ls => ls.filter(l => !(l.skin && l.id === (inf.unit ?? inf.id)))) : Promise.resolve([]),
+            current: e.skin ? null : e.appearance, currentCiv: e.skin ? null : e.appearance_civ, ownLook: inf.unit ?? inf.id,
             ownSelected: !e.skin && e.appearance == null, currentSkin: e.skin || null,
             skins: skins.map(s => ({ civ: s.civ, civ_index: s.civ_index, name: skinName(s), sub: civList(s.civs),
                                      title: s.civs.join(', '), img: skinIcon(inf.id, s) })),
@@ -2692,7 +2764,9 @@
         if (lib) fillLibRow(lib, inf);
         body.querySelector('#tt-insp-reset')?.addEventListener('click', () => {
             const ref = addedRef(inf.id);
-            if (ref) {
+            const uref = uuRef(inf.id);
+            if (uref) window.efUU?.resetTier(uref.slot, uref.n);
+            else if (ref) {
                 delete ref.tier.edits;
                 delete ref.tier.upgrade;
                 // A replacement's upgrade is the game's own tech (renderAdded).

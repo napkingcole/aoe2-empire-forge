@@ -114,13 +114,16 @@ def norm_second_uu(raw) -> dict | None:
     out: dict = {"km_idx": km,
                  "name": norm_unit_name(raw.get("name")) or "",
                  "description": " ".join(str(raw.get("description") or "").split())[:200]}
-    overrides = norm_uu_overrides(raw.get("overrides"))
-    if overrides:
-        out["overrides"] = overrides
     flags = {k: v for k, v in _clean(raw.get("advanced_flags") or {}).items()
              if v is not None and v is not False and k not in RETIRED_UU_FLAGS}
     if flags:
         out["advanced_flags"] = flags
+    moved = migrate_uu({"overrides": raw.get("overrides"), "builds": raw.get("builds"),
+                        "advanced_flags": flags, "edits": raw.get("edits")})
+    if moved.get("edits"):
+        out["edits"] = moved["edits"]
+    if not flags:
+        out.pop("advanced_flags", None)
     elite_up = norm_elite_upgrade(raw.get("elite_upgrade"))
     if elite_up:
         out["elite_upgrade"] = elite_up
@@ -128,10 +131,10 @@ def norm_second_uu(raw) -> dict | None:
         out["appearance"] = raw["appearance"]
         if raw.get("keep_projectile") is True:          # #200: fires its own shot under the look
             out["keep_projectile"] = True
+        if wc := _civ_name(raw.get("appearance_civ")):  # one civ's version of the look (#159, #202)
+            out["appearance_civ"] = wc
     if raw.get("no_elite") is True:                     # #179: no Elite upgrade
         out["no_elite"] = True
-    if isinstance(raw.get("builds"), int) and raw["builds"] >= 0:   # #194: the Serjeant's building
-        out["builds"] = raw["builds"]
     return out
 
 
@@ -168,6 +171,8 @@ def to_draft(schema: dict) -> dict:
         uu["overrides"] = overrides
     if adv_flags:
         uu["advanced_flags"] = adv_flags
+    if raw_uu.get("edits"):
+        uu["edits"] = raw_uu["edits"]
     elite_up = norm_elite_upgrade(raw_uu.get("elite_upgrade"))
     if elite_up:
         uu["elite_upgrade"] = elite_up
@@ -175,10 +180,13 @@ def to_draft(schema: dict) -> dict:
         uu["appearance"] = raw_uu["appearance"]
         if raw_uu.get("keep_projectile") is True:
             uu["keep_projectile"] = True
+        if wc := _civ_name(raw_uu.get("appearance_civ")):
+            uu["appearance_civ"] = wc
     if raw_uu.get("no_elite") is True:
         uu["no_elite"] = True
     if isinstance(raw_uu.get("builds"), int) and raw_uu["builds"] >= 0:
         uu["builds"] = raw_uu["builds"]
+    migrate_uu(uu)                                        # #202: the tree pane's edits
 
     # ── UTs ──────────────────────────────────────────────────────────────────
     def _ut(raw: dict | None, own_tier: str) -> dict:
@@ -341,6 +349,7 @@ def from_draft(draft: dict) -> dict:
         "description": uu_raw.get("description", ""),
         "overrides":   norm_uu_overrides(overrides),
         "advanced_flags": {k: v for k, v in adv_flags.items() if v is not None},
+        "edits":       uu_raw.get("edits"),
     }
     elite_up = norm_elite_upgrade(uu_raw.get("elite_upgrade"))
     if elite_up:
@@ -349,10 +358,13 @@ def from_draft(draft: dict) -> dict:
         uu_out["appearance"] = uu_raw["appearance"]
         if uu_raw.get("keep_projectile") is True:
             uu_out["keep_projectile"] = True
+        if wc := _civ_name(uu_raw.get("appearance_civ")):
+            uu_out["appearance_civ"] = wc
     if uu_raw.get("no_elite") is True:
         uu_out["no_elite"] = True
     if isinstance(uu_raw.get("builds"), int) and uu_raw["builds"] >= 0:
         uu_out["builds"] = uu_raw["builds"]
+    migrate_uu(uu_out)                                    # #202: the tree pane's edits
 
     schema: dict = {
         "format":         FORMAT_KEY,
@@ -685,6 +697,81 @@ def norm_uu_overrides(raw) -> dict:
             else:
                 del out[k]
     return out
+
+
+# ── The unique unit's edits, as a tree unit's (#202) ─────────────────────────
+# A unique unit is edited in the tech tree's own unit pane, one tier per tile:
+# "edits": {"base": <unit edit>, "elite": <unit edit>}, each what
+# norm_unit_edits keeps for one unit, built by the tree's own writers
+# (civ_overrides._apply_unit_edits, keyed by the units' ids at build time).
+# Its name, description, look (the base's; the Elite's own look is an edit),
+# Elite upgrade, No Elite and traits keep their own keys.
+UU_TIERS = ("base", "elite")
+# The old Unique Unit step's per-tier boxes: overrides["<field>_base"|"_elite"].
+_UU_OLD_STATS = ("hp", "attack", "melee", "pierce", "range", "min_range", "reload", "attack_delay",
+                 "speed", "train", "pop", "reflect")
+# Traits the tree pane has its own box for, written to both tiers as before.
+_UU_OLD_FLAG_FIELDS = ("no_convert", "age_gains", "charge_pool", "charge_rate",
+                       "defense_charge", "defense_recharge", "defense_stored")
+# What a unique unit's tier edit leaves out: named, aged, placed elsewhere.
+_UU_TIER_DROP = ("name", "age", "show_bonus", "also_at", "as_monk", "needs", "drop_off", "skin")
+
+
+def norm_uu_edits(raw) -> dict:
+    """{"base": {...}, "elite": {...}}, each cleaned as one unit edit."""
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for tier in UU_TIERS:
+        e = norm_unit_edits({"0": raw.get(tier)}).get("0") or {}
+        e = {k: v for k, v in e.items() if k not in _UU_TIER_DROP}
+        if e:
+            out[tier] = e
+    return out
+
+
+def migrate_uu(uu: dict) -> dict:
+    """The unique unit with the old step's overrides, builds and pane-covered
+    traits folded into its tier edits (an edit already there wins), and those
+    old keys gone.  A saved civ, a KM import or a library unit keeps what it
+    had; the build reads only the edits.  In place, and returns it."""
+    if not isinstance(uu, dict):
+        return uu
+    edits = norm_uu_edits(uu.get("edits"))
+    old = {}
+    ov = norm_uu_overrides(uu.pop("overrides", None))
+    for tier in UU_TIERS:
+        sfx = f"_{tier}"
+        e = {f: ov[f + sfx] for f in _UU_OLD_STATS if ov.get(f + sfx) is not None}
+        if isinstance(ov.get(f"bonus{sfx}"), dict):
+            e["bonus"] = ov[f"bonus{sfx}"]
+        if isinstance(ov.get(f"armour{sfx}"), dict):
+            e["armour"] = ov[f"armour{sfx}"]
+        old[tier] = e
+    # One cost for both tiers: the base's, which the Elite inherits.
+    cost = {r: ov[f"cost_{r}"] for r in ("food", "wood", "stone", "gold") if ov.get(f"cost_{r}") is not None}
+    if cost:
+        old["base"]["cost"] = cost
+    builds = uu.pop("builds", None)
+    if isinstance(builds, int) and builds >= 0:
+        old["base"]["builds"] = builds
+    flags = uu.get("advanced_flags")
+    if isinstance(flags, dict):
+        moved = {f: flags.pop(f) for f in _UU_OLD_FLAG_FIELDS if flags.get(f) not in (None, False)}
+        for f in _UU_OLD_FLAG_FIELDS:
+            flags.pop(f, None)
+        for tier in UU_TIERS:
+            old[tier].update(moved)
+        if not flags:
+            uu.pop("advanced_flags", None)
+    for tier in UU_TIERS:
+        old[tier] = {**old[tier], **edits.get(tier, {})}
+    edits = norm_uu_edits(old)
+    if edits:
+        uu["edits"] = edits
+    else:
+        uu.pop("edits", None)
+    return uu
 
 
 def norm_unit_edits(raw) -> dict:

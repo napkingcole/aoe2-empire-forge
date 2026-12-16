@@ -79,6 +79,46 @@ if ((draft._draftVer || 0) < 4) {
   draft._draftVer = 4;
   saveDraft();
 }
+// #202: a unique unit is edited in the tech tree's own unit pane, one tier per
+// tile, its edits in the tree's shape: edits = {base: {...}, elite: {...}}.  An
+// old draft's (or a saved file's, which Edit Civ hands over as it is) per-tier
+// overrides, builds and pane-covered traits move there.  Idempotent, so it
+// runs every load; civ_schema.migrate_uu is the same, for every other door.
+const _UU_OLD_STATS = ["hp", "attack", "melee", "pierce", "range", "min_range", "reload", "attack_delay",
+                       "speed", "train", "pop", "reflect"];
+const _UU_OLD_FLAG_FIELDS = ["no_convert", "age_gains", "charge_pool", "charge_rate",
+                             "defense_charge", "defense_recharge", "defense_stored"];
+function _uuMigrate(uu) {
+  if (!uu || typeof uu !== "object") return false;
+  const ov = uu.overrides || {}, flags = uu.advanced_flags || {};
+  const moving = Object.keys(ov).length || uu.builds != null || _UU_OLD_FLAG_FIELDS.some(f => flags[f] != null);
+  if (!moving) return false;
+  const old = { base: {}, elite: {} };
+  for (const tier of ["base", "elite"]) {
+    for (const f of _UU_OLD_STATS) if (ov[`${f}_${tier}`] != null && ov[`${f}_${tier}`] !== "") old[tier][f] = +ov[`${f}_${tier}`];
+    if (ov[`bonus_${tier}`] && typeof ov[`bonus_${tier}`] === "object") old[tier].bonus = ov[`bonus_${tier}`];
+    if (ov[`armour_${tier}`] && typeof ov[`armour_${tier}`] === "object") old[tier].armour = ov[`armour_${tier}`];
+  }
+  const cost = {};
+  for (const r of ["food", "wood", "stone", "gold"]) if (ov[`cost_${r}`] != null && ov[`cost_${r}`] !== "") cost[r] = +ov[`cost_${r}`];
+  if (Object.keys(cost).length) old.base.cost = Object.assign({ food: 0, wood: 0, stone: 0, gold: 0 }, cost);
+  if (Number.isInteger(uu.builds) && uu.builds >= 0) old.base.builds = uu.builds;
+  for (const f of _UU_OLD_FLAG_FIELDS) {
+    if (flags[f] != null && flags[f] !== false) { old.base[f] = flags[f]; old.elite[f] = flags[f]; }
+    delete flags[f];
+  }
+  const edits = uu.edits || {};
+  for (const tier of ["base", "elite"]) {
+    const e = Object.assign(old[tier], edits[tier] || {});
+    if (Object.keys(e).length) edits[tier] = e; else delete edits[tier];
+  }
+  delete uu.overrides;
+  delete uu.builds;
+  if (!Object.keys(flags).length) delete uu.advanced_flags;
+  if (Object.keys(edits).length) uu.edits = edits; else delete uu.edits;
+  return true;
+}
+if ([_uuMigrate(draft.unique_unit), _uuMigrate(draft.second_uu)].some(Boolean)) saveDraft();
 // Cards retired into the tree, the hero panel or a Look (card 51 Longboats,
 // the unit unlocks, the hero cards, ...) are converted by _retireCards in
 // init(), by the server's retired_cards — the same code every build runs.
@@ -4526,9 +4566,12 @@ function selectUU(kmIdx) {
   // Switching unit → clear any previous overrides and advanced flags
   if (prevIdx != null && prevIdx !== kmIdx) {
     delete draft[_uuSlot].overrides;
+    delete draft[_uuSlot].edits;          // the tree pane's, per tier (#202)
     delete draft[_uuSlot].advanced_flags;
     delete draft[_uuSlot].elite_upgrade;
     delete draft[_uuSlot].appearance;     // a look fits one unit's kind and size
+    delete draft[_uuSlot].appearance_civ;
+    delete draft[_uuSlot].keep_projectile;
   }
   draft[_uuSlot].km_idx = kmIdx;
   saveDraft();
@@ -5367,7 +5410,12 @@ const _SIEGE_SHIPS = Object.freeze({ cg: 420, elite: 691, variants: [2633, 1795,
 // _uuSlot says which.  They are moved in while a tile is open and parked back in
 // their step when it closes, so nothing is built twice.
 let _uuSlot = "unique_unit";
-const _UU_PARTS = ["uu-selected-panel", "uu-overrides-card", "uu-advanced-card"];
+// The stat card is the tree pane's own now (#202); the step keeps it for no one.
+const _UU_PARTS = ["uu-selected-panel", "uu-advanced-card"];
+// Rows the pane has its own of: the name and look, and four traits — each
+// box's own column, or the row itself.
+const _UU_PANE_ROWS = [["uu-name-override", ".col-md-6"], ["uu-appearance-row", null], ["ua-no-convert", ".col-12"],
+                       ["ua-gains", ".col-12"], ["ua-charge", ".col-12"], ["ua-defense", ".col-12"]];
 const _uuHomes = {};                 // part id -> [parent, next sibling]
 let _uuModal = null;
 
@@ -5420,9 +5468,71 @@ window.efCiv = {
   },
 };
 
+const _UU_TIER = ["base", "elite"];
 window.efUU = {
   slot: () => _uuSlot,
   has: slot => draft[slot]?.km_idx != null,
+  km: slot => draft[slot]?.km_idx,
+  // #202: one tier's edits, as the tree pane reads a unit's.  The base's name
+  // and look are the unique unit's own keys (the Elite is "Elite <name>", and
+  // wears its look's Elite unless it has a look of its own).
+  tierEdit(slot, n) {
+    const uu = draft[slot] || {};
+    const e = Object.assign({}, (uu.edits || {})[_UU_TIER[n]]);
+    if (n === 0) {
+      if ((uu.name || "").trim()) e.name = uu.name.trim();
+      if (uu.appearance != null) e.appearance = uu.appearance;
+      if (uu.appearance_civ) e.appearance_civ = uu.appearance_civ;
+      if (uu.keep_projectile) e.keep_projectile = true;
+    }
+    return e;
+  },
+  setTierField(slot, n, field, value) {
+    const uu = draft[slot];
+    if (!uu) return;
+    const off = value === null || value === undefined;
+    if (n === 0 && field === "name") {
+      uu.name = off ? "" : value;
+      const box = document.getElementById("uu-name-override");
+      if (box && slot === _uuSlot) box.value = uu.name;
+    } else if (n === 0 && ["appearance", "appearance_civ", "keep_projectile"].includes(field)) {
+      if (off) delete uu[field]; else uu[field] = value;
+    } else if (field !== "skin") {                       // its civ versions aren't offered
+      const edits = uu.edits || (uu.edits = {});
+      const e = Object.assign({}, edits[_UU_TIER[n]]);
+      if (off) delete e[field]; else e[field] = value;
+      if (Object.keys(e).length) edits[_UU_TIER[n]] = e; else delete edits[_UU_TIER[n]];
+      if (!Object.keys(edits).length) delete uu.edits;
+    }
+    saveDraft();
+  },
+  resetTier(slot, n) {
+    const uu = draft[slot];
+    if (!uu) return;
+    if (uu.edits) delete uu.edits[_UU_TIER[n]];
+    if (uu.edits && !Object.keys(uu.edits).length) delete uu.edits;
+    if (n === 0) for (const f of ["appearance", "appearance_civ", "keep_projectile"]) delete uu[f];
+    else delete uu.elite_upgrade;
+    saveDraft();
+  },
+  // The Elite upgrade's price and time (civ_schema.norm_elite_upgrade: 0 keeps the game's).
+  upgrade(slot) {
+    const up = draft[slot]?.elite_upgrade;
+    if (!up) return {};
+    const out = {};
+    if (up.cost && Object.values(up.cost).some(v => v)) out.cost = up.cost;
+    if (up.time) out.time = up.time;
+    return out;
+  },
+  setUpgrade(slot, field, value) {
+    const uu = draft[slot];
+    if (!uu) return;
+    const up = Object.assign({ cost: { food: 0, wood: 0, stone: 0, gold: 0 }, time: 0 }, uu.elite_upgrade);
+    if (field === "cost") up.cost = value || { food: 0, wood: 0, stone: 0, gold: 0 };
+    else if (field === "time") up.time = value || 0;
+    if (up.time || Object.values(up.cost).some(v => v)) uu.elite_upgrade = up; else delete uu.elite_upgrade;
+    saveDraft();
+  },
   unit: slot => _uuCatalog.find(u => u.km_idx === draft[slot]?.km_idx) || null,
   name(slot, n) {
     const u = this.unit(slot);
@@ -5486,6 +5596,10 @@ window.efUU = {
     document.querySelector("#uu-selected-panel > hr")?.classList.add("d-none");
     document.querySelector("#uu-selected-panel > h6")?.classList.add("d-none");
     document.querySelector("#uu-selected-panel > .d-flex.align-items-center.gap-3")?.classList.add("d-none");
+    for (const [id, box] of _UU_PANE_ROWS) {
+      const el = document.getElementById(id);
+      (box ? el?.closest(box) : el)?.classList.add("d-none");
+    }
     _uuFillPanel();
     // The step loaded the stats ("Default: ..." under each box); now the tree does.
     if (!_uuCatalogHasStats) loadUUCatalog().then(() => {

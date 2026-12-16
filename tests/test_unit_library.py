@@ -85,8 +85,9 @@ UU = {"km_idx": 11, "name": "Yeoman", "description": "", "overrides": {"hp_base"
       "advanced_flags": {"trample": True, "ignore_armor": True}, "elite_upgrade": {"cost": {"food": 900}, "time": 0},
       "appearance": 5}
 uu = ul.upsert({"kind": "uu", "uu": UU})
+# Its overrides are tier edits now (#202, civ_schema.migrate_uu), so a saved unit loads into the tree's pane.
 check("kept as the civ file keeps it: nulls, retired traits and an empty description dropped",
-      uu and uu["name"] == "Yeoman" and uu["uu"] == {"km_idx": 11, "name": "Yeoman", "overrides": {"hp_base": 80},
+      uu and uu["name"] == "Yeoman" and uu["uu"] == {"km_idx": 11, "name": "Yeoman", "edits": {"base": {"hp": 80}},
                                                     "advanced_flags": {"trample": True},
                                                     "elite_upgrade": {"cost": {"food": 900, "wood": 0, "stone": 0, "gold": 0},
                                                                       "time": 0}, "appearance": 5}, uu)

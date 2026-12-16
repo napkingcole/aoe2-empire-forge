@@ -190,8 +190,10 @@ d = to_draft(legacy)
 flags = (d.get("unique_unit") or {}).get("advanced_flags") or {}
 check("to_draft drops ignore_armor from a saved civ", "ignore_armor" not in flags,
       f"flags={flags}")
-check("to_draft keeps the flags that still work", flags.get("no_convert") is True,
-      f"flags={flags}")
+# "Can't be converted" is a box of the tree pane's now (#202): a tier edit, both tiers.
+edits = (d.get("unique_unit") or {}).get("edits") or {}
+check("to_draft keeps the flags that still work (no_convert as both tiers' edit)",
+      all((edits.get(t) or {}).get("no_convert") is True for t in ("base", "elite")), f"flags={flags} edits={edits}")
 back = from_draft(d)
 out_flags = (back.get("unique_unit") or {}).get("advanced_flags") or {}
 check("from_draft never writes ignore_armor back out",

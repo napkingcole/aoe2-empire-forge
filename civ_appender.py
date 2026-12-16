@@ -9035,6 +9035,9 @@ def _apply_uu_appearance(dat: DatFile, civ_index: int, civ_def: dict,
     if src_id is None:
         return
     template = dat.civs[0].units                 # Gaia: never a build target
+    # One civ's version of the look (the tree pane's look picker, #159/#202).
+    if uu.get("appearance_civ"):
+        template = look_units(dat, uu["appearance_civ"]) or template
     src = template[src_id] if 0 <= src_id < len(template) else None
     units = dat.civs[civ_index].units
     # The Elite wears the look's own Elite when the game has one (the user's

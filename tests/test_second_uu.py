@@ -41,9 +41,11 @@ print("=== schema ===")
 raw = {"km_idx": KONNIK, "name": "Druzhina", "overrides": {"hp_base": 120, "attack_elite": None},
        "advanced_flags": {"no_convert": True, "ignore_armor": True}, "junk": 1}
 n = norm_second_uu(raw)
-check("keeps the pick, name and overrides; drops nulls, retired flags and junk",
-      n == {"km_idx": KONNIK, "name": "Druzhina", "description": "", "overrides": {"hp_base": 120},
-            "advanced_flags": {"no_convert": True}}, n)
+# #202: the old overrides, and "can't be converted" (a box of the tree pane's
+# now), are its tier edits.
+check("keeps the pick and name, its overrides as tier edits; drops nulls, retired flags and junk",
+      n == {"km_idx": KONNIK, "name": "Druzhina", "description": "",
+            "edits": {"base": {"hp": 120, "no_convert": True}, "elite": {"no_convert": True}}}, n)
 check("no pick, no second unit", norm_second_uu({"name": "x"}) is None and norm_second_uu(None) is None)
 check("saves and loads", to_draft(from_draft({"second_uu": raw}))["second_uu"] == n,
       to_draft(from_draft({"second_uu": raw})).get("second_uu"))
