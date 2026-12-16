@@ -376,10 +376,13 @@ check("the normalizer keeps a look's unit id",
       norm_unit_edits({"38": {"appearance": "1723"}}) == {"38": {"appearance": CRUSADER}})
 dat5 = load_dat(str(dat_path))
 CHAMPI_RUNNER, CHAMPI_WARRIOR, MAA, SERJEANT, OUTPOST = 2588, 2552, 75, 1658, 598
+WARRIOR_PRIEST, JAGUAR, HEAL, CHARGE = 1811, 725, 105, 154
 worn = dict(draft, unit_edits={str(KNIGHT): {"appearance": CRUSADER, "builds": OUTPOST},
                                str(MILITIA): {"appearance": ELEPHANT},
                                str(CHAMPI_RUNNER): {"appearance": MAA},
-                               str(CHAMPI_WARRIOR): {"appearance": SERJEANT}})
+                               str(CHAMPI_WARRIOR): {"appearance": SERJEANT},
+                               str(WARRIOR_PRIEST): {"appearance": MAA},
+                               str(JAGUAR): {"appearance": MAA}})
 with contextlib.redirect_stdout(io.StringIO()):
     r5, _ = apply_civ_with_overrides(dat5, _draft_to_civ_def(worn), SLOT, worn)
 u5 = dat5.civs[SLOT].units
@@ -403,6 +406,20 @@ check("...one dressed as the Serjeant builds in the Serjeant's build animation",
       build_art(u5[CHAMPI_WARRIOR]) == build_art(g0[SERJEANT]), (build_art(u5[CHAMPI_WARRIOR]), build_art(g0[SERJEANT])))
 check("...and a Knight given Outposts, then a look, builds in the look's attack",
       build_art(u5[KNIGHT]) == {(g0[CRUSADER].type_50.attack_graphic,) * 2}, build_art(u5[KNIGHT]))
+
+
+
+def task_art(u, action):
+    return {(t.proceeding_graphic_id, t.working_graphic_id) for t in u.bird.tasks if t.action_type == action}
+
+
+maa_attack = g0[MAA].type_50.attack_graphic
+check("...any other task's own body animation too: the Warrior Priest heals in the Man-at-Arms' attack",
+      task_art(g0[WARRIOR_PRIEST], HEAL) == {(12246, -1)} and task_art(u5[WARRIOR_PRIEST], HEAL) == {(maa_attack, -1)},
+      (task_art(u5[WARRIOR_PRIEST], HEAL), task_art(g0[WARRIOR_PRIEST], HEAL)))
+check("...but an overlay stays (the Jaguar Warrior's charge glow)",
+      task_art(u5[JAGUAR], CHARGE) == task_art(g0[JAGUAR], CHARGE) and task_art(g0[JAGUAR], CHARGE),
+      (task_art(u5[JAGUAR], CHARGE), task_art(g0[JAGUAR], CHARGE)))
 
 print("\n=== the picker leaves out the Repairer (a villager) ===")
 import added_lines  # noqa: E402

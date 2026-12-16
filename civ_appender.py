@@ -8976,16 +8976,35 @@ def copy_unit_look(src, dst, graphics=None, keep_projectile: bool = False) -> No
             dst.creatable.special_graphic = (src.creatable.special_graphic
                                              if src.creatable.special_graphic >= 0
                                              else src.type_50.attack_graphic)
-    # A unit that builds (the Champi and Serjeant lines, or a soldier given a
-    # building, #194) builds and repairs in the look's build animation, or in
-    # its attack animation when the look has none (#204).
+    # A task's own body animation — the Champi and Serjeant build, the Warrior
+    # Priest heals, Sun Ce converts — takes the look's for that task, or its
+    # attack (walk, for moving and carrying) when the look has none (#204, the
+    # user's call 2026-12-16: never another unit's body mid-action).  Body
+    # animations face 16 ways; the overlays a task plays on top (a charge's
+    # UnitLevelup, an aura's PowerupGlow, the Jian Swordsman's switch) face
+    # one or none, and stay.
     if src.bird is not None and dst.bird is not None:
-        own = {t.action_type: t.working_graphic_id for t in src.bird.tasks
-               if t.action_type in _BUILD_TASK_ACTIONS and t.working_graphic_id >= 0}
+        def body(g):
+            if g < 0:
+                return False
+            if graphics is None:                 # no graphics: the build tasks, as before
+                return True
+            return g < len(graphics) and graphics[g] is not None and graphics[g].angle_count > 1
+        walk = src.dead_fish.walking_graphic
+        fallback = {"moving_graphic_id": walk, "carrying_graphic_id": walk,
+                    "proceeding_graphic_id": src.type_50.attack_graphic,
+                    "working_graphic_id": src.type_50.attack_graphic}
+        own: dict = {}
+        for t in src.bird.tasks:
+            for f in _TASK_ART:
+                if body(getattr(t, f)):
+                    own.setdefault((t.action_type, f), getattr(t, f))
         for t in dst.bird.tasks:
-            if t.action_type in _BUILD_TASK_ACTIONS and t.working_graphic_id >= 0:
-                t.working_graphic_id = t.proceeding_graphic_id = own.get(
-                    t.action_type, src.type_50.attack_graphic)
+            if graphics is None and t.action_type not in _BUILD_TASK_ACTIONS:
+                continue
+            for f in _TASK_ART:
+                if body(getattr(t, f)):
+                    setattr(t, f, own.get((t.action_type, f), fallback[f]))
     if delay is not None:
         write_attack_delay(dst, graphics, delay)
 
