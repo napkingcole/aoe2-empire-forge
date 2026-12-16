@@ -1572,6 +1572,8 @@ def _apply_tech_edits(dat, slot: int, overrides: dict, warnings: list) -> int:
 
     A multiply can't add a resource the tech doesn't already cost, so that is
     skipped with a warning (the panel only offers the tech's own resources).
+    An edit to 0 is a set (c=0), not a multiply: the game ignores x0 (#203),
+    and every free tech in vanilla is written as a set to 0 (Magyars Forging).
     Returns the number of commands written."""
     from civ_schema import norm_tech_edits
     from civ_appender import _append_effect, _append_tech, _make_tech
@@ -1591,11 +1593,14 @@ def _apply_tech_edits(dat, slot: int, overrides: dict, warnings: list) -> int:
                     warnings.append(f"{tech.name}: can't add a {res} cost to a tech that "
                                     f"doesn't already cost {res}; left as the game's.")
                 continue
-            if amount != have[rtype]:
+            if amount == 0:
+                cmds.append(EffectCommand(type=101, a=tid, b=rtype, c=0, d=0.0))
+            elif amount != have[rtype]:
                 cmds.append(EffectCommand(type=101, a=tid, b=rtype, c=2,
                                           d=amount / have[rtype]))
         if e.get("time") is not None and (now := _tech_time(tech)) > 0 and e["time"] != now:
-            cmds.append(EffectCommand(type=103, a=tid, b=-1, c=2, d=e["time"] / now))
+            cmds.append(EffectCommand(type=103, a=tid, b=-1, c=0, d=0.0) if e["time"] == 0 else
+                        EffectCommand(type=103, a=tid, b=-1, c=2, d=e["time"] / now))
     if not cmds:
         return 0
     eff = Effect(name="Tech tree edits", effect_commands=cmds)

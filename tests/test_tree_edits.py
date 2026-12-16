@@ -114,7 +114,7 @@ KNIGHT, CAVALIER, PALADIN = 38, 283, 569
 VILLAGER, VILLAGER_F, BUILDER = 83, 293, 118
 BARRACKS, BARRACKS_F, BARRACKS_C, BARRACKS_I = 12, 498, 132, 20
 TREB_PACKED, TREB = 331, 42
-PALADIN_TECH = 265
+PALADIN_TECH, CAVALIER_TECH = 265, 209
 ARCHERS = 15
 before = {u: copy.deepcopy(dat.civs[SLOT].units[u]) for u in (TREB_PACKED, TREB)}
 
@@ -137,6 +137,7 @@ draft = to_draft({
     },
     "tech_edits": {
         str(PALADIN_TECH): {"cost": {"food": 100, "gold": 0, "stone": 50}, "time": 85},
+        str(CAVALIER_TECH): {"time": 0},
     },
 })
 civ_def = _draft_to_civ_def(draft)
@@ -217,7 +218,10 @@ food = next(rc.amount for rc in pal.resource_costs if rc.type == 0)
 gold = next(rc.amount for rc in pal.resource_costs if rc.type == 3)
 t_now = next(rl.research_time for rl in pal.research_locations if rl.location_id >= 0)
 check("Paladin food scaled to 100 by multiply (c=2)", (101, PALADIN_TECH, 0, 2, round(100 / food, 4)) in cmds, cmds)
-check("Paladin gold multiplied by 0 (free of gold)", (101, PALADIN_TECH, 3, 2, 0.0) in cmds, cmds)
+check("Paladin gold set to 0, not multiplied by 0 (the game ignores x0, #203)",
+      (101, PALADIN_TECH, 3, 0, 0.0) in cmds and not any(c[2] == 3 and c[3] == 2 for c in cmds if c[1] == PALADIN_TECH), cmds)
+check("a research time of 0 is a set too", (103, CAVALIER_TECH, -1, 0, 0.0) in cmds
+      and not any(c[0] == 103 and c[1] == CAVALIER_TECH and c[3] == 2 for c in cmds), cmds)
 check("research time scaled to 85 s", (103, PALADIN_TECH, -1, 2, round(85 / t_now, 4)) in cmds, cmds)
 check("stone the tech doesn't cost: no command, a warning",
       not any(c[0] == 101 and c[2] == 2 for c in cmds)
