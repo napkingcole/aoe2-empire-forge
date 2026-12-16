@@ -8920,6 +8920,9 @@ def _apply_building_age_looks(dat: DatFile, civ_index: int, option) -> int:
     return n
 
 
+_BUILD_TASK_ACTIONS = (101, 106)          # build, repair (civ_overrides._BUILD_TASKS)
+
+
 def copy_unit_look(src, dst, graphics=None, keep_projectile: bool = False) -> None:
     """Dress `dst` in `src`'s look (see APPEARANCE_KINDS's note).  With
     `graphics`, its attack delay stays the same in seconds: it is counted in
@@ -8960,6 +8963,16 @@ def copy_unit_look(src, dst, graphics=None, keep_projectile: bool = False) -> No
             dst.creatable.special_graphic = (src.creatable.special_graphic
                                              if src.creatable.special_graphic >= 0
                                              else src.type_50.attack_graphic)
+    # A unit that builds (the Champi and Serjeant lines, or a soldier given a
+    # building, #194) builds and repairs in the look's build animation, or in
+    # its attack animation when the look has none (#204).
+    if src.bird is not None and dst.bird is not None:
+        own = {t.action_type: t.working_graphic_id for t in src.bird.tasks
+               if t.action_type in _BUILD_TASK_ACTIONS and t.working_graphic_id >= 0}
+        for t in dst.bird.tasks:
+            if t.action_type in _BUILD_TASK_ACTIONS and t.working_graphic_id >= 0:
+                t.working_graphic_id = t.proceeding_graphic_id = own.get(
+                    t.action_type, src.type_50.attack_graphic)
     if delay is not None:
         write_attack_delay(dst, graphics, delay)
 
