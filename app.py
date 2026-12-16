@@ -4770,7 +4770,9 @@ if __name__ == "__main__":
     def _quiet_log_startup(self):
         scheme = "http" if self.ssl_context is None else "https"
         werkzeug.serving._log(
-            "info", f" * Running on {scheme}://{self.host}:{self.port}. \n\n Starting up Empire Forge - just a moment.")
+            "info", f" * Running on {scheme}://{self.host}:{self.port}. \n\n Starting up Empire Forge - just a moment.\n\n"
+            f" If the page doesn't load, open {scheme}://{self.host}:{self.port} in your browser yourself.\n"
+            " Browser extensions that force HTTPS can block it: allow 127.0.0.1 in the extension, or switch it off.")
 
     werkzeug.serving.BaseWSGIServer.log_startup = _quiet_log_startup
 
