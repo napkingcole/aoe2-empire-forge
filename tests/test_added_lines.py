@@ -113,7 +113,7 @@ draft = {
                    {"age": 3, "upgrade": {"cost": {"food": 100, "gold": 50}, "time": 30}},
                    {"age": 4, "edits": {"attack": 9}}]},
         {"id": 2, "building": 101, "base": KNIGHT, "appearance": SAVAR,
-         "description": 'Holy "warriors".', "tiers": [{"age": 3}, {"age": 4}]},
+         "description": 'Holy "warriors".', "tiers": [{"age": 3, "edits": {"builds": 598}}, {"age": 4}]},
         # A hero as a base: trains like any unit, without hero status.
         {"id": 3, "building": 12, "base": HERO, "tiers": [{"age": 3}]},
         # Extensions: tiers upgrading on from a vanilla unit.
@@ -516,6 +516,18 @@ if len(ub) == 3:
     up = dat_b.techs[lb["techs"][-1]]
     check("the Elite Berserk upgrade costs what the game's does",
           sorted((rc.type, rc.amount) for rc in up.resource_costs if rc.type >= 0) == [(0, 1075), (3, 475)])
+
+print("\n=== an added line that builds (#207) ===")
+OUTPOST = 598
+kn = knights["units"]
+check("tier 1 builds Outposts, and tier 2 by carrying it on, each with the button",
+      all(any(t.action_type == 101 and t.unit_id == OUTPOST for t in U[i].bird.tasks)
+          and U[i].nothing == OUTPOST and U[i].trait & 4 for i in kn),
+      [(U[i].nothing, U[i].trait) for i in kn])
+savar = dat.civs[0].units[SAVAR].type_50.attack_graphic
+check("...in the look's attack animation (the Savar's, #204)",
+      all({t.working_graphic_id for t in U[i].bird.tasks if t.action_type in (101, 106)} == {savar} for i in kn),
+      [{t.working_graphic_id for t in U[i].bird.tasks if t.action_type in (101, 106)} for i in kn])
 
 print()
 print("FAIL" if failures else "PASS", f"({failures} failure(s))")

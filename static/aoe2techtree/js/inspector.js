@@ -1796,6 +1796,7 @@
         inf.name = defaultTierName(ref);
         for (const [f] of STAT_FIELDS) if (carried[f] !== undefined) inf[f] = carried[f];
         if (carried.train !== undefined) inf.train = carried.train;
+        if (carried.builds !== undefined) { inf.builds = carried.builds; inf.builds_carried = true; }   // #207
         if (carried.cost) inf.cost = Object.assign({ food: 0, wood: 0, stone: 0, gold: 0 }, carried.cost);
         if (carried.armour) {
             const a = Object.assign({}, inf.armours || {});
@@ -2287,7 +2288,7 @@
         return `
             ${nameRow}
             ${kind === 'unit' && !addedRef(inf.id) ? lookRow(inf) : ''}
-            ${kind === 'unit' && (inf.builds != null || inf.can_build) && inf.builds !== 199 && !addedRef(inf.id) ? buildsRow(inf, e) : ''}
+            ${kind === 'unit' && (inf.builds != null || inf.can_build) && inf.builds !== 199 ? buildsRow(inf, e) : ''}
             ${kind === 'building' && inf.id === 1665 ? donjonRow() : ''}
             ${notes.map(n => `<div class="tt-insp-note">${esc(n)}</div>`).join('')}
             <div class="tt-insp-section">Stats <span class="tt-insp-fu-status" id="tt-insp-fu-status">working out upgrades…</span></div>
@@ -2388,7 +2389,8 @@
         const own = inf.builds ?? -1;
         const cur = e.builds ?? own;
         const name = id => window._ttBuildingName?.(id) || `building ${id}`;
-        const opts = [{ id: own, name: own < 0 ? "Nothing (the game's)" : `${name(own)} (the game's)` },
+        const whose = inf.builds_carried ? 'the tier before' : "the game's";
+        const opts = [{ id: own, name: own < 0 ? `Nothing (${whose})` : `${name(own)} (${whose})` },
                       ...(window._ttTreeBuildings?.() || []).filter(b => b.id !== own)];
         return `<div class="tt-insp-row"><label class="tt-insp-label" for="tt-insp-builds">Builds</label>
             <select id="tt-insp-builds" class="${e.builds != null ? 'is-edited' : ''}"

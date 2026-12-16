@@ -1070,6 +1070,9 @@ def apply_added_lines(dat, civ_index: int, civ_def: dict, warnings: list) -> lis
             if "injured_bonus" in edits:                     # #193
                 from civ_overrides import write_injured_bonus
                 write_injured_bonus(dat, u, edits["injured_bonus"])
+            if "builds" in edits:                            # #207, as a tree unit's (#194)
+                from civ_overrides import write_builds
+                write_builds(u, edits["builds"], target)
             if edits.get("age_gains"):                       # +X per age reached (#160)
                 from civ_overrides import write_age_gains
                 write_age_gains(dat, civ_index, [uid] + ([form_of[uid]] if uid in form_of else []),
