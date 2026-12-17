@@ -99,6 +99,24 @@ check("...a percent below zero, no class, or melee/pierce as the class is droppe
           {"attr": "bonus_damage", "op": "add", "value": 2},
           {"attr": "bonus_damage", "op": "add", "value": 2, "class": 4}]}]) == [])
 
+# #208: bonus damage against buildings, as the game writes it (Siege Engineers
+# multiplies 22 and 26, Sappers adds to 13, the Hindustanis team bonus 11, 21).
+bld = cb.normalize([{"target": {"type": "unit", "id": 35, "name": "Battering Ram"},
+                     "effects": [{"attr": "bonus_damage", "op": "add", "value": 40, "class": 11},
+                                 {"attr": "bonus_damage", "op": "mul", "value": 20, "class": 22},
+                                 {"attr": "bonus_damage", "op": "add", "value": 2, "class": 21},
+                                 {"attr": "bonus_damage", "op": "add", "value": 5, "class": 13},
+                                 {"attr": "bonus_damage", "op": "mul", "value": 20, "class": 26}]}])
+check("bonus damage vs each building class is kept (all, standard, stone defenses, walls, castles)",
+      bld and [e["class"] for e in bld[0]["effects"]] == [11, 22, 21, 13, 26], bld)
+check("...reads by name",
+      bld and cb.card_text(bld[0]) == "Battering Ram line: +40 bonus damage vs All Buildings, "
+      "+20% bonus damage vs Walls & Gates, +2 bonus damage vs Standard Buildings, "
+      "+5 bonus damage vs Stone Defenses, +20% bonus damage vs Castles", bld and cb.card_text(bld[0]))
+check("...and writes the packed attack on that class",
+      bld and [(c.type, c.d) for c in cb.effect_commands(bld[0]["effects"][1], [(35, -1)])]
+      == [(cb.EC_MULTIPLY, 22 * 256 + 120.0)])
+
 rng = cb.effect_commands({"attr": "range", "op": "add", "value": 1}, [(-1, 0)])
 check("+1 range also raises LOS and search radius, as Fletching does",
       sorted(c.c for c in rng) == [1, 12, 23])

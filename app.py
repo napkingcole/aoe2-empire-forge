@@ -1928,6 +1928,7 @@ def api_builder_custom_bonus_catalog():
             _CB_ALLOWED_CACHE[dat_path] = _custom_bonus_dat_parts(_get_dat(dat_path), cat)
         parts = _CB_ALLOWED_CACHE[dat_path]
         cat["allowed"] = parts["allowed"]
+        cat["bonus_classes"] = parts["bonus_classes"]
         cat["lines"] = parts["lines"]
         for u in cat["units"]:
             u["top"] = u["id"] in parts["tops"]
@@ -1965,6 +1966,7 @@ def _custom_bonus_dat_parts(dat, cat: dict) -> dict:
                + [(f"line:{ln['base']}", "unit", ln["members"]) for ln in lines])
     return {
         "allowed": custom_bonus.allowed_attrs(dat, entries),
+        "bonus_classes": custom_bonus.bonus_classes(dat, entries),
         "lines": [{"id": ln["base"], "name": f"{names[ln['base']]} line",
                    "building": ln["building"], "building_name": ln["building_name"],
                    "category": _CATEGORY_OF_BUILDING.get(ln["building"], "other"),

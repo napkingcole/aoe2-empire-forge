@@ -28,6 +28,7 @@ TC, HOUSE, CASTLE_B, STABLE, BARRACKS = 109, 70, 82, 101, 12
 VIL_M, HUSKARL, E_HUSKARL = 83, 41, 555
 CHAMPI_RUNNER, CHAMPI_WARRIOR = 2588, 2552
 CAV_ARCHER, ARCHER, CROSSBOW, E_TK = 39, 4, 24, 554
+RAM = 1258
 
 
 def base(q, pid, x, y, villagers=6, houses=4):
@@ -57,6 +58,11 @@ def pane():
         q.unit(1, uid, 60, y, caption=caption)
         q.row(1, uid, 61, y, 3, dx=1.5)
         q.freeze(q.row(3, E_TK, 61, y - 4, 4, dx=1.5), 3)
+    # #208: a Teuton House for the Archers, a Teuton Barracks for the Ram.
+    q.unit(3, HOUSE, 66, 72, caption="Archers: 5 a hit (1 without the card)")
+    q.row(1, ARCHER, 64, 67, 2, dx=1.5)
+    q.unit(3, BARRACKS, 52, 74, caption="Ram: 227 a hit (152 without the card)")
+    q.unit(1, RAM, 52, 68, caption="Battering Ram: +50% vs all buildings")
     q.plate(14, 56, "Castle Age", {1: [CASTLE]})
     q.plate(18, 56, "Imperial Age", {1: [IMPERIAL]})
     q.plate(22, 56, "Archers: frame delay set to 9 (from 15)", then=lambda t: t.new_effect.modify_attribute(
@@ -75,6 +81,8 @@ def pane():
         "Castle: do the Cavalry Archers shoot a little sooner into their draw (0.91 s to 0.55 s), or at once? "
         "Flag C: the Archers' delay set to 9 frames (0.35 s to 0.21 s). The Crossbowmen have 0.20 s from the start.",
         "6. (#202) After Flag B: research Elite Raider at the Castle (300 food 200 gold, 20 s).",
+        "7. (#208) South-east: send the two Archers at the Teuton House: 5 HP a hit (1 without the card). "
+        "Send the Ram at the Teuton Barracks: 1200 HP to 973 on the first hit (1048 without).",
     ], teams="You (QA Pane) and the Franks (control) against the Teutons.")
     return q
 

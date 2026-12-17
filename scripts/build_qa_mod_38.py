@@ -15,6 +15,10 @@
                            reporter's command (EC_MULTIPLY class 36, x0.6)
           Archers          a trigger SETs it to 9 frames (from 15), Flag C
           Crossbowmen      0.20 s written into the unit's data (qa_31: works)
+  #208  bonus damage against buildings, two cards: Archers (and up) +5 flat vs
+        Standard Buildings, a class they have none of (1 a hit on a House -> 5);
+        Battering Rams +50% vs All Buildings (150 -> 225: 152 a hit on a
+        Barracks -> 227)
 
     venv/bin/python scripts/build_qa_mod_38.py [--verify]   # writes ignore/qa_38/
 """
@@ -38,7 +42,11 @@ HUSKARL = 2                                                  # km index
 CHAMPI_SCOUT, CHAMPI_RUNNER, CHAMPI_WARRIOR, E_CHAMPI = 2550, 2588, 2552, 2554
 CHAMPI_TECHS = (1402, 1351, 1352)
 MAA, LONGSWORD, CHAMPION, SERJEANT, OUTPOST, KNIGHT = 75, 77, 567, 1658, 598, 38
-CAV_ARCHER, CROSSBOW = 39, 24
+CAV_ARCHER, CROSSBOW, ARCHER, RAM = 39, 24, 4, 1258
+BLDG_CARDS = [{"targets": [{"type": "unit", "id": ARCHER, "name": "Archer", "kind": "unit", "scope": "up"}],
+               "effects": [{"attr": "bonus_damage", "op": "add", "value": 5, "class": 21}]},
+              {"targets": [{"type": "unit", "id": RAM, "name": "Battering Ram", "kind": "unit", "scope": "up"}],
+               "effects": [{"attr": "bonus_damage", "op": "mul", "value": 50, "class": 11}]}]
 FREE = {"cost": {"food": 0, "wood": 0, "stone": 0, "gold": 0}, "time": 0}
 QUICK_DRAW = {"mode": "custom", "name": "Quick Draw", "description": "Cavalry archers: -40% attack delay",
               "cost": {"food": 100, "wood": 0, "stone": 0, "gold": 100}, "time": 10, "effects": [],
@@ -54,7 +62,7 @@ def civs() -> list:
         "QA Pane", "Pane",
         share_description="Test: the unique unit in the tree's pane, free Champi upgrades, looks that build, "
                           "an added line that builds, attack delay three ways.",
-        tree_version=TREE_VERSION, architecture=1, bonuses=B(),
+        tree_version=TREE_VERSION, architecture=1, bonuses=B(), custom_bonuses=BLDG_CARDS,
         castle_ut=QUICK_DRAW, imperial_ut=preset(0, "imperial"),
         unique_unit={"km_idx": HUSKARL, "name": "Raider", "description": "", "appearance": CHAMPION,
                      "edits": {"base": {"hp": 77, "train": 9,
@@ -125,6 +133,14 @@ def verify(dat_path: Path, qa: list) -> int:
            [(x.type, int(x.a), int(x.b), int(x.c), x.d) for x in ut])
         ok("#206 Crossbowmen: 0.20 s in the data", abs(read_unit_stats(U[CROSSBOW], dat.graphics)["attack_delay"] - 0.2) < 0.03,
            read_unit_stats(U[CROSSBOW], dat.graphics).get("attack_delay"))
+        cmds = {(x.type, int(x.a), int(x.b), int(x.c), x.d) for t in mine
+                for x in dat.effects[t.effect_id].effect_commands}
+        ok("#208 Archer and up: +5 vs Standard Buildings (EC_ADD 21*256+5)",
+           {(4, u, -1, 9, 21 * 256 + 5.0) for u in (ARCHER, CROSSBOW)} <= cmds,
+           sorted(c for c in cmds if c[3] == 9))
+        ok("#208 Battering Ram and up: +50% vs All Buildings (EC_MULTIPLY 11*256+150)",
+           {(5, u, -1, 9, 11 * 256 + 150.0) for u in (RAM, 35, 422, 548)} <= cmds,
+           sorted(c for c in cmds if c[3] == 9))
         print(f"       frames: Cavalry Archer {U[CAV_ARCHER].type_50.frame_delay}, Archer {U[4].type_50.frame_delay}, "
               f"Crossbowman {U[CROSSBOW].type_50.frame_delay}")
     return bad
