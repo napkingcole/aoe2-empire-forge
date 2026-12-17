@@ -396,7 +396,14 @@ function cbCardCategory(card) {
   if (ts.length && ts.every(_cbIsNaval)) return "naval";
   if (ts.length && ts.every(t => t.type === "group" && (t.id === "monks" || t.id === "churches"))) return "monk";
   if (all(_CB_COST_ATTRS)) return "cost";
-  if (ts.length && ts.every(_cbIsEconomy)) return "economy";
+  if (ts.length && ts.every(_cbIsEconomy)) {
+    // Villagers that fight are a combat card: bonus damage, HP, armour (the
+    // user, 2026-12-17).  Line of sight on them is scouting, not fighting:
+    // General.  Anything economic in the card keeps it Economy.
+    if (all(new Set(["los"]))) return "general";
+    if (all(_CB_COMBAT_ATTRS)) return "combat";
+    return "economy";
+  }
   if (all(_CB_SPEED_ATTRS)) return "speed";
   if (fx.some(e => e.attr === "trickle" || (e.attr === "aura" && e.stat === "work_rate"))) return "economy";
   if (fx.some(e => _CB_COMBAT_ATTRS.has(e.attr))) return "combat";
