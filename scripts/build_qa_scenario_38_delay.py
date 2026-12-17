@@ -14,8 +14,9 @@ on the same trigger:
                                             Crossbowman 0.12 s (in the data)
   east    the Saracens (ally), set to 0     the arrow leaves on the first frame
 
-All archers start on No Attack, so nothing shoots until a flag tasks a row
-at its lane's frozen Teuton Elite Huskarl, all lanes in the same instant.
+All archers start on No Attack, so nothing shoots until a flag sets a row to
+Defensive and tasks it at its lane's frozen Teuton Elite Huskarl, all lanes
+in the same instant.
 If the middle lane's arrows leave with the east lane's, the delay is gone
 (the #206 report); between west and east, it is cut as asked.
 
@@ -31,7 +32,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from AoE2ScenarioParser.datasets.object_support import Civilization   # noqa: E402
 from AoE2ScenarioParser.datasets.trigger_lists import (                # noqa: E402
-    DiplomacyState, ObjectAttribute, Operation)
+    AttackStance, DiplomacyState, ObjectAttribute, Operation)
 from qa_scenario import QAScenario                                     # noqa: E402
 
 OUT = ROOT / "ignore" / "qa_38"
@@ -80,6 +81,7 @@ def race():
             for pid, _, _ in LANES:
                 archers, target = lanes[uid, pid]
                 ids = [a.reference_id for a in archers]
+                q.stance(archers, pid, AttackStance.DEFENSIVE_STANCE, trigger=t)   # No Attack ends here
                 t.new_effect.stop_object(source_player=pid, selected_object_ids=ids)
                 t.new_effect.task_object(source_player=pid, selected_object_ids=ids, action_type=ATTACK,
                                          location_object_reference=target.reference_id)
