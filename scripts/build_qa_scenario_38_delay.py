@@ -38,7 +38,7 @@ from qa_scenario import QAScenario                                     # noqa: E
 OUT = ROOT / "ignore" / "qa_38"
 CASTLE_B, E_HUSKARL, SCOUT = 82, 555, 448
 CAV_ARCHER, ARCHER, CROSSBOW = 39, 4, 24
-ATTACK = 1                                   # Task Object action type: attack
+ATTACK = 0                                   # Task Object "default": on an enemy, attack (1 is Move)
 LANES = ((2, 30, "Franks: vanilla"), (1, 50, "You"), (4, 70, "Saracens: 0 frames"))
 ROWS = ((CAV_ARCHER, 30, "Cavalry Archers", {2: "0.91 s", 1: "0.27 s with Quick Draw", 4: "0"}),
         (ARCHER, 52, "Archers", {2: "0.35 s", 1: "0.12 s", 4: "0"}),
