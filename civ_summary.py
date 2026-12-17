@@ -18,13 +18,14 @@ Builder draft (civ_schema.from_draft) or a KM file (app._km_to_draft) first.
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from pathlib import Path
 
 import custom_bonus
 from build_all import _ut_source, _ut_name, ut_name_and_desc, ut_selection_text
 from build_civ import _tree_sets
 from civ_appender import card_homes, get_civ_bonuses, get_team_bonuses, team_card_texts
-from civ_schema import building_ages_text, norm_elite_upgrade, to_draft
+from civ_schema import building_ages_text, migrate_uu, norm_elite_upgrade, to_draft
 from wizard_build import _draft_to_civ_def
 
 _ROOT = Path(__file__).parent
@@ -72,22 +73,29 @@ def _unit_block(entry: dict | None, uu: dict) -> dict | None:
     if entry is None and not uu.get("name"):
         return None
     stats = (entry or {}).get("stats") or {}
-    ov = uu.get("overrides") or {}
+    uu = migrate_uu(deepcopy(uu))                  # the tree pane's tier edits (#202)
+    edits = uu.get("edits") or {}
     rows = []
-    for key, label, pfx in _STAT_ROWS:
+    for key, label, field in _STAT_ROWS:
         cells, changed = [], False
         for tier in ("base", "elite"):
             v = (stats.get(tier) or {}).get(key)
-            if ov.get(f"{pfx}_{tier}") is not None:
-                v, changed = ov[f"{pfx}_{tier}"], True
+            own = (edits.get(tier) or {}).get(field)
+            if own is None and tier == "elite" and field == "train":    # flows down, as a tree line's
+                own = (edits.get("base") or {}).get(field)
+            if own is not None:
+                v, changed = own, True
             cells.append(v)
         if any(c is not None for c in cells):
             rows.append({"label": label, "base": cells[0], "elite": cells[1], "changed": changed})
     cost = (entry or {}).get("training_cost") or ""
-    if any(ov.get(f"cost_{r}") for r in ("food", "wood", "stone", "gold")):
-        cost = " ".join(f"{ov[f'cost_{r}']}{r[0].upper()}" for r in ("food", "wood", "stone", "gold")
-                        if ov.get(f"cost_{r}"))
-    flags = uu.get("advanced_flags") or {}
+    if own_cost := (edits.get("base") or {}).get("cost"):
+        cost = " ".join(f"{own_cost[r]}{r[0].upper()}" for r in ("food", "wood", "stone", "gold")
+                        if own_cost.get(r))
+    flags = dict(uu.get("advanced_flags") or {})
+    for f in ("no_convert", "charge_pool", "defense_charge"):      # traits the pane edits
+        if (edits.get("base") or {}).get(f) is not None:
+            flags[f] = edits["base"][f]
     traits = [t.format(v=_fmt(flags[k])).replace("damage over time", f"{flags.get('dot_kind') or 'poison'} damage")
               for k, t in _FLAG_TEXT.items() if flags.get(k)]
     up = norm_elite_upgrade(uu.get("elite_upgrade")) or (entry or {}).get("elite_upgrade")

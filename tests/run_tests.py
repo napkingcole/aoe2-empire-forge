@@ -151,6 +151,8 @@ TESTS: list[tuple[str, str, str]] = [
     ("fully-upgraded stats",            "test_fu_stats.py",             "build"),
     ("tree page unit/tech edits",       "test_tree_edits.py",           "build"),
     ("UU bonus damage + armour",        "test_uu_class_overrides.py",   "build"),
+    ("UU in the tree's unit pane (#202)", "test_uu_tier_edits.py",      "build"),
+    ("Edits reach private tech copies, Elite upgrade text", "test_tech_copy_edits.py", "build"),
     ("replacement with later tiers",    "test_replacement_tiers.py",    "build"),
     ("second unique unit",              "test_second_uu.py",            "build"),
     ("Khmer card 81 (#126)",            "test_khmer_card.py",           "build"),

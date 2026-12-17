@@ -54,12 +54,13 @@ check("a tree edit keeps its armour map", ue == {"38": {"armour": {"8": 10}}}, f
 saved = {"format": "empireforge_v2", "schema_version": 2, "alias": "Bonus Probe",
          "unique_unit": {"km_idx": 6, "overrides": {"bonus_base": {"1": 20}, "bonus_elite": {"1": 0, "8": 7}}}}
 d = to_draft(saved)
-check("to_draft keeps the bonus maps",
-      d["unique_unit"]["overrides"] == {"bonus_base": {"1": 20}, "bonus_elite": {"1": 0, "8": 7}},
-      f"{d['unique_unit'].get('overrides')}")
+# #202: the maps are each tier's edit now (civ_schema.migrate_uu), as a tree unit's.
+want = {"base": {"bonus": {"1": 20}}, "elite": {"bonus": {"1": 0, "8": 7}}}
+check("to_draft keeps the bonus maps, as each tier's edit", d["unique_unit"].get("edits") == want,
+      f"{d['unique_unit'].get('edits')}")
 back = from_draft(d)
-check("from_draft writes them back out", back["unique_unit"]["overrides"] == d["unique_unit"]["overrides"],
-      f"{back['unique_unit']['overrides']}")
+check("from_draft writes them back out", back["unique_unit"].get("edits") == want,
+      f"{back['unique_unit'].get('edits')}")
 
 # ── Build: the Cataphract's bonuses, per tier ────────────────────────────────
 from dat_reader import find_game_dat, load_dat              # noqa: E402

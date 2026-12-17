@@ -88,10 +88,12 @@ added = [t for _, t in mine if ", added unit " in t.name]
 check("the added line's tier: its own three", len(added) == 3, [t.name for t in added])
 check("...+1 pierce armor", added and all(any(c.type == 4 and int(c.c) == 8 and c.d == 3 * 256 + 1.0
                                               for c in dat.effects[t.effect_id].effect_commands) for t in added))
-uu_t = [t for _, t in mine if "unique unit" in t.name]
-check("the unique unit: three, +5 HP on base and elite",
-      len(uu_t) == 3 and all({int(c.a) for c in dat.effects[t.effect_id].effect_commands}
-                             == {uu["unit_id"], uu["elite_id"]} for t in uu_t), [t.name for t in uu_t])
+# Its tiers are edited as tree units (#202), so each tier takes its own three.
+uu_t = {tier: gains(f"unit {uu[k]}") for tier, k in (("base", "unit_id"), ("elite", "elite_id"))}
+check("the unique unit: base and Elite three each (Feudal, Castle, Imperial), +5 HP",
+      all(sorted(v) == [101, 102, 103] and all(any(c[0] == 4 and c[1] == uu[k] and c[2] == 0 and c[3] == 5.0 for c in cmds)
+                                               for cmds in v.values())
+          for (tier, v), k in zip(uu_t.items(), ("unit_id", "elite_id"))), uu_t)
 check("the Scout's own HP is the game's (gains come in game)",
       dat.civs[SLOT].units[SCOUT].hit_points == dat.civs[2].units[SCOUT].hit_points)
 

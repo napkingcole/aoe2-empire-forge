@@ -419,12 +419,24 @@ def _aura_affects_label(affects: str) -> str:
 # damage_calculation.md); 41 and 60 are named from the units that carry them
 # (fire ships; galleys, caravels and the other warships).  The unit editor's
 # armour panel and the "bonus damage" effect offer these classes.
+#
+# The building classes (#208) are for bonus damage only: the armour panel
+# hides them (app._ARMOUR_NOT_OFFERED), as no unit should carry them.  The
+# game writes bonus damage against each, flat and as a percentage: Siege
+# Engineers multiplies 22 and 26, "Gunpowder units +25% attack" 21, Sappers
+# adds to 13, the Hindustanis team bonus adds to 11 and 21.  Who carries which:
+# siege and villagers 11 (Ram 150, Trebuchet 250), the swordsmen and spearmen
+# 21 (Long Swordsman 3), the Bombard Cannon and War Elephant 13 too, the
+# Petard, Tarkan, Dromon and Rocket Cart 22 and 26 — so "against buildings"
+# for a mixed target can take more than one row.
 DAMAGE_CLASSES: dict[int, str] = {
     1: "Infantry", 2: "Turtle Ships", 5: "War Elephants", 8: "Cavalry", 15: "Archers",
     16: "Ships", 17: "Rams, Trebuchets, Siege Towers", 19: "Unique Units", 20: "Siege Weapons",
     23: "Gunpowder Units", 25: "Monks", 27: "Spearmen", 28: "Cavalry Archers",
     29: "Eagle Warriors", 30: "Camels", 32: "Condottieri", 34: "Fishing Ships", 35: "Mamelukes",
     36: "Heroes and Kings", 37: "Hussite Wagons", 38: "Skirmishers", 41: "Fire Ships", 60: "Warships",
+    11: "All Buildings", 21: "Standard Buildings", 13: "Stone Defenses", 22: "Walls & Gates",
+    26: "Castles",
 }
 
 ATTRS: dict[str, dict] = {
@@ -886,8 +898,8 @@ _CAPABLE = {
 }
 
 
-def allowed_attrs(dat, entries: list[tuple[str, str, int]]) -> dict[str, list[str]]:
-    """target key -> the effect ids that do something for it.
+def _target_members(dat, entries) -> dict[str, tuple[str, set[int] | None]]:
+    """target key -> (kind, the unit ids it reaches, or None for "Unique unit").
 
     `entries` is (key, kind, id or ids) for the composer's individual units,
     buildings and lines ("unit:38", "building:68", "line:74"); groups and
@@ -897,10 +909,6 @@ def allowed_attrs(dat, entries: list[tuple[str, str, int]]) -> dict[str, list[st
     groups what trains there, and "Unique unit" — resolved per civ at build
     time — is left unfiltered."""
     units = dat.civs[1].units
-
-    def real(uid):
-        return units[uid] if 0 <= uid < len(units) else None
-
     trainable = [(i, u) for i, u in enumerate(units) if u is not None and u.creatable
                  and any(l.unit_id > 0 for l in u.creatable.train_locations)]
 
@@ -919,6 +927,26 @@ def allowed_attrs(dat, entries: list[tuple[str, str, int]]) -> dict[str, list[st
                     if any(l.unit_id == g["trained_at"] for l in u.creatable.train_locations)}
         return ids
 
+    out = {key: (kind, with_forms(set(tid) if isinstance(tid, (set, frozenset, list, tuple)) else {tid}))
+           for key, kind, tid in entries}
+    for gid, g in GROUPS.items():
+        if g["kind"] in ("unit", "building"):
+            out[f"group:{gid}"] = (g["kind"], members(g["kind"], g))
+    for jid, j in JOBS.items():
+        out[f"job:{jid}"] = ("job", set(j["units"]))
+    return out
+
+
+def allowed_attrs(dat, entries: list[tuple[str, str, int]]) -> dict[str, list[str]]:
+    """target key -> the effect ids that do something for it (see _target_members)."""
+    units = dat.civs[1].units
+
+    def real(uid):
+        return units[uid] if 0 <= uid < len(units) else None
+
+    trainable = [(i, u) for i, u in enumerate(units) if u is not None and u.creatable
+                 and any(l.unit_id > 0 for l in u.creatable.train_locations)]
+
     # A building works if something trains or is researched there.
     workplaces = ({l.unit_id for _, u in trainable for l in u.creatable.train_locations}
                   | {r.location_id for t in dat.techs for r in (getattr(t, "research_locations", None) or ())})
@@ -934,14 +962,22 @@ def allowed_attrs(dat, entries: list[tuple[str, str, int]]) -> dict[str, list[st
                 and (k != "farm_food" or (ids is not None and farm_food_ok(ids)))
                 and (k not in _CAPABLE or us is None or any(capable(k, kind, u, i) for u, i in us))]
 
-    out = {key: allowed(kind, with_forms(set(tid) if isinstance(tid, (set, frozenset, list, tuple))
-                                         else {tid}))
-           for key, kind, tid in entries}
-    for gid, g in GROUPS.items():
-        if g["kind"] in ("unit", "building"):
-            out[f"group:{gid}"] = allowed(g["kind"], members(g["kind"], g))
-    for jid, j in JOBS.items():
-        out[f"job:{jid}"] = allowed("job", set(j["units"]))
+    return {key: allowed(kind, ids) for key, (kind, ids) in _target_members(dat, entries).items()}
+
+
+def bonus_classes(dat, entries: list[tuple[str, str, int]]) -> dict[str, list[int]]:
+    """target key -> the DAMAGE_CLASSES some unit it reaches already deals bonus
+    damage to (#208).  A percentage multiplies the bonus a unit has, so on a
+    target with none against that class it does nothing; the composer warns.
+    "Unique unit" (resolved per civ) is left out: nothing to judge yet."""
+    units = dat.civs[1].units
+    out = {}
+    for key, (kind, ids) in _target_members(dat, entries).items():
+        if ids is None or kind == "job":
+            continue
+        has = {a.class_ for i in ids if 0 <= i < len(units) and (u := units[i]) is not None and u.type_50
+               for a in u.type_50.attacks if a.amount > 0 and a.class_ in DAMAGE_CLASSES}
+        out[key] = sorted(has)
     return out
 
 

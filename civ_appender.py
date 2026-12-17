@@ -2845,6 +2845,7 @@ def button_layout_preview(dat: DatFile, civ_def: dict, tree_techs: set[int]) -> 
 # Kipchak, a Crusader Knight UU — _resolve_button_collisions moves one of the
 # two to page 2 like any other clash.
 HERO_CASTLE_BUTTON, HERO_CASTLE_HOTKEY = 4, 16730
+UT_CASTLE_HOTKEY, UT_IMPERIAL_HOTKEY = 18442, 18443   # S and D in the Castle
 
 
 def _hero_unit_id(civ_def: dict) -> int | None:
@@ -4475,18 +4476,31 @@ def _aura_template(dat: DatFile):
 # that starts at 1 for this civ, and the card sets it to 0: the card is the
 # truth, stronger or weaker (the user, 2026-12-13).  Cards don't replace
 # each other.  The gates come from the trickle's unused resources.
+# Per civ (#205): a player's resources are its own, only this civ's techs set
+# its gates (a team bonus can't carry an aura), and the tasks are on this
+# civ's units only, so another civ may use the same resource for its own.
+# Mod-wide, the 31 ran out at the 16th civ with two aura cards, and every aura
+# after that ran from the Dark Age.  The trickle's are mod-wide (its task is on
+# every civ's unit), so it keeps clear of every civ's gates (_ef_res_gates).
 def _aura_gate(dat: DatFile, civ_index: int, start: float) -> int | None:
     """A spare resource for an aura gate, `start` for this civ; None when
-    the pool is used up."""
+    this civ has used them all."""
     gates = getattr(dat, "_ef_res_gates", None)
     if gates is None:
         gates = dat._ef_res_gates = set()
-    taken = gates | set((getattr(dat, "_ef_trickle", None) or {}).values())
+    by_civ = getattr(dat, "_ef_civ_gates", None)
+    if by_civ is None:
+        by_civ = dat._ef_civ_gates = {}
+    mine = by_civ.setdefault(civ_index, set())
+    taken = mine | set((getattr(dat, "_ef_trickle", None) or {}).values())
+    # Another civ's gate starts at 1 on that civ; any other start is the game's.
     r = next((r for r in _TRICKLE_RESOURCES if r not in taken
-              and all(r < len(c.resources) and c.resources[r] == 0 for c in dat.civs)), None)
+              and all(r < len(c.resources) and (c.resources[r] == 0 or r in by_civ.get(i, ()))
+                      for i, c in enumerate(dat.civs))), None)
     if r is None:
         return None
     gates.add(r)
+    mine.add(r)
     dat.civs[civ_index].resources[r] = float(start)
     return r
 
@@ -8920,6 +8934,9 @@ def _apply_building_age_looks(dat: DatFile, civ_index: int, option) -> int:
     return n
 
 
+_BUILD_TASK_ACTIONS = (101, 106)          # build, repair (civ_overrides._BUILD_TASKS)
+
+
 def copy_unit_look(src, dst, graphics=None, keep_projectile: bool = False) -> None:
     """Dress `dst` in `src`'s look (see APPEARANCE_KINDS's note).  With
     `graphics`, its attack delay stays the same in seconds: it is counted in
@@ -8960,6 +8977,35 @@ def copy_unit_look(src, dst, graphics=None, keep_projectile: bool = False) -> No
             dst.creatable.special_graphic = (src.creatable.special_graphic
                                              if src.creatable.special_graphic >= 0
                                              else src.type_50.attack_graphic)
+    # A task's own body animation — the Champi and Serjeant build, the Warrior
+    # Priest heals, Sun Ce converts — takes the look's for that task, or its
+    # attack (walk, for moving and carrying) when the look has none (#204, the
+    # user's call 2026-12-16: never another unit's body mid-action).  Body
+    # animations face 16 ways; the overlays a task plays on top (a charge's
+    # UnitLevelup, an aura's PowerupGlow, the Jian Swordsman's switch) face
+    # one or none, and stay.
+    if src.bird is not None and dst.bird is not None:
+        def body(g):
+            if g < 0:
+                return False
+            if graphics is None:                 # no graphics: the build tasks, as before
+                return True
+            return g < len(graphics) and graphics[g] is not None and graphics[g].angle_count > 1
+        walk = src.dead_fish.walking_graphic
+        fallback = {"moving_graphic_id": walk, "carrying_graphic_id": walk,
+                    "proceeding_graphic_id": src.type_50.attack_graphic,
+                    "working_graphic_id": src.type_50.attack_graphic}
+        own: dict = {}
+        for t in src.bird.tasks:
+            for f in _TASK_ART:
+                if body(getattr(t, f)):
+                    own.setdefault((t.action_type, f), getattr(t, f))
+        for t in dst.bird.tasks:
+            if graphics is None and t.action_type not in _BUILD_TASK_ACTIONS:
+                continue
+            for f in _TASK_ART:
+                if body(getattr(t, f)):
+                    setattr(t, f, own.get((t.action_type, f), fallback[f]))
     if delay is not None:
         write_attack_delay(dst, graphics, delay)
 
@@ -8990,6 +9036,9 @@ def _apply_uu_appearance(dat: DatFile, civ_index: int, civ_def: dict,
     if src_id is None:
         return
     template = dat.civs[0].units                 # Gaia: never a build target
+    # One civ's version of the look (the tree pane's look picker, #159/#202).
+    if uu.get("appearance_civ"):
+        template = look_units(dat, uu["appearance_civ"]) or template
     src = template[src_id] if 0 <= src_id < len(template) else None
     units = dat.civs[civ_index].units
     # The Elite wears the look's own Elite when the game has one (the user's
@@ -10360,6 +10409,10 @@ def _append_unique_tech_stubs(dat: DatFile, civ_index: int, alias: str,
                 src_locs = getattr(dat.techs[src_tid], 'research_locations', [])
                 if src_locs:
                     hotkey = src_locs[0].hot_key_id
+        if hotkey == -1:
+            # Custom effects have no vanilla tech to copy from: use the Castle /
+            # Imperial UT actions the Burgundians, Bohemians and Chinese share.
+            hotkey = UT_CASTLE_HOTKEY if btn == 7 else UT_IMPERIAL_HOTKEY
         tech = _make_tech(
             name=f"{alias} {label}",
             effect_id=eff_id,

@@ -234,6 +234,15 @@ def _run_update_check():
 # the one-time "what's new" modal. Add the newest version at the top.
 CHANGELOG: dict[str, list[str]] = {
     "2.8.0": [
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Edit your unique unit in the tech tree’s own unit panel</strong>, one tier at a time: everything a tree unit has, from accuracy and projectile speed to gains per age and the Elite’s own look. Older civs move their edits over on their own",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Bonus damage against buildings</strong> in the card editor: All Buildings, Standard Buildings, Stone Defenses, Walls &amp; Gates and Castles. A percentage only raises bonus damage a unit already has, so the editor now warns when there is none to raise",
+        "<strong class=\"color-accent-2\">IMPROVED:</strong> A card for villagers that fight (bonus damage, HP, armour) is a Combat card, and villager line of sight is General, not Economy",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> A tech set to cost nothing or take no time kept its price; and a line moved to a building’s second page kept its upgrades’ edits off",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> A renamed unique unit’s Elite upgrade showed the unit’s train cost in its tooltip; it shows the upgrade’s own",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> A unit wearing another look built and repaired in its old art; it uses the look’s",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> In a mod with many civs, auras from the 16th civ on were active from the Dark Age instead of waiting for their tech",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> An added unit line couldn’t be given a building to build",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> A unique tech made only of custom effects had no hotkey",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>The Krepost, Donjon, Feitoria and Caravanserai in the tech tree</strong>, and their cards move in. The Krepost stands beside your Castle and trains both unique units, with a “+” for any other. The Feitoria and Caravanserai share a villager button, so it’s one or the other",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>The Donjon replaces the tower line</strong>, as the Sicilians have it: no Watch Tower, Guard Tower or Keep, and their University upgrades go with them (Arrowslits stays). It takes the Watch Tower’s button, trains Spearmen and your unique units — from the Castle Age, the Feudal Age, or the Feudal Age a little weaker until the Castle Age — and has a “+” of its own. Clicking a tower or a tower upgrade brings the towers back",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>The Harbor in the Dock’s place</strong>, as the Malay build it after Thalassocracy: it trains the Dock’s ships, researches its techs and shoots arrows. Click the Dock to switch back",
@@ -1928,6 +1937,7 @@ def api_builder_custom_bonus_catalog():
             _CB_ALLOWED_CACHE[dat_path] = _custom_bonus_dat_parts(_get_dat(dat_path), cat)
         parts = _CB_ALLOWED_CACHE[dat_path]
         cat["allowed"] = parts["allowed"]
+        cat["bonus_classes"] = parts["bonus_classes"]
         cat["lines"] = parts["lines"]
         for u in cat["units"]:
             u["top"] = u["id"] in parts["tops"]
@@ -1965,6 +1975,7 @@ def _custom_bonus_dat_parts(dat, cat: dict) -> dict:
                + [(f"line:{ln['base']}", "unit", ln["members"]) for ln in lines])
     return {
         "allowed": custom_bonus.allowed_attrs(dat, entries),
+        "bonus_classes": custom_bonus.bonus_classes(dat, entries),
         "lines": [{"id": ln["base"], "name": f"{names[ln['base']]} line",
                    "building": ln["building"], "building_name": ln["building_name"],
                    "category": _CATEGORY_OF_BUILDING.get(ln["building"], "other"),
@@ -2307,33 +2318,43 @@ def _builds_info(dat, u) -> dict:
 _UU_COMBAT_CACHE: dict[tuple, dict] = {}
 
 
+def _uu_units(dat, km_idx: int):
+    """(base, elite, ids) of a unique unit as the mod builds it: a vanilla
+    UU's own units, from its make-avail and elite techs; a custom or scenario
+    one copied and given its preset (km_custom_uu._apply_preset_stats).  Elite
+    None when it has none of its own; ids (base, elite) are the game units
+    read, for icons and forms.  (None, None, None) for one the DAT can't resolve."""
+    import civ_appender as ca
+    import km_custom_uu as kcu
+    from copy import deepcopy
+    units = dat.civs[1].units
+    if km_idx in ca._KM_UU_TECHS:
+        t1, t2 = ca._KM_UU_TECHS[km_idx]
+        base = next((int(c.a) for c in dat.effects[dat.techs[t1].effect_id].effect_commands if c.type == 2), None)
+        if base is None:
+            return None, None, None
+        elite = next((int(c.b) for c in dat.effects[dat.techs[t2].effect_id].effect_commands
+                      if c.type == 3 and int(c.a) == base), None)
+        eu = units[elite] if elite is not None and elite != base else None
+        return units[base], eu, (base, elite if eu is not None else None)
+    if (p := getattr(kcu, "PRESETS", {}).get(km_idx)) is not None:
+        b, e = p["base_unit_id"], p.get("elite_unit_id") or p["base_unit_id"]
+        bu, eu = deepcopy(units[b]), deepcopy(units[e])
+        kcu._apply_preset_stats(bu, eu, p)               # the build's own step
+        return bu, eu, (b, e)
+    return None, None, None
+
+
 def _uu_combat(dat_path: str, km_idx: int) -> dict | None:
     """The UU's attack and armour classes, base and elite, built the way the
     mod builds it: a vanilla UU's units from its make-avail and elite techs,
     a custom or scenario one copied and given its preset (km_custom_uu.
     _apply_preset_stats).  {base: {attacks, armours}, elite: {...} | None},
     each {"<class>": amount}; None for a UU the DAT can't resolve."""
-    import civ_appender as ca
-    import km_custom_uu as kcu
-    from copy import deepcopy
     key = (dat_path, km_idx)
     if key in _UU_COMBAT_CACHE:
         return _UU_COMBAT_CACHE[key]
-    dat = _get_dat(dat_path)
-    units = dat.civs[1].units
-    bu = eu = None
-    if km_idx in ca._KM_UU_TECHS:
-        t1, t2 = ca._KM_UU_TECHS[km_idx]
-        base = next((int(c.a) for c in dat.effects[dat.techs[t1].effect_id].effect_commands if c.type == 2), None)
-        if base is not None:
-            elite = next((int(c.b) for c in dat.effects[dat.techs[t2].effect_id].effect_commands
-                          if c.type == 3 and int(c.a) == base), None)
-            bu = units[base]
-            eu = units[elite] if elite is not None and elite != base else None
-    elif (p := getattr(kcu, "PRESETS", {}).get(km_idx)) is not None:
-        bu = deepcopy(units[p["base_unit_id"]])
-        eu = deepcopy(units[p.get("elite_unit_id") or p["base_unit_id"]])
-        kcu._apply_preset_stats(bu, eu, p)               # the build's own step
+    bu, eu, _ = _uu_units(_get_dat(dat_path), km_idx)
     if bu is None or bu.type_50 is None:
         return None
 
@@ -3867,15 +3888,29 @@ def api_builder_node_info():
                         "age_move": _age_move_info(dat, nid)})
 
     units = dat.civs[1].units
+    # #202: a unique unit's tier (?uu=<km_idx>&tier=0|1), read as the mod builds
+    # it, for the tree's own unit pane.
+    uu_km = request.args.get("uu")
+    uu_unit = None
+    if uu_km not in (None, ""):
+        try:
+            bu, eu, ids = _uu_units(dat, int(uu_km))
+        except (ValueError, KeyError, IndexError):
+            bu = None
+        elite = request.args.get("tier") == "1"
+        uu_unit = (eu if elite else bu) if bu is not None else None
+        if uu_unit is None:
+            return jsonify({"status": "error", "error": "unknown unit"}), 404
+        nid = ids[1] if elite else ids[0]
     if not (0 <= nid < len(units)) or units[nid] is None:
         return jsonify({"status": "error", "error": "unknown unit"}), 404
     # A wall a building upgrade readies shows as the build leaves it (the
     # City Wall's 4800 HP, not the unused unit's own).
-    u = co.upgraded_wall(dat, 1, nid) or units[nid]
+    u = uu_unit or co.upgraded_wall(dat, 1, nid) or units[nid]
     lines = _tree_lines(dat_path)
     # The upgrade that produces this unit (Cavalier for the Cavalier node).
     upgrade = None
-    if nid in lines["upgrade"]:
+    if nid in lines["upgrade"] and uu_unit is None:
         tid = lines["upgrade"][nid]
         t = dat.techs[tid]
         upgrade = {"id": tid, "name": _display_name(t.language_dll_name, t.name) or t.name,
@@ -3901,7 +3936,7 @@ def api_builder_node_info():
                   "range": round(ss.get("range") or 0, 2), "min_range": round(ss.get("min_range") or 0, 2),
                   "reload": round(ss.get("reload") or 0, 3), "attack_delay": ss.get("attack_delay"),
                   "attack_delay_max": co.attack_delay_max(su, dat.graphics)}
-    return jsonify({
+    out = {
         "status": "ok", "kind": kind, "id": nid,
         "name": _display_name(u.language_dll_name, u.name) or u.name,
         "icon": (_building_icon if kind == "building" else _unit_icon)(nid, dat),
@@ -3979,7 +4014,21 @@ def api_builder_node_info():
         "skins": unit_skins(dat, nid) if kind == "unit" else [],
         # Whether it may wear another unit's look (civ_appender.appearance_ok's kinds).
         "looks": kind == "unit" and u.class_ in APPEARANCE_KINDS,
-    })
+    }
+    if uu_unit is not None:
+        # Its place is the Castle's, its line is its own two tiers (the pane
+        # links them), and its upgrade is the Elite's (the catalog's price).
+        entry = next((e for e in _uu_catalog_entries() if e["km_idx"] == int(uu_km)), None)
+        up = (entry or {}).get("elite_upgrade") if request.args.get("tier") == "1" else None
+        out.update(line_after=[], line_before=[], needs=None, age_move=None, age_later=False,
+                   game_age=3 if request.args.get("tier") != "1" else 4, building_upgrades=[], skins=[],
+                   upgrade=({"name": "", "cost": {r: int((up.get("cost") or {}).get(r) or 0) for r in co._RES},
+                             "time": int(up.get("time") or 0)} if up else None),
+                   desc=(entry or {}).get("description") or out.get("desc"))
+        castle = [tl.train_time for tl in (u.creatable.train_locations if u.creatable else ()) if tl.unit_id == 82]
+        if castle:                                   # the build trains it there (the Huskarl's Barracks aside)
+            out["train"] = int(castle[0])
+    return jsonify(out)
 
 
 def _age_move_info(dat, tid) -> dict | None:
@@ -4770,7 +4819,9 @@ if __name__ == "__main__":
     def _quiet_log_startup(self):
         scheme = "http" if self.ssl_context is None else "https"
         werkzeug.serving._log(
-            "info", f" * Running on {scheme}://{self.host}:{self.port}. \n\n Starting up Empire Forge - just a moment.")
+            "info", f" * Running on {scheme}://{self.host}:{self.port}. \n\n Starting up Empire Forge - just a moment.\n\n"
+            f" If the page doesn't load, open {scheme}://{self.host}:{self.port} in your browser yourself.\n"
+            " Browser extensions that force HTTPS can block it: allow 127.0.0.1 in the extension, or switch it off.")
 
     werkzeug.serving.BaseWSGIServer.log_startup = _quiet_log_startup
 

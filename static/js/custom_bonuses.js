@@ -42,6 +42,7 @@ function _cbRefreshAllowed(attempt) {
       if (!c.allowed) return _cbRefreshAllowed(attempt + 1);
       // Everything that needed the DAT: effect lists, line tiles, top flags.
       _cbCatalog.allowed = c.allowed;
+      _cbCatalog.bonus_classes = c.bonus_classes;
       _cbCatalog.lines = c.lines;
       _cbCatalog.units = c.units;
       delete _cbCatalog.allowed_pending;
@@ -395,7 +396,14 @@ function cbCardCategory(card) {
   if (ts.length && ts.every(_cbIsNaval)) return "naval";
   if (ts.length && ts.every(t => t.type === "group" && (t.id === "monks" || t.id === "churches"))) return "monk";
   if (all(_CB_COST_ATTRS)) return "cost";
-  if (ts.length && ts.every(_cbIsEconomy)) return "economy";
+  if (ts.length && ts.every(_cbIsEconomy)) {
+    // Villagers that fight are a combat card: bonus damage, HP, armour (the
+    // user, 2026-12-17).  Line of sight on them is scouting, not fighting:
+    // General.  Anything economic in the card keeps it Economy.
+    if (all(new Set(["los"]))) return "general";
+    if (all(_CB_COMBAT_ATTRS)) return "combat";
+    return "economy";
+  }
   if (all(_CB_SPEED_ATTRS)) return "speed";
   if (fx.some(e => e.attr === "trickle" || (e.attr === "aura" && e.stat === "work_rate"))) return "economy";
   if (fx.some(e => _CB_COMBAT_ATTRS.has(e.attr))) return "combat";
@@ -589,17 +597,33 @@ function _cbAttrsForAll(targets) {
 // a stat some unit it reaches has (no garrison space on Villagers, no range on
 // a Champion).  Techs and the per-civ "Unique unit" group are not narrowed.
 function _cbAttrsFor(target) {
-  const kind = _cbTargetKind(target);
-  const all = (_cbCatalog?.attrs || []).filter(a => a.kinds.includes(kind));
-  const key = !target ? null
+  const all = (_cbCatalog?.attrs || []).filter(a => a.kinds.includes(_cbTargetKind(target)));
+  const key = _cbTargetKey(target);
+  const ok = key && _cbCatalog?.allowed?.[key];
+  return ok ? all.filter(a => ok.includes(a.id)) : all;
+}
+
+// The catalog's key for a target's DAT-derived lists (allowed, bonus_classes).
+function _cbTargetKey(target) {
+  return !target ? null
     : target.type === "group" ? `group:${target.id}`
     : target.type === "job"   ? `job:${target.id}`
     : target.type !== "unit"  ? null
-    : kind === "building"      ? `building:${target.id}`
+    : _cbTargetKind(target) === "building" ? `building:${target.id}`
     : target.scope === "up"    ? `unit:${target.id}`
     : _cbCatalog?.allowed?.[`line:${target.id}`] ? `line:${target.id}` : `unit:${target.id}`;
-  const ok = key && _cbCatalog?.allowed?.[key];
-  return ok ? all.filter(a => ok.includes(a.id)) : all;
+}
+
+// #208: a percentage multiplies the bonus a unit already deals to that class,
+// so it does nothing for a target with none (custom_bonus.bonus_classes).
+// The targets the catalog knows nothing about (the per-civ Unique unit, an
+// added line) aren't judged.
+function _cbNoBonusTargets(e) {
+  if (e.attr !== "bonus_damage" || e.op !== "mul" || e.class == null) return [];
+  return (_cbWork.targets || []).filter(t => {
+    const has = _cbCatalog?.bonus_classes?.[_cbTargetKey(t)];
+    return has && !has.includes(e.class);
+  });
 }
 
 // ── Target picker: Group | Unit | Villager | Building tabs over icon tiles ──
@@ -1038,6 +1062,7 @@ function _cbRenderEffects() {
           `<option value="${c.id}"${c.id === e.class ? " selected" : ""}>vs ${cbEsc(c.name)}</option>`).join("")}</select>`
       : "";
     const numAttrs = a?.positive || (e.attr === "bonus_damage" && e.op === "mul") ? 'min="1" step="any"' : 'step="any"';
+    const noBonus = _cbNoBonusTargets(e);
     // A growing card: one box per age, each the TOTAL from that age on; a
     // blank box keeps the amount before it (shown as its placeholder).
     const amount = stepped
@@ -1054,7 +1079,11 @@ function _cbRenderEffects() {
       ${opCtl}
       ${resCtl}
       <button type="button" class="btn btn-sm btn-link text-danger cb-effect-remove" title="Remove effect"><i class="fa-solid fa-xmark"></i></button>
-    </div>`;
+    </div>${noBonus.length ? `<div class="form-text text-warning cb-no-bonus mt-0 mb-1">
+      <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+      ${cbEsc(_cbJoin(noBonus.map(_cbTargetLabel)))} ${noBonus.length > 1 ? "have" : "has"} no bonus damage
+      vs ${cbEsc(_cbClassName(e.class))} to raise, so this percentage does nothing for
+      ${noBonus.length > 1 ? "them" : "it"}. A flat amount gives one.</div>` : ""}`;
   }).join("") + (_cbWork.effects.some(e => _CB_LOWER_BETTER[e.attr])
     ? `<div class="form-text mt-1">${cbEsc([...new Set(_cbWork.effects.map(e => _CB_LOWER_BETTER[e.attr]).filter(Boolean))]
         .join(" "))}</div>`
@@ -1143,7 +1172,7 @@ function _cbRenderEffects() {
       _cbRenderEffects();
     });
     row.querySelector(".cb-res")?.addEventListener("change", ev => { e.resource = ev.target.value; _cbUpdatePreview(); });
-    row.querySelector(".cb-class")?.addEventListener("change", ev => { e.class = parseInt(ev.target.value, 10); _cbUpdatePreview(); });
+    row.querySelector(".cb-class")?.addEventListener("change", ev => { e.class = parseInt(ev.target.value, 10); _cbRenderEffects(); });
     row.querySelector(".cb-aura-stat")?.addEventListener("change", ev => { e.stat = ev.target.value; _cbRenderEffects(); });
     row.querySelector(".cb-aura-affects")?.addEventListener("change", ev => { e.affects = ev.target.value; _cbUpdatePreview(); });
     // On enemies only whole unit types and villager jobs (custom_bonus._aura_enemy_ok).

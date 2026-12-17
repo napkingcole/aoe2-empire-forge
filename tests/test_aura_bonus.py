@@ -307,6 +307,42 @@ check("on-hit: a UT slow on a unit that slows already doesn't ADD bit 128 (128 +
       int(u.type_50.break_off_combat) & 384 == 128
       and not any(c.type == 4 and int(c.c) == 63 and int(c.a) == u.id for c in cmds), u.type_50.break_off_combat)
 
+print("\n=== aura gates are per civ: a 20-civ mod (#205) ===")
+# The gates were mod-wide: 31 spare resources, two per civ with a trait aura
+# and a UT aura, gone at the 16th civ, and every aura after that ran from the
+# Dark Age.  A player's resources are its own, so each civ draws its own.
+d = to_draft({
+    "format": FORMAT_KEY, "alias": "Heal", "tree_version": TREE_VERSION, "architecture": 2, "language": 0,
+    "bonuses": [], "team_bonuses": [], "custom_bonuses": [],
+    "unique_unit": {"km_idx": 11, "advanced_flags": {"aura": HEAL}},
+    "castle_ut": {"mode": "custom", "name": "Probe UT", "description": "",
+                  "cost": {"food": 100, "wood": 0, "stone": 0, "gold": 100}, "time": 30, "effects": [],
+                  "custom_bonuses": [{"targets": [UUG], "effects": [
+                      {"attr": "aura", "op": "add", "value": 75, "stat": "regen", "affects": "infantry", "range": 6}]}]},
+    "imperial_ut": {"mode": "vanilla", "effects": [{"id": 12, "multiplier": 1}]},
+    "tree": {"units": units_, "buildings": buildings_, "techs": techs_}})
+dat = load_dat(str(dat_path))
+held, wrong = [], []
+for slot in range(1, 21):
+    n = len(dat.techs)
+    with contextlib.redirect_stdout(io.StringIO()):
+        _, info = apply_civ_with_overrides(dat, _draft_to_civ_def(d), slot, d)
+    ut = [dat.techs[i] for i in range(n, len(dat.techs)) if dat.techs[i].civ == slot
+          and dat.techs[i].name.endswith("Castle UT")]
+    sets = {int(c.a): c.d for t in ut for c in dat.effects[t.effect_id].effect_commands if c.type == 1}
+    gate = {t.work_value_1: t.enabled for t in dat.civs[slot].units[info["unit_id"]].bird.tasks
+            if t.action_type == 155}
+    res = dat.civs[slot].resources
+    own, card_ = gate.get(50.0, -1), gate.get(75.0, -1)
+    held.append(card_ >= 0 and res[card_] == 0 and sets.get(card_) == 1.0)
+    if not (own >= 0 and res[own] == 1 and sets.get(own) == 0.0):
+        wrong.append(slot)
+check("every civ's UT aura waits for its UT (gate 0 at the start, the UT sets it to 1)", all(held),
+      [i + 1 for i, h in enumerate(held) if not h])
+check("...and every civ's own aura gives way to it", not wrong, wrong)
+check("...the civs share the same few resources", len(getattr(dat, "_ef_res_gates", ())) <= 4,
+      sorted(getattr(dat, "_ef_res_gates", ())))
+
 print("\n=== a Town Center is one building, not its parts (#182) ===")
 # The TC is assembled from quadrants (618-620, swapped per age for 614-616,
 # 481-483, 611-613) and foundations (621/617/484/597) that share its name and

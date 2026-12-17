@@ -137,6 +137,22 @@ check("DAT loaded: an allowed list for every unit and building in the picker",
       and all(f"building:{b['id']}" in got for b in warm["buildings"]))
 check("...and Villagers are not offered garrison space",
       "garrison" not in got.get("group:villagers", ["garrison"]))
+check("...and every picker unit and building's existing bonus classes ship beside it (#208)",
+      all(f"unit:{u['id']}" in (warm.get("bonus_classes") or {}) for u in warm["units"])
+      and all(f"building:{b['id']}" in (warm.get("bonus_classes") or {}) for b in warm["buildings"]))
+
+print("\n=== #208: which building classes a target already deals bonus damage to ===")
+bc = cb.bonus_classes(dat, entries)
+check("the Battering Ram hits all buildings (11), not standard buildings (21)",
+      11 in bc["unit:35"] and 21 not in bc["unit:35"], bc["unit:35"])
+check("the Champion hits standard buildings (21), not all buildings (11)",
+      21 in bc["unit:567"] and 11 not in bc["unit:567"], bc["unit:567"])
+check("the Archer has neither, so a percentage vs buildings would do nothing",
+      not {11, 21, 13, 22, 26} & set(bc["unit:4"]), bc["unit:4"])
+check("a group is judged on all its members: siege reaches walls and castles",
+      {11, 22, 26} <= set(bc["group:siege"]), bc["group:siege"])
+check("the per-civ Unique unit isn't judged (nothing to read until the build)",
+      not any(k == f"group:{g}" for k in bc for g, gg in cb.GROUPS.items() if gg.get("uu")))
 
 print()
 print("FAIL" if failures else "PASS", f"({failures} failure(s))")
