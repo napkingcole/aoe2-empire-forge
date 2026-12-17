@@ -51,9 +51,9 @@ def pane():
     q.unit(1, CHAMPI_RUNNER, 30, 38, caption="Champi Runner: builds in the Man-at-Arms' attack")
     q.unit(1, CHAMPI_WARRIOR, 32, 38, caption="Champi Warrior: builds as the Serjeant")
     # #206: three rows, each before a row of frozen Teutonic Knights (1 damage a hit, they last).
-    rows = ((CAV_ARCHER, 46, "Cavalry Archers: Quick Draw -40% (the card)"),
-            (ARCHER, 52, "Archers: set to 9 frames at Flag C"),
-            (CROSSBOW, 58, "Crossbowmen: 0.20 s in the data"))
+    rows = ((CAV_ARCHER, 46, "Cavalry Archers: Quick Draw -70% (the card)"),
+            (ARCHER, 52, "Archers: set to 5 frames at Flag C"),
+            (CROSSBOW, 58, "Crossbowmen: 0.12 s in the data"))
     for uid, y, caption in rows:
         q.unit(1, uid, 60, y, caption=caption)
         q.row(1, uid, 61, y, 3, dx=1.5)
@@ -65,8 +65,8 @@ def pane():
     q.unit(1, RAM, 52, 68, caption="Battering Ram: +50% vs all buildings")
     q.plate(14, 56, "Castle Age", {1: [CASTLE]})
     q.plate(18, 56, "Imperial Age", {1: [IMPERIAL]})
-    q.plate(22, 56, "Archers: frame delay set to 9 (from 15)", then=lambda t: t.new_effect.modify_attribute(
-        quantity=9, object_list_unit_id=ARCHER, source_player=1, operation=Operation.SET,
+    q.plate(22, 56, "Archers: frame delay set to 5 (from 15)", then=lambda t: t.new_effect.modify_attribute(
+        quantity=5, object_list_unit_id=ARCHER, source_player=1, operation=Operation.SET,
         object_attributes=ObjectAttribute.FRAME_DELAY))
     q.intro("QA Pane.", [
         "1. (#202) Raider (the Huskarl, north-east): the Champion's look, 77 HP. Elite Raider: the Long Swordsman's look, "
@@ -78,8 +78,8 @@ def pane():
         "Serjeant does. No Champi body mid-build.",
         "4. (#207) After Flag A: the Builder Knight at the Stable builds Outposts (bottom right); so does its upgrade.",
         "5. (#206) East: three archer rows shoot at frozen Teutonic Knights. Flag A, then research Quick Draw at the "
-        "Castle: do the Cavalry Archers shoot a little sooner into their draw (0.91 s to 0.55 s), or at once? "
-        "Flag C: the Archers' delay set to 9 frames (0.35 s to 0.21 s). The Crossbowmen have 0.20 s from the start.",
+        "Castle: do the Cavalry Archers shoot a little sooner into their draw (0.91 s to 0.27 s), or at once? "
+        "Flag C: the Archers' delay set to 5 frames (0.35 s to 0.12 s). The Crossbowmen have 0.12 s from the start.",
         "6. (#202) After Flag B: research Elite Raider at the Castle (300 food 200 gold, 20 s).",
         "7. (#208) South-east: send the two Archers at the Teuton House: 5 HP a hit (1 without the card). "
         "Send the Ram at the Teuton Barracks: 1200 HP to 973 on the first hit (1048 without).",

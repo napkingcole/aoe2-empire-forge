@@ -11,10 +11,10 @@
   #207  an added line that builds: "Builder Knight" at the Stable puts up
         Outposts, its second tier too
   #206  attack delay, three ways (frame_delay, attribute 41):
-          Cavalry Archers  the Castle UT "Quick Draw": the card's -40%, the
-                           reporter's command (EC_MULTIPLY class 36, x0.6)
-          Archers          a trigger SETs it to 9 frames (from 15), Flag C
-          Crossbowmen      0.20 s written into the unit's data (qa_31: works)
+          Cavalry Archers  the Castle UT "Quick Draw": the card's -70%, the
+                           reporter's command shape (EC_MULTIPLY class 36, x0.3; they had x0.6)
+          Archers          a trigger SETs it to 5 frames (from 15), Flag C
+          Crossbowmen      0.12 s written into the unit's data (qa_31: works)
   #208  bonus damage against buildings, two cards: Archers (and up) +5 flat vs
         Standard Buildings, a class they have none of (1 a hit on a House -> 5);
         Battering Rams +50% vs All Buildings (150 -> 225: 152 a hit on a
@@ -48,10 +48,10 @@ BLDG_CARDS = [{"targets": [{"type": "unit", "id": ARCHER, "name": "Archer", "kin
               {"targets": [{"type": "unit", "id": RAM, "name": "Battering Ram", "kind": "unit", "scope": "up"}],
                "effects": [{"attr": "bonus_damage", "op": "mul", "value": 50, "class": 11}]}]
 FREE = {"cost": {"food": 0, "wood": 0, "stone": 0, "gold": 0}, "time": 0}
-QUICK_DRAW = {"mode": "custom", "name": "Quick Draw", "description": "Cavalry archers: -40% attack delay",
+QUICK_DRAW = {"mode": "custom", "name": "Quick Draw", "description": "Cavalry archers: -70% attack delay",
               "cost": {"food": 100, "wood": 0, "stone": 0, "gold": 100}, "time": 10, "effects": [],
               "custom_bonuses": [{"targets": [{"type": "group", "id": "cavalry_archers"}],
-                                  "effects": [{"attr": "attack_delay", "op": "mul", "value": -40}]}]}
+                                  "effects": [{"attr": "attack_delay", "op": "mul", "value": -70}]}]}
 
 
 def civs() -> list:
@@ -72,7 +72,7 @@ def civs() -> list:
         tree=t,
         tech_edits={str(tid): FREE for tid in CHAMPI_TECHS},
         unit_edits={str(CHAMPI_RUNNER): {"appearance": MAA}, str(CHAMPI_WARRIOR): {"appearance": SERJEANT},
-                    str(CROSSBOW): {"attack_delay": 0.2}},
+                    str(CROSSBOW): {"attack_delay": 0.12}},
         added_lines=[{"id": 1, "building": 101, "base": KNIGHT,
                       "tiers": [{"age": 3, "name": "Builder Knight", "edits": {"builds": OUTPOST}}, {"age": 4}]}],
     ))]
@@ -128,10 +128,10 @@ def verify(dat_path: Path, qa: list) -> int:
         ok("#207 Builder Knight, both tiers, build Outposts",
            line is not None and all(U[i].nothing == OUTPOST for i in line["units"]), line)
         ut = [x for t in mine if t.name.endswith("Castle UT") for x in dat.effects[t.effect_id].effect_commands]
-        ok("#206 Quick Draw: x0.6 on attribute 41 for class 36, the reporter's command",
-           [(x.type, int(x.a), int(x.b), int(x.c), round(x.d, 3)) for x in ut if int(x.c) == 41] == [(5, -1, 36, 41, 0.6)],
+        ok("#206 Quick Draw: x0.3 on attribute 41 for class 36, the reporter's command",
+           [(x.type, int(x.a), int(x.b), int(x.c), round(x.d, 3)) for x in ut if int(x.c) == 41] == [(5, -1, 36, 41, 0.3)],
            [(x.type, int(x.a), int(x.b), int(x.c), x.d) for x in ut])
-        ok("#206 Crossbowmen: 0.20 s in the data", abs(read_unit_stats(U[CROSSBOW], dat.graphics)["attack_delay"] - 0.2) < 0.03,
+        ok("#206 Crossbowmen: 0.12 s in the data", abs(read_unit_stats(U[CROSSBOW], dat.graphics)["attack_delay"] - 0.12) < 0.03,
            read_unit_stats(U[CROSSBOW], dat.graphics).get("attack_delay"))
         cmds = {(x.type, int(x.a), int(x.b), int(x.c), x.d) for t in mine
                 for x in dat.effects[t.effect_id].effect_commands}
