@@ -57,6 +57,47 @@ def _override_ut_costs(dat, civ_result: dict, draft: dict) -> None:
         switch_off_tech(dat, civ_result.get("civ_index"), elite_tid, "the Elite unique unit")
 
 
+def _own_elite_upgrade_strings(dat, slot: int, civ_result: dict, uu_info: dict | None) -> int:
+    """Give a renamed unique unit's Elite upgrade its own string id (qa_38).
+
+    A renamed vanilla unique unit, a KM-custom one and the second unique unit
+    all point their private Elite upgrade at the Elite unit's ids, so the
+    research button showed the unit's "Create Elite X, Costs: <the unit's>"
+    hover.  The game keeps them apart: 28386 "Upgrade to <b>Elite Huskarl<b>
+    (<cost>)" for the tech, 26454 "Create <b>Elite Huskarl<b> (<cost>)" for
+    the unit, each drawn with its own price.  The tech moves to a tree-editor
+    id with that "Upgrade to" text (added_lines' upgrade techs do the same),
+    into extra_tech_strings, which all three routes write.  Returns how many."""
+    from civ_appender import (_OWN_STRING_NAMES, _creation_sid, _display_name, _editor_sid, _help_sid)
+    from build_civ import uu_owns_strings
+    from build_all import _kv_text
+    units = dat.civs[slot].units
+    pairs = [((uu_info or {}).get("unit_id"), (uu_info or {}).get("elite_id"), civ_result.get("km_uu_elite_tech_id"))]
+    if second := civ_result.get("second_uu"):
+        pairs.append((second.get("unit_id"), second.get("elite_id"), second.get("elite_tech")))
+    name = lambda u: _OWN_STRING_NAMES.get(u.language_dll_name) or _display_name(u.language_dll_name, u.name)   # noqa: E731
+    out = civ_result.setdefault("bonus_results", {}).setdefault("extra_tech_strings", [])
+    n = 0
+    for base, elite, tid in pairs:
+        if not all(isinstance(x, int) and x >= 0 for x in (base, elite, tid)) or base == elite:
+            continue
+        if not (tid < len(dat.techs) and elite < len(units) and units[elite] is not None):
+            continue
+        tech, eu = dat.techs[tid], units[elite]
+        if tech.civ != slot or tech.language_dll_name != eu.language_dll_name \
+                or not uu_owns_strings(eu.language_dll_name):
+            continue
+        sid = _editor_sid(dat)
+        el, bn = _kv_text(name(eu)), _kv_text(name(units[base]))
+        _OWN_STRING_NAMES[sid] = name(eu)
+        tech.language_dll_name, tech.language_dll_description = sid, _creation_sid(sid)
+        tech.language_dll_help, tech.language_dll_tech_tree = _help_sid(sid), -1
+        out.append({"sid": sid, "name": el, "label": f"Upgrade to {el}",
+                    "hover": f"Upgrade to <b>{el}<b> (<cost>)\\nUpgrades your {bn} to {el}."})
+        n += 1
+    return n
+
+
 def switch_off_tech(dat, slot, tid, what: str) -> bool:
     """No `tid` for this civ (#179: a unique unit without its Elite): a
     type=102 in its tech-tree effect, its type=8 dropped first — a 102 doesn't
@@ -1522,6 +1563,27 @@ def _tech_time(tech) -> int:
                  if rl.location_id >= 0), 0)
 
 
+def civ_tech_ids(dat, slot: int) -> "callable":
+    """tid -> [tid and every private copy this civ researches instead].
+
+    A civ researches copies of some shared techs: a line moved to page 2 takes
+    its upgrades along as private copies (_resolve_button_collisions), and
+    _allocate_tech and the unlock cards copy others.  An edit keyed on the
+    game's id must reach the copy too — the Champi upgrades stayed priced
+    because the free/instant edit went to the originals (qa_38, #203).
+    Copies keep the name and string id; custom cards match the same way
+    (civ_appender's tech_copies)."""
+    by_name: dict[tuple, list[int]] = {}
+    for i, t in enumerate(dat.techs):
+        if t.civ == slot:
+            by_name.setdefault((t.name, t.language_dll_name), []).append(i)
+
+    def ids(tid: int) -> list[int]:
+        t = dat.techs[tid]
+        return [tid] + [c for c in by_name.get((t.name, t.language_dll_name), []) if c != tid]
+    return ids
+
+
 def _apply_tech_edits(dat, slot: int, overrides: dict, warnings: list) -> int:
     """The tree page's tech cost and research-time edits.
 
@@ -1541,17 +1603,29 @@ def _apply_tech_edits(dat, slot: int, overrides: dict, warnings: list) -> int:
     from civ_appender import _append_effect, _append_tech, _make_tech
     edits = norm_tech_edits(overrides.get("tech_edits"))
     cmds: list[EffectCommand] = []
+    copies = civ_tech_ids(dat, slot)
     for key, e in sorted(edits.items(), key=lambda kv: int(kv[0])):
-        tid = int(key)
-        if not 0 <= tid < len(dat.techs):
-            continue
+        if 0 <= int(key) < len(dat.techs):
+            cmds += _tech_edit_commands(dat, copies(int(key)), e, warnings)
+    if not cmds:
+        return 0
+    eff = Effect(name="Tech tree edits", effect_commands=cmds)
+    eid = _append_effect(dat, eff)
+    _append_tech(dat, _make_tech("Tech tree edits", eid, slot))
+    return len(cmds)
+
+
+def _tech_edit_commands(dat, tids: list[int], e: dict, warnings: list) -> list[EffectCommand]:
+    """One tree tech edit as ghost commands, on the tech and each copy of it."""
+    cmds: list[EffectCommand] = []
+    for n, tid in enumerate(tids):
         tech = dat.techs[tid]
         have = {rc.type: rc.amount for rc in tech.resource_costs
                 if rc.type in _SPENDABLE and rc.amount > 0}
         for res, amount in (e.get("cost") or {}).items():
             rtype = _RES[res]
             if rtype not in have:
-                if amount > 0:
+                if amount > 0 and n == 0:
                     warnings.append(f"{tech.name}: can't add a {res} cost to a tech that "
                                     f"doesn't already cost {res}; left as the game's.")
                 continue
@@ -1563,12 +1637,7 @@ def _apply_tech_edits(dat, slot: int, overrides: dict, warnings: list) -> int:
         if e.get("time") is not None and (now := _tech_time(tech)) > 0 and e["time"] != now:
             cmds.append(EffectCommand(type=103, a=tid, b=-1, c=0, d=0.0) if e["time"] == 0 else
                         EffectCommand(type=103, a=tid, b=-1, c=2, d=e["time"] / now))
-    if not cmds:
-        return 0
-    eff = Effect(name="Tech tree edits", effect_commands=cmds)
-    eid = _append_effect(dat, eff)
-    _append_tech(dat, _make_tech("Tech tree edits", eid, slot))
-    return len(cmds)
+    return cmds
 
 
 def _apply_unit_names(dat, slot: int, overrides: dict, civ_result: dict,
@@ -1908,10 +1977,15 @@ def _apply_age_moves(dat, slot: int, overrides: dict, civ_result: dict) -> int:
             # The F2 tree keeps buildings apart from units (build_civ).
             wants[tid] = (e["age"], "Building" if u is not None and u.type == 80 else "Unit", int(k))
             shown[tid] = (e.get("name") or _node_name(dat, slot, unit=int(k))) if e.get("show_bonus", True) else None
+    copies = civ_tech_ids(dat, slot)
     for k, e in norm_tech_edits(overrides.get("tech_edits")).items():
         if "age" in e and 0 <= int(k) < len(dat.techs):
-            wants[int(k)] = (e["age"], "Tech", int(k))
-            shown[int(k)] = _node_name(dat, slot, tech=int(k)) if e.get("show_bonus", True) else None
+            # The copies this civ researches move too (civ_tech_ids); the bonus
+            # line is written once, for the node.
+            for n, tid in enumerate(copies(int(k))):
+                wants[tid] = (e["age"], "Tech", int(k))
+                shown[tid] = (_node_name(dat, slot, tech=int(k)) if e.get("show_bonus", True) and n == 0
+                              else None)
     moved = civ_result.setdefault("age_moves", {})
     for tid, (age, kind, node) in sorted(wants.items()):
         t = dat.techs[tid]
@@ -2319,6 +2393,7 @@ def apply_civ_with_overrides(dat, civ_def: dict, slot: int,
         if (overrides.get("second_uu") or {}).get("no_elite") and et != second.get("make_avail"):
             switch_off_tech(dat, slot, et, "the second unique unit's Elite")
     _refresh_uu_tooltips(dat, slot, civ_result)
+    _own_elite_upgrade_strings(dat, slot, civ_result, uu_info)
     _apply_hero_unit(dat, slot, overrides)
     _apply_unit_edits(dat, slot, overrides)
     civ_result["drop_offs"] = drop_offs(dat, slot, overrides)

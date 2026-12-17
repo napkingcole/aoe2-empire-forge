@@ -115,10 +115,20 @@ def verify(dat_path: Path, qa: list) -> int:
             and any(rl.research_time == 20 for rl in et.research_locations),
            et and [(rc.type, rc.amount) for rc in et.resource_costs])
         ghost = [x for t in mine if t.name == "Tech tree edits" for x in dat.effects[t.effect_id].effect_commands]
-        ok("#203 the Champi upgrades set to 0 cost and 0 s", all(
-            (101, tid, res, 0, 0.0) in [(x.type, int(x.a), int(x.b), int(x.c), x.d) for x in ghost]
-            and (103, tid, -1, 0, 0.0) in [(x.type, int(x.a), int(x.b), int(x.c), x.d) for x in ghost]
-            for tid in CHAMPI_TECHS for res in (0, 3)), [(x.type, int(x.a), int(x.b), int(x.c), x.d) for x in ghost])
+        # The techs the civ researches: page 2 makes private copies (round 1
+        # checked the game's ids, which the civ no longer uses, and passed).
+        gc = [(x.type, int(x.a), int(x.b), int(x.c), x.d) for x in ghost]
+        researched = [i for i in range(n, len(dat.techs)) if dat.techs[i].civ == 1 and any(
+            (dat.techs[i].name, dat.techs[i].language_dll_name) == (dat.techs[t].name, dat.techs[t].language_dll_name)
+            for t in CHAMPI_TECHS)]
+        ok("#203 the Champi upgrades the civ researches (its page-2 copies) set to 0 cost and 0 s",
+           len(researched) == 3 and all((101, tid, res, 0, 0.0) in gc and (103, tid, -1, 0, 0.0) in gc
+                                         for tid in researched for res in (0, 3)), (researched, gc))
+        ext = {x["sid"]: x for x in r.get("bonus_results", {}).get("extra_tech_strings", [])}
+        tip = ext.get(et.language_dll_name, {}).get("hover", "") if et is not None else ""
+        ok("#202 the Elite upgrade's hover is its own: 'Upgrade to Elite Raider (<cost>)'",
+           tip.startswith("Upgrade to <b>Elite Raider<b> (<cost>)")
+           and et.language_dll_name != U[e].language_dll_name, tip)
         build = lambda u: {t.working_graphic_id for t in u.bird.tasks if t.action_type in (101, 106)}   # noqa: E731
         ok("#204 the Champi Runner builds in the Man-at-Arms' attack",
            build(U[CHAMPI_RUNNER]) == {G[MAA].type_50.attack_graphic}, build(U[CHAMPI_RUNNER]))
