@@ -2845,6 +2845,7 @@ def button_layout_preview(dat: DatFile, civ_def: dict, tree_techs: set[int]) -> 
 # Kipchak, a Crusader Knight UU — _resolve_button_collisions moves one of the
 # two to page 2 like any other clash.
 HERO_CASTLE_BUTTON, HERO_CASTLE_HOTKEY = 4, 16730
+UT_CASTLE_HOTKEY, UT_IMPERIAL_HOTKEY = 18442, 18443   # S and D in the Castle
 
 
 def _hero_unit_id(civ_def: dict) -> int | None:
@@ -10408,6 +10409,10 @@ def _append_unique_tech_stubs(dat: DatFile, civ_index: int, alias: str,
                 src_locs = getattr(dat.techs[src_tid], 'research_locations', [])
                 if src_locs:
                     hotkey = src_locs[0].hot_key_id
+        if hotkey == -1:
+            # Custom effects have no vanilla tech to copy from: use the Castle /
+            # Imperial UT actions the Burgundians, Bohemians and Chinese share.
+            hotkey = UT_CASTLE_HOTKEY if btn == 7 else UT_IMPERIAL_HOTKEY
         tech = _make_tech(
             name=f"{alias} {label}",
             effect_id=eff_id,

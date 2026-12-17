@@ -12,6 +12,9 @@ its research button says "Upgrade to <b>Elite X<b> (<cost>)" with the tech's
 price, not the Elite unit's "Create" text and train cost
 (civ_overrides._own_elite_upgrade_strings).
 
+And a UT of custom effects only takes the Castle's shared UT hotkeys (S, D);
+it used to copy one from its first vanilla effect and so had none.
+
     venv/bin/python tests/test_tech_copy_edits.py
 """
 import contextlib
@@ -50,6 +53,11 @@ SLOT = 1
 CHAMPI = (2550, 2588, 2552, 2554)
 CHAMPI_TECHS = (1402, 1351, 1352)                        # Runner, Warrior, Elite
 FREE = {"cost": {"food": 0, "wood": 0, "stone": 0, "gold": 0}, "time": 0}
+# A UT of custom effects only: no vanilla tech to take a hotkey from (qa_38).
+CUSTOM_UT = {"mode": "custom", "description": "", "cost": {"food": 100, "wood": 0, "stone": 0, "gold": 100},
+             "time": 10, "effects": [],
+             "custom_bonuses": [{"targets": [{"type": "group", "id": "cavalry_archers"}],
+                                 "effects": [{"attr": "attack_delay", "op": "mul", "value": -70}]}]}
 
 src = json.loads((dat_reader.find_civtechtrees(dat_path) / "BRITONS.json").read_text(encoding="utf-8"))
 tree = {"units": [], "buildings": [], "techs": []}
@@ -64,8 +72,10 @@ civ = {"format": FORMAT_KEY, "alias": "Copies", "architecture": 1, "language": 0
        "tech_edits": {str(t): dict(FREE) for t in CHAMPI_TECHS},
        "unique_unit": {"km_idx": 2, "name": "Raider",
                        "elite_upgrade": {"cost": {"food": 300, "wood": 0, "stone": 0, "gold": 200}, "time": 20}},
-       "castle_ut": {"mode": "vanilla", "effects": [{"id": 0, "multiplier": 1}]},
-       "imperial_ut": {"mode": "vanilla", "effects": [{"id": 0, "multiplier": 1}]}}
+       "castle_ut": dict(CUSTOM_UT, name="Quick Draw"),
+       "imperial_ut": dict(CUSTOM_UT, name="Archer Draw", custom_bonuses=[   # one home per card: a different one
+           {"targets": [{"type": "group", "id": "archers"}],
+            "effects": [{"attr": "attack_delay", "op": "mul", "value": -40}]}])}
 draft = to_draft(json.loads(json.dumps(civ)))
 dat = load_dat(str(dat_path))
 n_techs = len(dat.techs)
@@ -103,6 +113,13 @@ check("its strings: Elite Raider, 'Upgrade to <b>Elite Raider<b> (<cost>)' (the 
 check("the tech's help ids follow its own name id (+1000 label, +100000 help)",
       tech is not None and (tech.language_dll_description, tech.language_dll_help)
       == (tech.language_dll_name + 1000, tech.language_dll_name + 100000))
+
+print("\n=== a UT of custom effects keeps the Castle's UT hotkeys ===")
+for key, want in (("castle_ut_tech_id", 18442), ("imp_ut_tech_id", 18443)):
+    t = dat.techs[result[key]] if isinstance(result.get(key), int) else None
+    check(f"{key}: hotkey {want}, the one the Burgundians, Bohemians and Chinese share",
+          t is not None and [rl.hot_key_id for rl in t.research_locations] == [want],
+          t and (t.name, [(rl.location_id, rl.button_id, rl.hot_key_id) for rl in t.research_locations]))
 
 print()
 print("FAIL" if failures else "PASS", f"({failures} failure(s))")
