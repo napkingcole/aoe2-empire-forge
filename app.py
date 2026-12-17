@@ -234,6 +234,15 @@ def _run_update_check():
 # the one-time "what's new" modal. Add the newest version at the top.
 CHANGELOG: dict[str, list[str]] = {
     "2.8.0": [
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Edit your unique unit in the tech tree’s own unit panel</strong>, one tier at a time: everything a tree unit has, from accuracy and projectile speed to gains per age and the Elite’s own look. Older civs move their edits over on their own",
+        "<strong class=\"color-accent-2\">NEW:</strong> <strong>Bonus damage against buildings</strong> in the card editor: All Buildings, Standard Buildings, Stone Defenses, Walls &amp; Gates and Castles. A percentage only raises bonus damage a unit already has, so the editor now warns when there is none to raise",
+        "<strong class=\"color-accent-2\">IMPROVED:</strong> A card for villagers that fight (bonus damage, HP, armour) is a Combat card, and villager line of sight is General, not Economy",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> A tech set to cost nothing or take no time kept its price; and a line moved to a building’s second page kept its upgrades’ edits off",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> A renamed unique unit’s Elite upgrade showed the unit’s train cost in its tooltip; it shows the upgrade’s own",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> A unit wearing another look built and repaired in its old art; it uses the look’s",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> In a mod with many civs, auras from the 16th civ on were active from the Dark Age instead of waiting for their tech",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> An added unit line couldn’t be given a building to build",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> A unique tech made only of custom effects had no hotkey",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>The Krepost, Donjon, Feitoria and Caravanserai in the tech tree</strong>, and their cards move in. The Krepost stands beside your Castle and trains both unique units, with a “+” for any other. The Feitoria and Caravanserai share a villager button, so it’s one or the other",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>The Donjon replaces the tower line</strong>, as the Sicilians have it: no Watch Tower, Guard Tower or Keep, and their University upgrades go with them (Arrowslits stays). It takes the Watch Tower’s button, trains Spearmen and your unique units — from the Castle Age, the Feudal Age, or the Feudal Age a little weaker until the Castle Age — and has a “+” of its own. Clicking a tower or a tower upgrade brings the towers back",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>The Harbor in the Dock’s place</strong>, as the Malay build it after Thalassocracy: it trains the Dock’s ships, researches its techs and shoots arrows. Click the Dock to switch back",
