@@ -2548,6 +2548,7 @@ function civ(civName) {
                     if (item.add) continue;                  // a "+" box joins nothing
                     if (item.beside_of) connections.push([item.beside_of, item.id]);
                     if (item.link_id !== -1 && item.link_id !== null) {
+                        let topFound = false;
                         for (let sr = r - 1; sr >= 0; sr--) {
                             const topId = building.grid[sr][c];
                             if (topId) {
@@ -2555,9 +2556,16 @@ function civ(civName) {
                                 if ((item.link_id === top.node_id || item.link_id === top.replaces)
                                         && item.link_node_type === top.node_type)
                                     connections.push([top.id, item.id]);
+                                topFound = true;
                                 break;
                             }
                         }
+                        // Horse Collar names the Farm (BuildingTech 50), which is
+                        // never in its column: head of the column, it hangs off
+                        // the building it sits under (Mill, Settlement, Folwark),
+                        // as the Mapuche layout links it.  #209.
+                        if (!topFound && item.link_node_type === 'BuildingTech')
+                            connections.push([building.id, item.id]);
                     } else {
                         let drawToBldg = true;
                         for (let sr = r - 1; sr >= 0; sr--) {

@@ -92,6 +92,13 @@ check("Farms and the farm upgrades are off, each once",
 mine = {t.language_dll_name for t in dat.techs if t.civ == SLOT}
 check("the Khitans' three upgrades are this civ's", all(dat.techs[k].language_dll_name in mine for k in PASTURE_TECHS))
 check("not dropped as a building the builder can't grant", "Dropped" not in out.getvalue())
+copies = [t for t in dat.techs if t.civ == SLOT and t.language_dll_name in
+          {dat.techs[k].language_dll_name for k in PASTURE_TECHS}]
+check("#209: each copy is researched at the Mill and at the Settlement (button 11), as the farm upgrades are",
+      len(copies) == 3 and all(sorted((rl.location_id, rl.button_id) for rl in t.research_locations if rl.location_id >= 0)
+                               == [(68, 1), (2556, 11)] for t in copies),
+      [[(rl.location_id, rl.button_id, rl.research_time) for rl in t.research_locations] for t in copies])
+check("...at its own research time there", all(len({rl.research_time for rl in t.research_locations}) == 1 for t in copies))
 
 print("\n=== the F2 tree ===")
 game_json = Path(dat_path).parent / "CivTechTrees" / "BRITONS.json"
