@@ -47,6 +47,7 @@ _FLAG_TEXT = {
     "no_convert": "cannot be converted",
     "trample": "trample damage",
     "ignores_armor": "attack ignores armor",
+    "no_ignore_armor": "attack no longer ignores armor",
     "regen_hp": "regenerates HP",
     "bonus_dmg_resist": "resists {v}% bonus damage",
     "charge_pool": "charge attack (+{v} damage)",
@@ -96,6 +97,10 @@ def _unit_block(entry: dict | None, uu: dict) -> dict | None:
     for f in ("no_convert", "charge_pool", "defense_charge"):      # traits the pane edits
         if (edits.get("base") or {}).get(f) is not None:
             flags[f] = edits["base"][f]
+    if (entry or {}).get("ignores_armor"):                         # the unit's own (#210)
+        flags.setdefault("ignores_armor", not flags.get("no_ignore_armor"))
+    else:
+        flags.pop("no_ignore_armor", None)     # left over from a unit that had it: nothing to turn off
     traits = [t.format(v=_fmt(flags[k])).replace("damage over time", f"{flags.get('dot_kind') or 'poison'} damage")
               for k, t in _FLAG_TEXT.items() if flags.get(k)]
     up = norm_elite_upgrade(uu.get("elite_upgrade")) or (entry or {}).get("elite_upgrade")

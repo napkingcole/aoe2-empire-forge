@@ -5192,7 +5192,7 @@ def _apply_custom_bonuses(dat: DatFile, civ_index: int, civ_def: dict,
             continue
         if not steps:
             if not cost_skipped:          # already said why: one warning per card
-                _msg = _empty_card_message("Custom bonus", card)
+                _msg = _empty_card_message("Custom bonus", card, resolve)
                 print(f"  WARNING: {_msg}")
                 warnings.append(_msg)
             continue
@@ -5242,11 +5242,19 @@ def _apply_custom_bonuses(dat: DatFile, civ_index: int, civ_def: dict,
     return applied
 
 
-def _empty_card_message(what: str, card: dict) -> str:
+def _empty_card_message(what: str, card: dict, resolve=None) -> str:
     import custom_bonus
     text = custom_bonus.card_text(card)
     ids = {t.get("id") for t in card["targets"]}
     if ids <= {"unique_unit", "unique_techs"} and "unique_unit" in ids:
+        if resolve is not None and resolve("uu", None):
+            # #210: the composer can't judge "Unique unit" (it differs per civ),
+            # so a stat the unit doesn't have (a blast radius on a unit whose
+            # attack hits one target) is only found out here.
+            labels = ", ".join(dict.fromkeys(custom_bonus.ATTRS.get(e.get("attr"), {}).get("label", e.get("attr", "?"))
+                                             for e in card.get("effects") or []))
+            return (f"{what} \"{text}\" does nothing: this civ's unique unit can't take "
+                    f"{labels} — skipped.")
         return f"{what} \"{text}\" targets the unique unit, but this civ has none — skipped."
     if ids == {"unique_techs"}:
         return f"{what} \"{text}\" targets unique techs, but this civ has none — skipped."
@@ -5389,7 +5397,7 @@ def _apply_placed_cards(dat: DatFile, civ_index: int, civ_def: dict, warnings: l
                 continue
             if not cmds:
                 if not cost_skipped:
-                    _msg = _empty_card_message(f"{label} bonus", card)
+                    _msg = _empty_card_message(f"{label} bonus", card, resolve)
                     print(f"  WARNING: {_msg}")
                     warnings.append(_msg)
                 continue

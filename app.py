@@ -108,7 +108,7 @@ _DAT_COSTS_CACHE: dict[str, dict] = {}
 _UU_STATS_CACHE: dict[str, dict] = {}
 
 # Bump this when _UU_TRAITS changes so stale disk caches are automatically invalidated.
-_UU_STATS_DISK_VERSION = 8  # bumped: any soldier can be given a building (2.8.0)
+_UU_STATS_DISK_VERSION = 9  # bumped: "ignores_armor", the base unit's own (#210)
 
 def _cache_dir() -> Path:
     """Per-user, so it survives restarts: next to the code it lands in the
@@ -2263,6 +2263,12 @@ def api_builder_bonuses_catalog():
     return jsonify({"civ": civ_bonuses, "team": team_bonuses, "retired": retired})
 
 
+def _ignores_armor(u) -> bool:
+    """The unit ships ignoring armor: Combat Ability (attribute 63) bit 1, as
+    the Leitis and the Composite Bowman do (#210)."""
+    return bool(u is not None and u.type_50 and int(u.type_50.break_off_combat or 0) & 1)
+
+
 def _unit_stats_block(u, graphics=None) -> dict:
     """Extract display stats from a genieutils unit object."""
     from civ_overrides import attack_delay, unit_pop
@@ -2451,6 +2457,7 @@ def _build_all_uu_stats(dat_path: str) -> dict[int, dict]:
                 "elite":  _unit_stats_block(eu, dat.graphics) if eu else None,
                 "ranged": bu.type_50.max_range > 0,
                 "traits": _UU_TRAITS.get(km_idx, []),
+                "ignores_armor": _ignores_armor(bu),
                 "cost":   " ".join(cost_parts),
             }
         except Exception:
@@ -2474,6 +2481,7 @@ def _build_all_uu_stats(dat_path: str) -> dict[int, dict]:
                     "elite":  _unit_stats_block(eu, dat.graphics),
                     "ranged": bool(bu.type_50.max_range > 1),
                     "traits": _UU_TRAITS.get(km_idx, []),
+                    "ignores_armor": _ignores_armor(bu),
                     "cost":   cost or None,
                 }
             except Exception as e:                               # noqa: BLE001
@@ -2583,6 +2591,7 @@ def _build_all_uu_stats(dat_path: str) -> dict[int, dict]:
                 "elite":  _tier(hp_e, elite_da, elite_ma, elite_pa, spd_e, elite_bon),
                 "ranged": bool(base_range and base_range > 0),
                 "traits": _UU_TRAITS.get(km_idx, []),
+                "ignores_armor": _ignores_armor(bu),
                 "cost":   cost_str,
             }
         except Exception:
@@ -2942,6 +2951,8 @@ def _uu_catalog_entries() -> list[dict]:
             # The game unit /api/unit-preview shows for it (None: no preview).
             "preview_unit":  preview_units.get(km_idx),
             "stats":         entry_stats,
+            # The base unit ignores armor already: the trait box shows ticked (#210).
+            "ignores_armor": bool(entry_stats and entry_stats.get("ignores_armor")),
             "training_cost": entry_stats["cost"] if entry_stats else None,
             "elite_upgrade": elite_upgrades.get(km_idx) or (
                 {"cost": {r: v for r, v in zip(("food", "wood", "stone", "gold"),
