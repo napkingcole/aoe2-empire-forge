@@ -12,7 +12,7 @@
     <p class="mb-2">
       <strong>AOE2: Empire Forge</strong> is a standalone civ builder for
       <strong>Age of Empires II: Definitive Edition</strong>. Design a civilization from scratch —
-      name, architecture, tech tree, unique unit, bonuses, and unique techs — then generate a fully
+      name, architecture, tech tree, unique unit, bonuses, unique techs and a hero — then generate a fully
       playable mod, right from your browser. No Python knowledge, no manual file editing, no third-party tools required.
     </p>
     <p class="mb-0">
@@ -51,9 +51,10 @@
         <h6 class="fw-bold mb-1">Build a New Civ from Scratch <span class="badge text-bg-success ms-1" style="font-size:.7rem;">Recommended</span></h6>
         <p class="mb-0 text-muted">
           Click <strong>Build Civ</strong> in the nav and step through the wizard.
-          You'll name your civ, pick an architecture set, configure the tech tree, design a unique unit,
-          select bonuses, and set up unique technologies. Each step is self-contained and saves automatically.
-          When you're done, take the generated <code>.civbuilder.json</code> to <strong>Build Mod</strong> to generate the game file.
+          You'll name your civ and choose its look, shape the tech tree and your unique unit, pick bonuses and
+          unique technologies, and add a hero if you like. Each step is self-contained and saves automatically.
+          When you're done, click <strong>Save Civilization</strong> on the Review step and take the
+          <code>.civbuilder.json</code> to <strong>Build Mod</strong> to generate the game files.
         </p>
       </div>
     </div>
@@ -81,14 +82,14 @@
   <div class="card-body pb-2">
 
     {% set steps = [
-      ("Identity",        "Name your civ, pick its language pack, architecture set, wonder, and castle style."),
-      ("Bonuses",         "Choose your civilization bonuses from the catalog — passive stat boosts, free upgrades, economic advantages, and more."),
-      ("Team Bonus",      "Pick the bonus your civ grants to all allies."),
-      ("Tech Tree",       "Select which units, buildings, and technologies your civ can access. Regional units like Elephant Archers and Slingers can be added here too."),
-      ("Unique Unit",     "Choose a base unit from the catalog and configure its name, stats overrides, and training cost."),
-      ("Castle UT",       "Set the unique technology researched at the Castle. Pick a vanilla tech or compose one from bonus effects."),
-      ("Imperial UT",     "Set the unique technology researched at the Imperial Age Castle."),
-      ("Heroes",          "Optionally assign hero units to your civ.")
+      ("Identity",        "Name your civ and write its description, then choose its look: architecture, wonder, castle, Monastery, Monk, villagers, trade carts and the king, plus its voice and its starting scout."),
+      ("Tech Tree",       "Click nodes to choose which units, buildings and technologies your civ has, including regional ones like Elephant Archers, Slingers, Pastures and the Krepost. Click a unit to change its stats, look or what it builds; add new unit lines; move things an age earlier or later. Your unique unit is edited here too, one tier at a time."),
+      ("Civ Bonuses",     "Pick civ bonuses from the catalog, and make your own: cards from your custom bonus library, like \"Archers +1 range\" or \"Barracks heal nearby infantry\"."),
+      ("Team Bonus",      "Pick the bonus your civ gives every player on its team, from the catalog or your library."),
+      ("Castle UT",       "Set the unique technology researched at the Castle: one of the game's, or compose your own from bonus effects."),
+      ("Imperial UT",     "The same for the Imperial Age unique technology."),
+      ("Hero Unit",       "Optionally add a hero that trains at your Castle, one at a time, chosen from every hero in your game."),
+      ("Review",          "Check the whole civ: its summary, any units that had to move to a second button page, and its fully upgraded stats. Then save it, or share it.")
     ] %}
 
     {% for name, desc in steps %}
