@@ -234,6 +234,11 @@ def _run_update_check():
 # the one-time "what's new" modal. Add the newest version at the top.
 CHANGELOG: dict[str, list[str]] = {
     "2.8.0": [
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> Pastures with a Settlement: the three Pasture upgrades are researched at the Settlement too, where the farm upgrades sit, not only at the Mill (#209)",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> The tech tree draws Horse Collar’s line from the Mill, Settlement or Folwark above it (#209)",
+        "<strong class=\"color-accent-2\">BUG FIX:</strong> <strong>Attack Ignores Armor</strong> is ticked when the unit already has it: a unique unit built on the Composite Bowman or the Leitis ignored armor with the box unticked. Untick it to switch it off (#210)",
+        "<strong class=\"color-accent-2\">IMPROVED:</strong> A “Unique unit” card your unique unit can’t take, like blast radius on an archer, says so when you build, instead of saying the civ has no unique unit (#210)",
+        "<strong class=\"color-accent-2\">IMPROVED:</strong> Known Limitations and How It Works are up to date, and Patreon is in the footer",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Edit your unique unit in the tech tree’s own unit panel</strong>, one tier at a time: everything a tree unit has, from accuracy and projectile speed to gains per age and the Elite’s own look. Older civs move their edits over on their own",
         "<strong class=\"color-accent-2\">NEW:</strong> <strong>Bonus damage against buildings</strong> in the card editor: All Buildings, Standard Buildings, Stone Defenses, Walls &amp; Gates and Castles. A percentage only raises bonus damage a unit already has, so the editor now warns when there is none to raise",
         "<strong class=\"color-accent-2\">IMPROVED:</strong> A card for villagers that fight (bonus damage, HP, armour) is a Combat card, and villager line of sight is General, not Economy",
