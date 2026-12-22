@@ -72,7 +72,7 @@ Want something Empire Forge deliberately doesn't offer — villagers building ra
 
 ## Requirements
 
-- Age of Empires II: Definitive Edition installed (Steam, Microsoft Store or PC Game Pass) — Empire Forge finds your game data automatically.
+- Age of Empires II: Definitive Edition installed, from either Steam or the Microsoft Store / PC Game Pass — Empire Forge finds your game data automatically.
 - That's it. No Python, no manual file editing, no third-party service.
 
 ## Why build this instead of using KrakenMeister's?
