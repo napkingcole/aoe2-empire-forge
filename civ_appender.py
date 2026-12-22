@@ -2846,6 +2846,7 @@ def button_layout_preview(dat: DatFile, civ_def: dict, tree_techs: set[int]) -> 
 # two to page 2 like any other clash.
 HERO_CASTLE_BUTTON, HERO_CASTLE_HOTKEY = 4, 16730
 UT_CASTLE_HOTKEY, UT_IMPERIAL_HOTKEY = 18442, 18443   # S and D in the Castle
+SETTLEMENT = 2556                  # the Mapuche camp: Mill, Lumber and Mining Camp in one
 
 
 def _hero_unit_id(civ_def: dict) -> int | None:
@@ -5191,7 +5192,7 @@ def _apply_custom_bonuses(dat: DatFile, civ_index: int, civ_def: dict,
             continue
         if not steps:
             if not cost_skipped:          # already said why: one warning per card
-                _msg = _empty_card_message("Custom bonus", card)
+                _msg = _empty_card_message("Custom bonus", card, resolve)
                 print(f"  WARNING: {_msg}")
                 warnings.append(_msg)
             continue
@@ -5241,11 +5242,19 @@ def _apply_custom_bonuses(dat: DatFile, civ_index: int, civ_def: dict,
     return applied
 
 
-def _empty_card_message(what: str, card: dict) -> str:
+def _empty_card_message(what: str, card: dict, resolve=None) -> str:
     import custom_bonus
     text = custom_bonus.card_text(card)
     ids = {t.get("id") for t in card["targets"]}
     if ids <= {"unique_unit", "unique_techs"} and "unique_unit" in ids:
+        if resolve is not None and resolve("uu", None):
+            # #210: the composer can't judge "Unique unit" (it differs per civ),
+            # so a stat the unit doesn't have (a blast radius on a unit whose
+            # attack hits one target) is only found out here.
+            labels = ", ".join(dict.fromkeys(custom_bonus.ATTRS.get(e.get("attr"), {}).get("label", e.get("attr", "?"))
+                                             for e in card.get("effects") or []))
+            return (f"{what} \"{text}\" does nothing: this civ's unique unit can't take "
+                    f"{labels} — skipped.")
         return f"{what} \"{text}\" targets the unique unit, but this civ has none — skipped."
     if ids == {"unique_techs"}:
         return f"{what} \"{text}\" targets unique techs, but this civ has none — skipped."
@@ -5388,7 +5397,7 @@ def _apply_placed_cards(dat: DatFile, civ_index: int, civ_def: dict, warnings: l
                 continue
             if not cmds:
                 if not cost_skipped:
-                    _msg = _empty_card_message(f"{label} bonus", card)
+                    _msg = _empty_card_message(f"{label} bonus", card, resolve)
                     print(f"  WARNING: {_msg}")
                     warnings.append(_msg)
                 continue
@@ -7005,6 +7014,21 @@ def _create_bonus_handler(dat: DatFile, bonus_id: int, civ_index: int,
         # clone rather than the civ=53 original.
         if tech_remaps is not None:
             tech_remaps.update(seen_p)
+        # The farm upgrades are researched at the Mill OR the Settlement
+        # (building 2556, button 11); the Khitan ones only at the Mill, since
+        # no Khitan has a Settlement.  Give the copies the farm upgrade's
+        # Settlement slot, at their own research time (#209).
+        for src, farm_tid in ((_LIVESTOCK_HUSBANDRY, _HORSE_COLLAR), (_ENCLOSURES, _HEAVY_PLOW),
+                              (_GRAZING_GRASSLANDS, _CROP_ROTATION)):
+            clone = dat.techs[seen_p[src]] if src in seen_p else None
+            if clone is None or any(rl.location_id == SETTLEMENT for rl in clone.research_locations):
+                continue
+            slot = next((rl for rl in dat.techs[farm_tid].research_locations if rl.location_id == SETTLEMENT), None)
+            own = next((rl for rl in clone.research_locations if rl.location_id >= 0), None)
+            if slot is not None:
+                clone.research_locations = list(clone.research_locations) + [ResearchLocation(
+                    location_id=SETTLEMENT, research_time=own.research_time if own else slot.research_time,
+                    button_id=slot.button_id, hot_key_id=slot.hot_key_id)]
         if seen_p:
             print(f"       Pastures: {len(seen_p)} Khitan Mill upgrades allocated "
                   f"{tuple(sorted(seen_p))}")

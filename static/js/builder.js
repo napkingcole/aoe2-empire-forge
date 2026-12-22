@@ -5109,6 +5109,30 @@ function _uaSetCheck(id, val) {
   if (el) el.checked = !!val;
 }
 
+// "Attack Ignores Armor" (#210): the Composite Bowman and the Leitis ship with
+// it, so the box shows what the unit really has.  Ticked on a unit without it
+// saves ignores_armor; unticked on one with it saves no_ignore_armor (the
+// schema drops false flags, so "off" needs a key of its own); matching the
+// unit's own saves nothing.
+function _uaArmorBase() {
+  const km = draft[_uuSlot]?.km_idx;
+  return !!_uuCatalog.find(u => u.km_idx === km)?.ignores_armor;
+}
+
+function _uaArmorLoad() {
+  const flags = draft[_uuSlot]?.advanced_flags || {};
+  const show = () => _uaSetCheck("ua-ignores-armor",
+    flags.ignores_armor || (_uaArmorBase() && !flags.no_ignore_armor));
+  show();
+  if (!_uuCatalogHasStats) loadUUCatalog().then(show);
+}
+
+function _uaArmorSave(checked) {
+  const base = _uaArmorBase();
+  _uaSave("no_ignore_armor", !checked && base ? true : null);
+  _uaSave("ignores_armor", checked && !base ? true : null);
+}
+
 function _uaLoad() {
   // The first "Attack ignores armor" (key ignore_armor, retired 2026-09-18)
   // left the unit dealing 1 damage to everything.  Drop it from any saved civ
@@ -5122,7 +5146,7 @@ function _uaLoad() {
 
   _uaSetCheck("ua-no-convert",   flags.no_convert);
   _uaSetCheck("ua-trample",      flags.trample);
-  _uaSetCheck("ua-ignores-armor", flags.ignores_armor);
+  _uaArmorLoad();
 
   _uaSetCheck("ua-regen-hp", flags.regen_hp);
   document.querySelector(".ua-regen-inputs")?.classList.toggle("d-none", !flags.regen_hp);
@@ -5194,7 +5218,7 @@ function _uaSave(key, val) {
 }
 
 // Only count top-level traits (checkbox-gated), not sub-inputs like regen_amount.
-const _UA_TOP_FLAGS = new Set(["no_convert","trample","ignores_armor","regen_hp","bonus_dmg_resist","charge_pool","defense_charge",
+const _UA_TOP_FLAGS = new Set(["no_convert","trample","ignores_armor","no_ignore_armor","regen_hp","bonus_dmg_resist","charge_pool","defense_charge",
                                "dot_damage","slow_pct","aura","age_gains"]);
 // The vanilla recharge for each defensive charge: Iron Pagoda, Shrivamsha Rider.
 const _UA_DEFENSE_SECS = { melee: 40, ranged: 4 };
@@ -5262,7 +5286,7 @@ function _wireUUAdvanced() {
   document.getElementById("ua-trample")
     ?.addEventListener("change", e => _uaSave("trample", e.target.checked || null));
   document.getElementById("ua-ignores-armor")
-    ?.addEventListener("change", e => _uaSave("ignores_armor", e.target.checked || null));
+    ?.addEventListener("change", e => _uaArmorSave(e.target.checked));
   document.getElementById("ua-regen-hp")?.addEventListener("change", e => {
     _uaSave("regen_hp", e.target.checked || null);
     document.querySelector(".ua-regen-inputs")?.classList.toggle("d-none", !e.target.checked);

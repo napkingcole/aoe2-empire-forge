@@ -22,8 +22,13 @@
             touched, and switching the mod off brings it back.</li>
           <li class="mb-2"><strong>Chronicles civs can't be replaced</strong> — Achaemenids, Athenians, Spartans,
             Macedonians, Thracians and Puru only exist in the Chronicles game mode. Their bonuses that work with
-            ordinary units and techs <em>are</em> available as cards, marked with a helmet; their unique units,
-            unique techs, Policies, Doctrines and Shipyards are not.</li>
+            ordinary units and techs <em>are</em> available as cards, marked with a helmet, and their six Castle
+            units (the Immortal, Strategos and the rest) can be your unique unit. Their unique techs, Policies,
+            Doctrines and Shipyards are not available.</li>
+          <li class="mb-2"><strong>The computer player plays your civ with the replaced civ's strategy.</strong>
+            The game's AI keeps its civ-specific plans per slot, so a custom civ over the Britons gets the
+            Britons' build orders. Pastures are the exception: Empire Forge teaches the AI to build them wherever
+            your civ has them.</li>
           <li><strong>Every mod comes in two parts</strong>: a data mod (the civs themselves) and a UI mod (all the
             text on the civ selection screen). If your civs play correctly but their names, bonuses or descriptions
             look wrong, <strong>raise the UI mod's priority</strong> in the game's mod menu — even when it's the only
@@ -60,11 +65,14 @@
               <li><em>Butalmapu</em> — the discount doesn't reach your own unique unit.</li>
             </ul>
           </li>
-          <li class="mb-2"><strong>"Ignores armor" isn't possible.</strong> Units like the Leitis have it built
-            into the game engine itself, so it can't be given to another unit.</li>
+          <li class="mb-2"><strong>"Attack Ignores Armor" doesn't work against siege.</strong> The trait works
+            the way the Leitis and the Composite Bowman have it, and like theirs it still does 1 damage to a
+            ram.</li>
           <li class="mb-2"><strong>Siege Towers can't fire arrows.</strong> A Siege Tower has no ranged attack at
             all, so the Krakenmeister bonus that gave it one only changed numbers that are never used. The card is
             gone; a KM import or older civ that had it simply leaves it out.</li>
+          <li class="mb-2"><strong>An aura's range ring shows from the start</strong>, even when the aura waits for
+            a unique tech or an age. Only the ring: the effect itself waits. A fix is planned.</li>
           <li><strong>Some units overlap in the in-game tech tree viewer</strong> (F2) when two share a position —
             for example a ram over a siege elephant. This is cosmetic only; the units train normally.</li>
         </ul>
@@ -98,12 +106,19 @@
           <li class="mb-2"><strong>Villager job cards can't change HP, cost or train time.</strong> A villager
             carries its current HP across job changes, so an HP bonus that only applies while building could behave
             unpredictably; and only the base Villager is ever trained. Use the <em>All villagers</em> tile for those.</li>
-          <li class="mb-2"><strong>Techs can be made cheaper, faster or free — not stronger, yet.</strong> Cards like
-            "Forging gives +2 attack" are planned.</li>
+          <li class="mb-2"><strong>A card can make a tech cheaper, faster or free, but can't change what the tech
+            itself does.</strong> To get "Forging gives +2 attack", make the +2 attack card and set <em>Wait until
+            researched</em> to Forging: it switches on when Forging is researched.</li>
+          <li class="mb-2"><strong>Blast radius only works on units the game lets splash</strong>: siege such as
+            Mangonels and Rocket Carts, and melee units such as the Knight line (as Vendel Legacy does). Archers'
+            arrows hit one target, so the card does nothing on them yet; archers are planned.</li>
+          <li class="mb-2"><strong>No drop-off is there from the start.</strong> Nothing in the game can switch it
+            on when a tech is researched, so it can't wait for a unique tech or an age.</li>
           <li class="mb-2"><strong>A flat tech cost change only touches resources the tech already costs</strong>,
             and never takes a cost below zero.</li>
           <li><strong>"Unique unit" and "Unique techs" cards follow whichever civ uses them.</strong> A civ without a
-            unique unit or unique techs skips that card and tells you so.</li>
+            unique unit or unique techs skips that card and tells you so, and so does a unique unit that can't
+            take the card's effect (blast radius on an archer).</li>
         </ul>
       </div>
     </div>

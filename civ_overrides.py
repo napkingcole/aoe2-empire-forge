@@ -481,6 +481,13 @@ def _apply_uu_overrides(dat, slot: int, uu_info: dict | None, draft: dict,
         for u, _ in tiers:
             if u and u.type_50:
                 u.type_50.break_off_combat = int(u.type_50.break_off_combat or 0) | 1
+    # The other way (#210): a unit that ships with it (the Composite Bowman,
+    # the Leitis) keeps it unless the box is unticked, which saves
+    # "no_ignore_armor" — a separate key, as the schema drops False flags.
+    elif flags.get("no_ignore_armor"):
+        for u, _ in tiers:
+            if u and u.type_50:
+                u.type_50.break_off_combat = int(u.type_50.break_off_combat or 0) & ~1
 
     # On hit (#133): damage over time and a slow, the Liao Dao's and the White
     # Feather Guard's — a task on the unit (action 157) and Combat Ability bit

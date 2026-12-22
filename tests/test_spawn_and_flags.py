@@ -223,6 +223,27 @@ d = to_draft({"format": "empireforge_v2", "schema_version": 2, "alias": "New",
 check("the new key survives the schema doors",
       ((from_draft(d).get("unique_unit") or {}).get("advanced_flags") or {}).get("ignores_armor") is True)
 
+# #210: the Composite Bowman ships with it, so a UU built on it ignored armor
+# with the box unticked.  The box shows the unit's own now; unticked on such a
+# unit it saves no_ignore_armor, which clears the flag (and nothing else).
+for uid, elite, label in ((1800, 1802, "Composite Bowman"), (1234, 1236, "Leitis")):
+    check(f"precedent: the {label} ships with Combat Ability flag 1",
+          all(dat.civs[0].units[u].type_50.break_off_combat & 1 for u in (uid, elite)))
+    before = {u: dat.civs[13].units[u].type_50.break_off_combat for u in (uid, elite)}
+    with contextlib.redirect_stdout(io.StringIO()):
+        _apply_uu_overrides(dat, 13, {"unit_id": uid, "elite_id": elite}, civ_def([], {"no_ignore_armor": True}))
+    for u in (uid, elite):
+        t50 = dat.civs[13].units[u].type_50
+        check(f"{label} {u}: unticked clears flag 1, other flags kept",
+              t50.break_off_combat == (before[u] & ~1), f"{before[u]} -> {t50.break_off_combat}")
+d = to_draft({"format": "empireforge_v2", "schema_version": 2, "alias": "Off",
+              "unique_unit": {"km_idx": 81, "advanced_flags": {"no_ignore_armor": True}}})
+check("no_ignore_armor survives the schema doors",
+      ((from_draft(d).get("unique_unit") or {}).get("advanced_flags") or {}).get("no_ignore_armor") is True)
+import app as _app                                                  # noqa: E402
+check("the catalog reports a base unit's own flag (Composite Bowman yes, Janissary no)",
+      _app._ignores_armor(dat.civs[0].units[1800]) and not _app._ignores_armor(dat.civs[0].units[46]))
+
 # ── 4. Charge Attack is the Comitatenses charge ──────────────────────────────
 # It wrote charge_type 2 — undocumented and used by no vanilla unit — while its
 # help text cited the Comitatenses, which use type 1.  The precedent is read
@@ -260,6 +281,17 @@ for kind, uid, secs in (("melee", 1908, None), ("ranged", 1751, None), ("melee",
               and abs(cr.recharge_rate - want_rate) < 1e-4,
               f"got {(cr.charge_type, cr.charge_event, cr.max_charge, cr.recharge_rate)}, "
               f"want {(ref.charge_type, ref.charge_event, ref.max_charge, want_rate)}")
+
+# #210: a "Unique unit" card the unit can't take (a blast radius on the
+# Composite Bowman, whose arrows hit one target) said the civ had no unique unit.
+from civ_appender import _empty_card_message                     # noqa: E402
+aoe = {"targets": [{"type": "group", "id": "unique_unit"}], "text": "Fill: AOE",
+       "effects": [{"attr": "blast_radius", "op": "add", "value": 1.5}]}
+msg = _empty_card_message("Custom bonus", aoe, lambda kind, arg: {1800} if kind == "uu" else None)
+check("a UU that can't take the stat: the warning says so, naming the stat",
+      "can't take blast radius" in msg and "has none" not in msg, msg)
+msg = _empty_card_message("Custom bonus", aoe, lambda kind, arg: set())
+check("no unique unit at all: the old warning", "has none" in msg, msg)
 
 print()
 print("FAIL" if failures else "PASS", f"({failures} failure(s))")

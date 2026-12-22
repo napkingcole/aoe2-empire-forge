@@ -628,6 +628,14 @@ a:hover { color: var(--crimson-dark); }
 .nav-link:hover { color: var(--crimson) !important; }
 /* Active/highlighted nav link (Build Civ) */
 .nav-link[style*="accent-2"] { color: var(--crimson) !important; }
+.navbar .dropdown-menu {
+  background: var(--parch-light);
+  border: 1px solid #a48763;
+  font-size: inherit;
+}
+.navbar .dropdown-item { color: var(--ink-mid); }
+.navbar .dropdown-item:hover,
+.navbar .dropdown-item:focus { background: var(--crimson); color: #fff; text-decoration: none; }
 
 footer {
   background: var(--parch-mid);
