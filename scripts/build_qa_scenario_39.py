@@ -6,9 +6,11 @@
       question is plain: before Relay Shelters, does the beside group heal?
       Then research it at the Castle and watch both groups.
   QA_39_Settle (Franks slot, QA Settle): a Settlement to research the Pasture
-      upgrades at (#209); your Marksman and the Armenians' own Composite Bowman,
-      each against a Battering Ram (180 pierce armor).  Flag A sets both
-      shooting: yours should barely scratch its ram, theirs ignores the armor.
+      upgrades at (#209); your Marksman and the Armenians' own Composite Bowman
+      against frozen targets.  Round 1 used Battering Rams and both did 1: the
+      game's armor-ignore didn't show against siege.  So: a Teutonic Knight
+      (2 pierce armor) and a Huskarl (6) each.  A 4-attack arrow does 2 / 1
+      with armor respected, 4 / 4 with it ignored, 3 / 1 with half ignored.
 
 Play them like the others: Skirmish, "Custom Scenario", Data Mod "QA 3.9".
 
@@ -26,7 +28,7 @@ from qa_scenario import QAScenario                                     # noqa: E
 
 OUT = ROOT / "ignore" / "qa_39"
 CASTLE_B, BARRACKS, RANGE, STABLE, WORKSHOP, MILITIA = 82, 12, 87, 101, 49, 74
-SETTLEMENT, VILLAGER, SCOUT, RAM, COMPOSITE_BOWMAN = 2556, 83, 448, 35, 1800
+SETTLEMENT, VILLAGER, SCOUT, TKNIGHT, HUSKARL, COMPOSITE_BOWMAN = 2556, 83, 448, 25, 41, 1800
 ATTACK = 0
 
 
@@ -61,25 +63,31 @@ def settle():
     q.unit(1, SCOUT, 30, 44, caption="Scout: walk onto the flag")
     mine = q.unit(1, COMPOSITE_BOWMAN, 44, 40, caption="Your Marksman (box unticked)")
     theirs = q.unit(2, COMPOSITE_BOWMAN, 54, 40, caption="Armenians' Composite Bowman")
-    ram_a = q.unit(3, RAM, 44, 34, caption="Ram vs yours")
-    ram_b = q.unit(3, RAM, 54, 34, caption="Ram vs theirs")
-    q.freeze([ram_a, ram_b], 3)
+    targets = {}
+    for uid, name, y in ((TKNIGHT, "Teutonic Knight, 2 pierce armor", 34), (HUSKARL, "Huskarl, 6 pierce armor", 46)):
+        targets[uid] = (q.unit(3, uid, 44, y, caption=name), q.unit(3, uid, 54, y, caption=name))
+    q.freeze([u for pair in targets.values() for u in pair], 3)
     q.stance([mine], 1)
     q.stance([theirs], 2)
 
-    def shoot(t):
-        for pid, a, w in ((1, mine, ram_a), (2, theirs, ram_b)):
-            q.stance([a], pid, AttackStance.DEFENSIVE_STANCE, trigger=t)
-            t.new_effect.task_object(source_player=pid, selected_object_ids=[a.reference_id],
-                                     action_type=ATTACK, location_object_reference=w.reference_id)
-    q.plate(36, 44, "both archers shoot their ram", then=shoot)
+    def shoot(uid):
+        def then(t):
+            for pid, a, w in ((1, mine, targets[uid][0]), (2, theirs, targets[uid][1])):
+                t.new_effect.stop_object(source_player=pid, selected_object_ids=[a.reference_id])
+                q.stance([a], pid, AttackStance.DEFENSIVE_STANCE, trigger=t)
+                t.new_effect.task_object(source_player=pid, selected_object_ids=[a.reference_id],
+                                         action_type=ATTACK, location_object_reference=w.reference_id)
+        return then
+    q.plate(36, 44, "both archers shoot a Teutonic Knight", then=shoot(TKNIGHT))
+    q.plate(36, 48, "both archers shoot a Huskarl", then=shoot(HUSKARL))
     q.intro("QA 3.9: Pasture upgrades at the Settlement (#209), a Composite Bowman that respects armor (#210).", [
         "1. Select the Settlement: the three Pasture upgrades should be on it. Research them there. "
         "Also look at the F2 tech tree: where are they drawn?",
         "2. Flag A: your Marksman (Attack Ignores Armor unticked) and the Armenians' own Composite Bowman each "
-        "shoot a Battering Ram (180 pierce armor).",
-        "Yours should do about 1 damage an arrow; theirs ignores the armor and does full damage.",
-    ], teams="You and the Armenians against two frozen Teuton rams.")
+        "shoot a Teutonic Knight (2 pierce armor). Flag B: each shoots a Huskarl (6).",
+        "Damage per arrow, Knight / Huskarl: armor respected 2 / 1; ignored 4 / 4; half ignored 3 / 1. "
+        "Yours should be 2 / 1.",
+    ], teams="You and the Armenians against frozen Teuton targets.")
     return q
 
 
