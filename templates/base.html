@@ -35,16 +35,24 @@
       <a href="{{ url_for('builder_unit_library') }}" class="nav-link">Your Units</a>
       <a href="{{ url_for('civ_view') }}" class="nav-link">View Civ</a>
       <a href="{{ url_for('build_mod') }}" class="nav-link">Build Mod</a>
-      <a href="{{ url_for('how_it_works') }}" class="nav-link">How It Works</a>
-      <a href="{{ url_for('why') }}" class="nav-link">Why</a>
       {% if session.get('civs') %}
       <a href="{{ url_for('configure') }}" class="nav-link">Configure</a>
       {% endif %}
       {% if session.get('results') %}
       <a href="{{ url_for('results') }}" class="nav-link">Results</a>
       {% endif %}
-      <a href="{{ url_for('limitations') }}" class="nav-link">Known Limitations</a>
-      <a href="{{ url_for('changelog') }}" class="nav-link">Changelog</a>
+      {# The reading pages, kept out of the way of the tools. #}
+      <div class="dropdown">
+        <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown" aria-expanded="false">About</a>
+        <ul class="dropdown-menu dropdown-menu-end">
+          <li><a class="dropdown-item" href="{{ url_for('how_it_works') }}">How It Works</a></li>
+          <li><a class="dropdown-item" href="{{ url_for('why') }}">Why</a></li>
+          <li><a class="dropdown-item" href="{{ url_for('limitations') }}">Known Limitations</a></li>
+          <li><a class="dropdown-item" href="{{ url_for('changelog') }}">Changelog</a></li>
+          <li><hr class="dropdown-divider"></li>
+          <li><a class="dropdown-item" href="{{ url_for('contribute') }}">Contribute</a></li>
+        </ul>
+      </div>
       <a href="{{ url_for('reset') }}" class="nav-link text-secondary">Start Over</a>
       <span class="text-secondary">v{{ app_version }}</span>
       {% if '-' in app_version %}
