@@ -635,7 +635,7 @@ a:hover { color: var(--crimson-dark); }
 }
 .navbar .dropdown-item { color: var(--ink-mid); }
 .navbar .dropdown-item:hover,
-.navbar .dropdown-item:focus { background: var(--parch-mid); color: var(--crimson); }
+.navbar .dropdown-item:focus { background: var(--crimson); color: #fff; text-decoration: none; }
 
 footer {
   background: var(--parch-mid);
