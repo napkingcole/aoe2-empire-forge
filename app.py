@@ -13,6 +13,7 @@ Routes:
 
 import collections
 import contextlib
+import functools
 import hashlib
 import io
 import json
@@ -3698,7 +3699,22 @@ def api_builder_damage_classes():
 _ADD_OPTIONS_CACHE: dict[str, dict] = {}
 
 
+def _says_error(view):
+    """A crash answers {status: "error", error} so the page can show why (the
+    unit picker, reported stuck on "Loading units…" 2026-12-29)."""
+    @functools.wraps(view)
+    def wrapped(*a, **k):
+        try:
+            return view(*a, **k)
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            return jsonify({"status": "error", "error": f"{type(e).__name__}: {e}"}), 500
+    return wrapped
+
+
 @app.route("/api/builder/add-unit-options")
+@_says_error
 def api_builder_add_unit_options():
     """What the tree page's "+ Add Unit" offers: every unit some building
     trains (a line's base, read from the Britons template like node-info), with
@@ -3758,6 +3774,7 @@ def api_builder_retire_cards():
 
 
 @app.route("/api/builder/unit-catalog")
+@_says_error
 def api_builder_unit_catalog():
     """The tree page's unit picker: every military unit in the player's game
     (added_lines.unit_catalog), grouped, with the stats its cards show.

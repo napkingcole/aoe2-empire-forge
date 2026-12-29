@@ -40,6 +40,7 @@ TESTS: list[tuple[str, str, str]] = [
     ("editor layout (node)",            "test_editor_layout.js",        "node"),
     ("blank-civ seed tree (node)",      "test_seed_tree.js",            "node"),
     ("unit exclusivity (node)",         "test_unit_exclusivity.js",     "node"),
+    ("unit picker errors (node)",       "test_unit_picker_errors.js",   "node"),
 
     ("in-game tech tree (python)",      "test_civtechtrees.py",         "data"),
     ("civ_def formats (python)",        "test_civ_def_formats.py",      "data"),

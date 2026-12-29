@@ -5,6 +5,21 @@ Add a new entry here whenever a bug is fixed. Format: date patched, what broke, 
 
 ---
 
+## 2026-12-29 — the unit picker sat on "Loading units…" forever
+
+**Symptom:** a Discord report: "+ Add Unit" stuck on loading, in Firefox and Opera alike. The
+player's own cause isn't confirmed; with no game file the app does exactly this.
+
+**Root cause:** `loadCatalog` (inspector.js) dropped any answer but "ok" (no DAT found, or a crash
+reading it), and the picker waited for `catalog.loaded` with no way out. It had a "Point Empire Forge
+at your game" message, which that wait never let it reach.
+
+**Fix:** a failure is kept in `catalog.failed`; the picker shows it with a Try again button. Failed
+looks, suggestions and game units aren't cached, so setting the path works without a reload.
+Pinned by `tests/test_unit_picker_errors.js`.
+
+---
+
 ## 2026-09-22 — a correct DAT path looked exactly like a wrong one
 
 **Symptom:** a user's game is on `D:\SteamLibrary`, so auto-detection missed it — expected, since

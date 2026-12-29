@@ -476,19 +476,29 @@
     const AGE_NAMES = ['Dark Age', 'Feudal Age', 'Castle Age', 'Imperial Age'];
     // Every military unit in the player's game, grouped (/api/builder/unit-catalog),
     // and the AI's unit lines (roles, /api/builder/add-unit-options).
-    let catalog = { byId: {}, units: [], roles: [], loaded: false };
+    // failed: why it couldn't load ('no_dat', or the error's text); the picker says so.
+    let catalog = { byId: {}, units: [], roles: [], loaded: false, failed: null };
     const lineInfoCache = {};     // "base:role" -> /api/builder/added-line-info
     const lookCache = {};         // base -> the looks it may wear
+
+    // One of the app's unit lists.  Anything but status "ok" throws, so no
+    // caller keeps a failed answer or waits for one that won't come.
+    async function catalogJson(url) {
+        const res = await fetch(url);
+        const r = await res.json().catch(() => ({}));
+        if (r.status !== 'ok') throw new Error(r.status === 'no_dat' ? 'no_dat' : r.error || `error ${res.status}`);
+        return r;
+    }
 
     function loadCatalog() {
         if (catalog.loading) return;
         catalog.loading = true;
+        catalog.failed = null;
         Promise.all([
-            fetch('/api/builder/unit-catalog?' + datQuery().slice(1)).then(r => r.json()),
-            fetch('/api/builder/add-unit-options?building=-1' + datQuery()).then(r => r.json()),
+            catalogJson('/api/builder/unit-catalog?' + datQuery().slice(1)),
+            catalogJson('/api/builder/add-unit-options?building=-1' + datQuery()),
         ]).then(([units, opts]) => {
             catalog.loading = false;
-            if (units.status !== 'ok') return;
             catalog.units = units.units;
             for (const u of units.units) if (!u.skin) catalog.byId[u.id] = u;   // a Chronicles version shares its unit's id
             // A base saved before the catalog had it (or one it now dedupes away).
@@ -497,13 +507,27 @@
             catalog.loaded = true;
             // Labels and pictures of added lines come from here.
             if (edits.added_lines.length) window._ttRelayout?.();
-        }).catch(() => { catalog.loading = false; });
+        }).catch(e => {
+            catalog.loading = false;
+            if (!catalog.loaded) catalog.failed = e.message || 'unknown error';
+        });
+    }
+
+    // What the picker shows instead of units when they couldn't be loaded.
+    function catalogFailHtml(why, retry) {
+        const say = why === 'no_dat'
+            ? `Empire Forge can't find your game file, so it has no units to list. In step 1, set the path to
+               <code>empires2_x2_p1.dat</code>, then try again.`
+            : `Empire Forge couldn't read your game's units. Check that the app is still running, then try again.
+               <div class="text-muted mt-1">${esc(why)}</div>`;
+        return `<div class="small" role="alert" style="grid-column:1/-1">${say}
+            ${retry ? '<div class="mt-2"><button type="button" class="btn btn-sm btn-outline-secondary" id="tt-pick-retry">Try again</button></div>' : ''}</div>`;
     }
 
     function looksFor(base) {
         if (!lookCache[base]) {
-            lookCache[base] = fetch(`/api/builder/unit-catalog?look_for=${base}${datQuery()}`)
-                .then(r => r.json()).then(r => r.units || []).catch(() => []);
+            lookCache[base] = catalogJson(`/api/builder/unit-catalog?look_for=${base}${datQuery()}`)
+                .then(r => r.units || []).catch(() => { delete lookCache[base]; return []; });
         }
         return lookCache[base];
     }
@@ -517,13 +541,13 @@
     function realUnits() {
         if (realList) return realList;
         if (!realLoading) {
-            realLoading = fetch(`/api/builder/unit-catalog?real_for=all${datQuery()}`)
-                .then(r => r.json()).then(r => {
+            realLoading = catalogJson(`/api/builder/unit-catalog?real_for=all${datQuery()}`)
+                .then(r => {
                     realList = r.real || [];
                     realReps = r.replacements || [];
                     if (realList.length || realReps.length) window._ttRelayout?.();
                     return realList;
-                }).catch(() => (realList = []));
+                }).catch(() => { realLoading = null; return []; });      // asked again next time
         }
         return [];
     }
@@ -557,8 +581,8 @@
     function suggestionsFor(from, tier = false) {
         const key = `${from}${tier ? ':tier' : ''}`;
         if (!suggestCache[key]) {
-            suggestCache[key] = fetch(`/api/builder/unit-catalog?suggest_for=${from}${tier ? '&tier=1' : ''}${datQuery()}`)
-                .then(r => r.json()).then(r => r.suggested || []).catch(() => []);
+            suggestCache[key] = catalogJson(`/api/builder/unit-catalog?suggest_for=${from}${tier ? '&tier=1' : ''}${datQuery()}`)
+                .then(r => r.suggested || []).catch(() => { delete suggestCache[key]; return []; });
         }
         return suggestCache[key];
     }
@@ -1017,13 +1041,28 @@
         const search = el.querySelector('#tt-pick-search');
         const kindSel = el.querySelector('#tt-pick-kind');
         const groupsEl = el.querySelector('#tt-pick-groups');
-        grid.innerHTML = typeof _loaderHtml === 'function' ? _loaderHtml('Loading units…') : 'Loading units…';
+        const loading = text => { grid.innerHTML = typeof _loaderHtml === 'function' ? _loaderHtml(text) : text; };
+        grid.hidden = false;
+        loading('Loading units…');
         pickerModal.show();
         let picked = false;
         el.addEventListener('hidden.bs.modal', () => { if (!picked) opts.onCancel?.(); }, { once: true });
 
         let pool = opts.pool ? await opts.pool : null;
-        while (!pool && !catalog.loaded) {
+        // No looks may mean the request failed: then the catalog's did too.
+        for (let n = 1; !(pool && pool.length) && !catalog.loaded; n++) {
+            if (catalog.failed) {
+                grid.innerHTML = catalogFailHtml(catalog.failed, !opts.pool);
+                const again = await new Promise(done => {
+                    grid.querySelector('#tt-pick-retry')?.addEventListener('click', () => done(true));
+                    el.addEventListener('hidden.bs.modal', () => done(false), { once: true });
+                });
+                if (!again) return;
+                loadCatalog();
+                loading('Loading units…');
+                n = 1;
+            }
+            if (n === 30) loading('Still reading your game. The first time can take a minute…');
             await new Promise(r => setTimeout(r, 300));
             if (!el.classList.contains('show')) return;
         }
@@ -2863,7 +2902,7 @@
         // A unit's name from the picker's catalog, once loaded (a promise).
         async unitName(id) {
             if (!catalog.loaded) loadCatalog();
-            for (let i = 0; i < 100 && !catalog.loaded; i++) await new Promise(r => setTimeout(r, 300));
+            for (let i = 0; i < 100 && !catalog.loaded && !catalog.failed; i++) await new Promise(r => setTimeout(r, 300));
             return (catalog.byId[id] || {}).name || null;
         },
         buildingUpgrades: () => edits.building_upgrades,
