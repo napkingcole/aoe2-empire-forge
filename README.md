@@ -70,6 +70,10 @@ The in-app **How It Works** and **Known Limitations** pages have the full walkth
 
 Want something Empire Forge deliberately doesn't offer — villagers building rams, Outposts that explode? [docs/EXTENDING.md](docs/EXTENDING.md) shows how to add your own changes to a mod Empire Forge built, with a ready-to-run [template script](extend/post_build_template.py) and a brief for your AI code editor. It needs Python; Empire Forge itself never does.
 
+## Working on Empire Forge
+
+Want to run it from source, fix a bug or add a feature? [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, tests and releases, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) is a map of the code.
+
 ## Requirements
 
 - Age of Empires II: Definitive Edition installed, from either Steam or the Microsoft Store / PC Game Pass — Empire Forge finds your game data automatically.

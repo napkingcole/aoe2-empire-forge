@@ -20,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from civ_fixtures import base_tree  # noqa: E402
 import custom_bonus as cb                           # noqa: E402
 
 failures = 0
@@ -217,8 +218,7 @@ from civ_schema import FORMAT_KEY, to_draft                    # noqa: E402
 from civ_overrides import apply_civ_with_overrides            # noqa: E402
 from retired_cards import TREE_VERSION                          # noqa: E402
 from wizard_build import _draft_to_civ_def                      # noqa: E402
-civ_file = Path(__file__).resolve().parent.parent / "my_civs" / "19_Cannoneers.json"
-units_, buildings_, techs_ = json.loads(civ_file.read_text(encoding="utf-8"))["tree"]
+units_, buildings_, techs_ = base_tree()
 RAJPUT = {"stat": "speed", "value": 10, "affects": "camels", "range": 6}
 draft = to_draft({
     "format": FORMAT_KEY, "alias": "Auras", "tree_version": TREE_VERSION, "architecture": 2, "language": 0,

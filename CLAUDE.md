@@ -7,6 +7,21 @@ Right now, there are two phases:
 
 Currently, we are in phase 2: Empire Forge has a full UI and Flask web app.
 
+**Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**: how a civ becomes a mod, what each file does, and where to make a given change. [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, environment variables and releases.
+
+### Everyday commands
+
+```
+./venv/bin/python app.py                              # the app, on :8080 (restart it after a .py change)
+nice -n 19 ./tests/run_all.sh --quick -j 2            # everyday tests
+nice -n 19 ./tests/run_all.sh -j 2                    # the full suite, before a merge (allow 20 minutes)
+./tests/run_all.sh test_added_lines.py                # named files only
+```
+
+A new test goes in `TESTS` in `tests/run_tests.py`. `SKIP` in the results means something went unchecked. Tests never read `my_civs/` or `ignore/`; use `tests/civ_fixtures.py`.
+
+**Three build routes** write the mod: `app._run_build_job` (the Build Mod page, the one players use), `wizard_build.build_wizard_mod` and `build_all.build_mod`. They share `civ_overrides.apply_civ_with_overrides`, but each writes its own strings, so a text change must reach all three ("all three routes" below means these).
+
 ---
 
 ## Philosophy
@@ -96,7 +111,7 @@ What follows is the always-in-context summary of the most critical facts.
 
     **Castle/Imperial UT stubs are the exception to `+100000`.** `_append_unique_tech_stubs` sets `lang_help = name_sid + 21000`, not `+100000`. So a UT's four live slots are `name_sid` (name), `+1000` (research-button LABEL — keep it short), `+21000` (hover tooltip), `+150000` (F2 viewer). Two traps: `civ_result["castle_ut_desc_sid"]` **is** `name_sid+1000`, so writing tooltip text there collides with the button label (fixed 2026-09-03 in wizard_build/app); and `civ_result["castle_ut_help_sid"]` — a 60000s `UT_HELP_POOL_OFFSET` id — is **not** what `language_dll_help` points at, so writing it does nothing. `build_all.py` still writes it, deliberately, as an inert leftover.
 
-9. **`tech.civ` gating is invisible to the tech-tree effect.** A tech whose `civ` is a real civ index (not `-1`) fires only for that civ — no type=8 unlock and no absence from the type=102 disable list will make it run for anyone else. This is why the regional *second* unique units (Bolas Rider, Xianbei Raider, Grenadier, Jian Swordsman, Temple Guard, Ibirapema, War Chariot, Mounted Trebuchet, Shrivamsha, Warrior Priest, Thirisadai, Legionary, Savar) appear enabled in the tech tree but can't be trained. The fix is `_allocate_tech(dat, tid, civ_index, seen)`, which deepcopies the tech + its effect and follows the `required_techs` chain; global (`civ=-1`) prerequisites are left alone. Exposed as the `_UNLOCK_UNIT_BONUSES` cards (405-417) rather than tech-tree nodes. Primary UUs go through the KM UU path instead and are already handled.
+9. **`tech.civ` gating is invisible to the tech-tree effect.** A tech whose `civ` is a real civ index (not `-1`) fires only for that civ — no type=8 unlock and no absence from the type=102 disable list will make it run for anyone else. This is why the regional *second* unique units (Bolas Rider, Xianbei Raider, Grenadier, Jian Swordsman, Temple Guard, Ibirapema, War Chariot, Mounted Trebuchet, Shrivamsha, Warrior Priest, Thirisadai, Legionary, Savar) appear enabled in the tech tree but can't be trained. The fix is `_allocate_tech(dat, tid, civ_index, seen)`, which deepcopies the tech + its effect and follows the `required_techs` chain; global (`civ=-1`) prerequisites are left alone. Since 2.8.0 the player picks these units in the tech tree; `get_civ_bonuses` derives the `_UNLOCK_UNIT_BONUSES` entry (405-417) that builds each one, and `retired_cards.py` moves the old cards into the tree. Primary UUs go through the KM UU path instead and are already handled.
 
     **`_allocate_tech` only fixes the chain UPWARD. Anything downstream still names the original.** The copy lands at a new tech id, so a tech that listed the original as a prerequisite is unaffected and stays unsatisfiable. `_add_alt_prereq(dat, original_tid, new_tid)` is the other half: it writes the copy into a spare `required_techs` slot on every tech that named the original, leaving `required_tech_count` alone so the copy reads as one more way to satisfy the same requirement (other civs can't research a civ-gated copy, so they are unaffected). Three bonuses need it and were silently broken without it: 282 Winged Hussar and 360 Heavy Cav Archer go through the `_ALT_PREREQ_BONUSES` table; 105 "eco upgrades one age earlier" has its own path in `_apply_early_eco_shims`.
 
@@ -122,9 +137,14 @@ What follows is the always-in-context summary of the most critical facts.
 16. **The AI's per-civ logic is keyed on the slot, not the civ.** The Default AI is Promi's (`drs/gamedata_x2/PromiDE.per2` → `ai/Promisory/*`), and its civ-specific code sits in `#load-if-defined <data_name>` blocks (`BRITON-CIV`, `KHITANS-CIV`). A custom civ inherits its slot's blocks and no others: a civ with Pastures outside the Khitans' slot never built them. The fix is to patch the scripts per slot (`civ_overrides.patch_ai_pastures`) and ship them in the **UI mod** (`build_all.ai_script_files`, all three routes). Confirmed in game 2026-12-04. Grep the `.per2` files too when you look for what loads a script. See `llm/ai_scripts.md`.
 
 ### Key Files
+The full list is in `docs/ARCHITECTURE.md`. The ones most changes touch:
 - `civ_appender.py` — main dat-writing logic; bonus handlers, TT effect building, tech allocation
+- `civ_overrides.py` — `apply_civ_with_overrides` (the step every build route shares) and the player's edits: stats, looks, ages, names, hero
+- `added_lines.py` — "+ Add Unit" lines; `custom_bonus.py` — custom bonus cards; `retired_cards.py` — old cards moved into the tree
+- `civ_schema.py` — the saved civ format; a new field goes in both `from_draft` and `to_draft`
+- `app.py` — every page and API route; `static/js/builder.js` (wizard), `static/aoe2techtree/js/main.js` (tree) and `inspector.js` (its side panel)
 - `bonus_catalog.py` — bonus ID → EC list definitions
 - `bonus_catalog_raw.json` — raw bonus data sourced from KM
-- `CivTechTrees/` — per-civ JSON files (tree + bonus IDs)
+- `CivTechTrees/` — per-civ F2 tech tree JSON; **not in this repo**, read from the player's game folder beside the DAT (`dat_reader.find_civtechtrees`). The editor's own layouts are `static/aoe2techtree/data/trees/`
 - `llm/` — deep modding reference (read for details beyond this summary)
 - `llm/modding-notes.md` — extended reference from the companion custom mod project (new unit creation, hotkeys, debugging patterns, civ slot table)

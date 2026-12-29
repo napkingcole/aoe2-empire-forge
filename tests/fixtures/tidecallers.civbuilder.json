@@ -1,0 +1,324 @@
+{
+ "format": "empireforge_v2",
+ "schema_version": 2,
+ "_draftVer": 4,
+ "alias": "Tidecallers",
+ "tagline": "Naval",
+ "description": "",
+ "share_description": "Raiders from the sea: a Harbor, a Krepost, two unique units, Mule Carts and a hero.",
+ "architecture": 5,
+ "language": 0,
+ "wonder_model": -1,
+ "castle_model": -1,
+ "wonder": -1,
+ "castle": -1,
+ "emblem": "",
+ "hero_unit": {
+  "base_unit_id": 432,
+  "name": "Captain of the Tide",
+  "description": "",
+  "overrides": {},
+  "flags": {}
+ },
+ "unique_unit": {
+  "km_idx": 10,
+  "vanilla_id": null,
+  "name": "Tide Reaver",
+  "description": "Raider that heals on its own",
+  "edits": {
+   "base": {
+    "hp": 60,
+    "age_gains": {
+     "attack": 1
+    }
+   },
+   "elite": {
+    "hp": 75,
+    "age_gains": {
+     "attack": 1
+    }
+   }
+  }
+ },
+ "second_uu": {
+  "km_idx": 2,
+  "name": "",
+  "description": ""
+ },
+ "donjon_uu": null,
+ "bonuses": [
+  {
+   "id": 16,
+   "multiplier": 1
+  },
+  {
+   "id": 24,
+   "multiplier": 1
+  }
+ ],
+ "custom_bonuses": [
+  {
+   "targets": [
+    {
+     "type": "group",
+     "id": "warships"
+    }
+   ],
+   "effects": [
+    {
+     "attr": "cost",
+     "op": "mul",
+     "value": -15,
+     "resource": "all"
+    },
+    {
+     "attr": "speed",
+     "op": "mul",
+     "value": 10
+    }
+   ],
+   "text": "Warships cost -15% and move 10% faster",
+   "target": {
+    "type": "group",
+    "id": "warships"
+   },
+   "id": "tide-ships"
+  },
+  {
+   "targets": [
+    {
+     "type": "unit",
+     "id": 84,
+     "name": "Market",
+     "kind": "building"
+    }
+   ],
+   "effects": [
+    {
+     "attr": "trickle",
+     "op": "add",
+     "value": 20,
+     "resource": "gold"
+    }
+   ],
+   "text": "Markets generate 20 gold per minute",
+   "target": {
+    "type": "unit",
+    "id": 84,
+    "name": "Market",
+    "kind": "building"
+   },
+   "id": "tide-market"
+  },
+  {
+   "targets": [
+    {
+     "type": "group",
+     "id": "infantry"
+    }
+   ],
+   "effects": [
+    {
+     "attr": "attack_speed",
+     "op": "mul",
+     "value": 5
+    }
+   ],
+   "text": "Infantry +5% attack speed with 2 Relics",
+   "when": {
+    "relics": 2
+   },
+   "target": {
+    "type": "group",
+    "id": "infantry"
+   },
+   "id": "tide-relics"
+  },
+  {
+   "targets": [
+    {
+     "type": "tech",
+     "id": 67,
+     "name": "Forging"
+    },
+    {
+     "type": "tech",
+     "id": 199,
+     "name": "Fletching"
+    }
+   ],
+   "effects": [
+    {
+     "attr": "tech_cost",
+     "op": "mul",
+     "value": -20,
+     "resource": "all"
+    }
+   ],
+   "text": "Forging and Fletching cost -20%",
+   "id": "tide-forge"
+  }
+ ],
+ "team_bonuses": [
+  {
+   "id": 57,
+   "multiplier": 1
+  }
+ ],
+ "custom_team_bonuses": [],
+ "castle_ut": {
+  "mode": "vanilla",
+  "vanilla_km_idx": 3,
+  "name": "",
+  "description": "",
+  "cost": {
+   "food": 0,
+   "wood": 0,
+   "stone": 0,
+   "gold": 0
+  },
+  "time": 0,
+  "effects": [
+   {
+    "id": 3,
+    "multiplier": 1,
+    "tier": "castle"
+   }
+  ],
+  "custom_bonuses": []
+ },
+ "imperial_ut": {
+  "mode": "custom",
+  "vanilla_km_idx": null,
+  "name": "Undertow",
+  "description": "Warships +25% HP",
+  "cost": {
+   "food": 0,
+   "wood": 600,
+   "stone": 0,
+   "gold": 500
+  },
+  "time": 45,
+  "effects": [],
+  "custom_bonuses": [
+   {
+    "targets": [
+     {
+      "type": "group",
+      "id": "warships"
+     }
+    ],
+    "effects": [
+     {
+      "attr": "hp",
+      "op": "mul",
+      "value": 25
+     }
+    ],
+    "text": "",
+    "target": {
+     "type": "group",
+     "id": "warships"
+    },
+    "id": "tide-undertow"
+   }
+  ]
+ },
+ "tree": {
+  "units": [4, 6, 7, 13, 17, 21, 24, 38, 39, 74, 75, 77, 83, 93, 125, 128, 279, 280, 283, 331, 358, 359, 422, 440, 441, 442, 448, 473, 492, 527, 529, 532, 539, 542, 545, 546, 548, 550, 567, 1103, 1104, 1105, 1258, 2626, 2627, 2628],
+  "buildings": [12, 49, 50, 68, 70, 72, 79, 82, 84, 87, 101, 103, 104, 109, 117, 155, 209, 234, 235, 276, 487, 598, 621, 792, 1189, 1251, 1808],
+  "techs": [8, 12, 13, 14, 15, 17, 22, 23, 34, 35, 39, 45, 46, 47, 48, 50, 51, 54, 55, 63, 65, 67, 68, 74, 75, 76, 77, 80, 81, 82, 93, 101, 102, 103, 140, 182, 194, 199, 200, 201, 202, 203, 211, 212, 213, 215, 219, 221, 230, 231, 233, 249, 252, 278, 279, 280, 315, 316, 319, 321, 322, 374, 375, 377, 379, 380, 408, 435, 437, 438, 439, 441, 602, 608, 906, 907, 908, 909]
+ },
+ "tree_version": 3,
+ "long_range_ship": null,
+ "long_range_ship_elite": true,
+ "starting_scout": null,
+ "monk_skin": null,
+ "monastery_skin_building": null,
+ "waypoint_flag": null,
+ "trade_cart_skin": null,
+ "king_skin": null,
+ "villager_skin": null,
+ "building_ages": null,
+ "unit_edits": {
+  "17": {
+   "skin": "Japanese"
+  },
+  "74": {
+   "also_at": [87]
+  }
+ },
+ "tech_edits": {
+  "437": {
+   "cost": {
+    "food": 150,
+    "wood": 100,
+    "stone": 0,
+    "gold": 0
+   },
+   "time": 20
+  }
+ },
+ "added_lines": [
+  {
+   "id": 1,
+   "building": 87,
+   "base": 7,
+   "role": null,
+   "appearance": null,
+   "description": "Harpooner: a single, stand-alone unit",
+   "tiers": [
+    {
+     "age": 3,
+     "name": "Harpooner",
+     "edits": {
+      "hp": 50,
+      "attack": 6,
+      "range": 5.0
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "building": 12,
+   "base": 359,
+   "role": null,
+   "appearance": null,
+   "description": "",
+   "tiers": [
+    {
+     "age": 4,
+     "name": "Royal Halberdier",
+     "edits": {
+      "hp": 75
+     },
+     "upgrade": {
+      "cost": {
+       "food": 600,
+       "wood": 0,
+       "stone": 0,
+       "gold": 400
+      },
+      "time": 60
+     }
+    }
+   ],
+   "from": 359
+  }
+ ],
+ "building_upgrades": [
+  {
+   "id": "revetments",
+   "age": 2,
+   "cost": {
+    "food": 150,
+    "wood": 100
+   },
+   "time": 40
+  }
+ ],
+ "unit_overrides": [],
+ "button_moves": [],
+ "free_techs": []
+}

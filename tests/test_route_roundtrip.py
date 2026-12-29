@@ -38,6 +38,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from civ_fixtures import FIXTURES, showcase_files  # noqa: E402
+
 from dat_reader import find_game_dat, load_dat          # noqa: E402
 from civ_appender import apply_civ                      # noqa: E402
 from civ_schema import to_draft, is_empireforge         # noqa: E402
@@ -72,9 +74,10 @@ def slot_pool(dat):
 
 
 def corpus():
-    """Every saved civ file in the repo, both formats."""
+    """The fixtures, plus any civs saved on this machine (my_civs/ is gitignored)."""
     seen, out = set(), []
-    for p in (sorted(ROOT.glob("*.civbuilder.json"))
+    for p in (showcase_files() + [FIXTURES / "km_format.json"]
+              + sorted(ROOT.glob("*.civbuilder.json"))
               + sorted((ROOT / "my_civs").glob("*.json"))
               + sorted((ROOT / "civbuilder_civs").glob("*.json"))):
         if p.is_file() and p.name not in seen:

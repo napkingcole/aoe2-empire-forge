@@ -153,3 +153,15 @@ When adding a new string-writing block, give it an ownership check rather than o
 **Root cause:** unit 199 appears in the union `Building` data but has no node in `FULL.json` or in any of the 54 per-civ layouts — the editor cannot draw or toggle it. So its absence from a civ's tree array carries no intent: every civ's tree lacks it, including the 53 that should have one.
 
 **Workaround:** none currently. It is deliberately excluded from the disable sweep, because sweeping "absent from tree" would remove Fish Traps from every civ. Giving it a node in the Dock column is the real fix. Same reasoning applies to any future node-less entity — see CLAUDE.md quirk 15.
+
+---
+
+## On-Hit Effects on One Unit Share One Switch
+
+**Symptom:** Archers poison from the Castle Age (a custom card), and a Castle UT gives the unique unit, also an archer, a slow on hit. The slow works as soon as the poison does, before the tech is researched. The build warns: "... is built into the units, so it works from the start rather than once researched."
+
+**Root cause:** each on-hit effect is its own task on the unit (action 157), but one Combat Ability bit (attribute 63, value 128) switches on **all** of a unit's 157 tasks. The first card that asks for the bit gets it (`ability_bit` in `civ_appender._custom_bonus_resolver`); a later one can't ADD it again, since that would carry into the next bit. "From the start" in the warning really means "from whenever the first effect switches on".
+
+**Workaround:** none in the build. The player can give the later effect to units that have no other on-hit effect.
+
+**Possible fix, untested:** auras had the same problem (#201), solved by gating each task on a player resource (`task.enabled`), which the later tech sets to 1. Whether action 157 respects `task.enabled` needs an in-game test. Read from the DAT and our build output on 2026-12-29; the early start itself has not been watched in game.

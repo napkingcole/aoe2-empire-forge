@@ -18,13 +18,13 @@ DAT-gated.
 """
 import contextlib
 import io
-import json
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from civ_fixtures import base_tree  # noqa: E402
 failures = 0
 
 
@@ -42,9 +42,8 @@ try:
     dat_path = find_game_dat()
 except Exception:                                            # noqa: BLE001
     dat_path = None
-civ_file = ROOT / "my_civs" / "19_Cannoneers.json"
-if dat_path is None or not civ_file.exists():
-    print("  skip  no game DAT (or my_civs/19_Cannoneers.json) found")
+if dat_path is None:
+    print("  skip  no game DAT found")
     sys.exit(0)
 
 from civ_overrides import apply_civ_with_overrides  # noqa: E402
@@ -55,7 +54,7 @@ SLOT = 1
 CASTLE, DONJON, KREPOST, SETTLEMENT, BARRACKS = 82, 1665, 1251, 2556, 12
 PIKEMAN, HALBERDIER, PETARD, MAN_AT_ARMS = 358, 359, 440, 77
 MAILLOTINS, KONNIK, SERJEANT = 65, 31, 36                    # km indices
-units, buildings, techs = json.loads(civ_file.read_text(encoding="utf-8"))["tree"]
+units, buildings, techs = base_tree()
 
 
 DONJON_CARD, KREPOST_CARD = 109, 93

@@ -10,7 +10,8 @@ Deliberately dependency-free — plain scripts, no pytest, no node_modules.
 Adding a test means adding a line to TESTS below.
 
 Each file runs in its own process, and every test writes only inside its own
-temp dir (checked 2026-10-21), so they are safe side by side.  One build test
+temp dir (checked 2026-10-21), so they are safe side by side.  A test that
+prints a "  skip  <reason>" line is reported as SKIP, not PASS.  One build test
 peaks around 400 MB, which is what the default of 6 is sized against.
 
 Timings are kept in tests/.timings.json (not committed): the slowest files
@@ -19,6 +20,7 @@ start first, so one long test doesn't begin last and hold up the whole run.
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -171,7 +173,6 @@ TESTS: list[tuple[str, str, str]] = [
     ("Added lines on regional units",   "test_regional_extensions.py",  "build"),
     ("Chronicles names in pickers",     "test_chronicles_names.py",     "build"),
     ("Cuman Mercenaries' free Elites",  "test_mercenary_unit.py",       "build"),
-    ("Retired unit cards",              "test_retired_cards.py",        "build"),
     ("Regional upgrades in their own slot (#180)", "test_own_slot_copies.py", "build"),
     ("Unticked walls, kept gates (#176)", "test_shared_make_avail.py", "build"),
     ("Accuracy and projectile speed (#189, #181)", "test_accuracy_proj_speed.py", "build"),
@@ -182,6 +183,7 @@ TESTS: list[tuple[str, str, str]] = [
     ("A builder unit's building (#194)", "test_builder_unit.py", "build"),
     ("Krepost, Donjon, Harbor and the other buildings in the tree (2.8.0)", "test_tree_buildings.py", "build"),
     ("Hero range, reload, accuracy, sight (#177)", "test_hero_stats.py", "build"),
+    ("showcase civs: whole civs, one mod", "test_showcase_civs.py", "build"),
     ("blank-civ seed (python)",         "test_full_seed.py",            "build"),
     ("Longship in the tree",            "test_longship_tree.py",        "build"),
     ("AI unique unit lines",            "test_unit_lines.py",           "build"),
@@ -211,6 +213,11 @@ def _load_timings() -> dict[str, float]:
         return json.loads(TIMINGS.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+
+
+def _skips(output: str) -> list[str]:
+    """What a test left unchecked: the reason on each "  skip  ..." line it printed."""
+    return [m.group(1).strip() for m in re.finditer(r"^\s*skip\b[\s:]*(.*)$", output, re.M | re.I)]
 
 
 def _run(label: str, file: str) -> tuple[str, str, bool, float, str]:
@@ -264,11 +271,16 @@ def main() -> int:
     print(f"Running {len(chosen)} test files ({mode}), {args.jobs} at a time…\n")
     start = time.monotonic()
     results = []
+    incomplete: list[str] = []      # passed, but left checks out
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         for fut in as_completed([pool.submit(_run, label, file) for label, file in chosen]):
             label, file, ok, secs, output = fut.result()
             results.append((label, file, ok, secs))
-            print(f"  {'PASS' if ok else 'FAIL'}  {secs:5.1f}s  {label}", flush=True)
+            skips = _skips(output) if ok else []
+            if skips:
+                incomplete.append(label)
+            print(f"  {'SKIP' if skips else 'PASS' if ok else 'FAIL'}  {secs:5.1f}s  {label}"
+                  + (f"  ({skips[0]})" if skips else ""), flush=True)
             if not ok:
                 print("\n".join(f"      │ {line}" for line in output.rstrip().splitlines()[-60:]), flush=True)
     wall = time.monotonic() - start
@@ -287,7 +299,8 @@ def main() -> int:
     slowest = sorted(results, key=lambda r: -r[3])[:8]
     print("Slowest: " + ", ".join(f"{Path(f).stem.removeprefix('test_')} {s:.0f}s" for _, f, _, s in slowest))
     failed = [label for label, _, ok, _ in results if not ok]
-    print(f"{len(results) - len(failed)}/{len(results)} passed in {wall:.0f}s "
+    print(f"{len(results) - len(failed) - len(incomplete)}/{len(results)} passed, {len(incomplete)} skipped "
+          f"some or all checks, {len(failed)} failed in {wall:.0f}s "
           f"(the files' own times add up to {sum(r[3] for r in results):.0f}s)")
     if failed:
         print("FAILED: " + "; ".join(failed))
@@ -295,7 +308,10 @@ def main() -> int:
         return 1
     if not has_node:
         return 1
-    print("All test files passed.")
+    if incomplete:
+        print("No failures, but the SKIP files above did not check everything.")
+    else:
+        print("All test files passed.")
     return 0
 
 

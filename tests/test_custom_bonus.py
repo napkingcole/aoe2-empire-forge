@@ -292,9 +292,12 @@ with tempfile.TemporaryDirectory() as tmp:
           [x["name"] for x in cat["units"] + cat["buildings"] if not x["icon"]])
     check("every group and job tile has art",
           all(x["icon"] for x in cat["groups"] + cat["jobs"]))
-    check("Harbor has no tile of its own — the Dock tile reaches it",
-          not any(b["id"] in cb.PICKER_HIDDEN_BUILDINGS for b in cat["buildings"])
-          and any(b["id"] == 45 for b in cat["buildings"]))
+    if len(cat["buildings"]) > 1:          # one is ours, named without the game
+        check("Harbor has no tile of its own — the Dock tile reaches it",
+              not any(b["id"] in cb.PICKER_HIDDEN_BUILDINGS for b in cat["buildings"])
+              and any(b["id"] == 45 for b in cat["buildings"]))
+    else:
+        print("  skip  no game found — the building tiles are named from its strings")
     check("units carry a picker category",
           {u["category"] for u in cat["units"]} <= {c["id"] for c in cat["unit_categories"]})
     check("the library page renders", client.get("/builder/custom-bonuses").status_code == 200)

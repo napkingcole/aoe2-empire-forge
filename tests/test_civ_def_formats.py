@@ -29,6 +29,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from civ_fixtures import FIXTURES  # noqa: E402
+
 from civ_appender import (  # noqa: E402
     _tree_unit_ids, get_civ_bonuses, get_team_bonuses, get_ut_entries, _apply_unit_replacements,
     get_km_uu_index, _UNLOCK_UNIT_BONUSES,
@@ -143,10 +145,11 @@ for label, units in (("with an unlock unit", [PLAIN_UNIT, UNLOCK_UNIT]),
 
 print("\n=== Saved civ files sweep ===")
 CORPUS = sorted(
-    p for p in list(ROOT.glob("*.civbuilder.json"))
+    p for p in list(FIXTURES.glob("*.json"))
+      + list(ROOT.glob("*.civbuilder.json"))
       + list((ROOT / "my_civs").glob("*.json"))
       + list((ROOT / "civbuilder_civs").glob("*.json"))
-    if p.is_file()
+    if p.is_file() and p.name != "base_tree.json"       # a bare tree, not a civ
 )
 check("corpus is non-empty", CORPUS, "no saved civ files found to sweep")
 

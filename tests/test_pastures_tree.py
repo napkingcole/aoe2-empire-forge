@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from civ_fixtures import base_tree  # noqa: E402
 from civ_appender import UNSUPPORTED_UNIQUE_BUILDINGS, get_civ_bonuses    # noqa: E402
 from civ_schema import FORMAT_KEY, to_draft                               # noqa: E402
 from retired_cards import TREE_VERSION, retire_cards                      # noqa: E402
@@ -61,16 +62,15 @@ check("no tree: the card stays (the slot's own tree, and the card builds it)",
 from dat_reader import find_game_dat, load_dat              # noqa: E402
 
 dat_path = find_game_dat()
-civ_file = ROOT / "my_civs" / "19_Cannoneers.json"
-if dat_path is None or not civ_file.exists():
-    print("  skip  no game DAT (or my_civs/19_Cannoneers.json) found")
+if dat_path is None:
+    print("  skip  no game DAT found")
     sys.exit(1 if failures else 0)
 from build_civ import _patch_per_civ_techtree               # noqa: E402
 from civ_overrides import apply_civ_with_overrides          # noqa: E402
 from wizard_build import _draft_to_civ_def                    # noqa: E402
 
 SLOT = 1
-units, buildings, techs = json.loads(civ_file.read_text(encoding="utf-8"))["tree"]
+units, buildings, techs = base_tree()
 draft = to_draft({
     "format": FORMAT_KEY, "alias": "Herders", "tree_version": TREE_VERSION, "architecture": 2, "language": 0,
     "bonuses": [], "team_bonuses": [], "custom_bonuses": [], "unique_unit": {"km_idx": 11},

@@ -1,13 +1,43 @@
 # Tests
 
 ```
-./tests/run_all.sh
+./tests/run_all.sh --quick                  # data checks, one build, and any test files you changed
+./tests/run_all.sh test_added_lines.py      # just the files named
+./tests/run_all.sh -j 2                     # everything, two at a time (the default is six)
 ```
 
-Dependency-free on purpose: plain scripts, no pytest, no `node_modules`. The
-Python side needs the project venv (for `genieutils`); the runner picks it up
-automatically. Adding a test means dropping a file in here and adding a `run`
-line to `run_all.sh`.
+Plain scripts, with no pytest and no `node_modules`. The Python side needs the
+project venv (for `genieutils`), which the runner picks up by itself; three
+tests of the editor's JavaScript need Node. `SKIP_SMOKE=1` leaves out the tests
+that build a civ, and `ROUNDTRIP=1` adds the build-route comparison.
+
+**Most tests need the game.** They read the player's own files, found as the app
+finds them, or set with `EMPIREFORGE_DAT`. Without a game they skip.
+
+| Result | Means |
+|---|---|
+| `PASS` | Every check ran and passed |
+| `SKIP` | Nothing failed, but the test printed a `  skip  <reason>` line: some or all of its checks didn't run |
+| `FAIL` | A check failed; its output follows |
+
+## Adding a test
+
+1. Write `tests/test_<name>.py`: a script that prints a line per check and exits 1 if any failed. Copy a short one, such as `test_builder_unit.py`.
+2. Add it to `TESTS` in `run_tests.py`, as `data` (seconds, builds nothing) or `build`. A file that isn't listed never runs.
+3. If it can't run without something, print `  skip  <reason>` rather than failing.
+4. For a bug fix, check that the test fails on the old code.
+
+### The civs tests build
+
+`civ_fixtures.py` hands them out from `fixtures/`:
+
+- **`base_tree()`**: a plain tech tree, for a test that builds its own small draft. It holds every node more than half the game's civs have. A test that needs something rarer names it: `base_tree(PALADIN)`.
+- **`showcase()`**: three whole civs using the newer features together: *Fenwardens* (poison, Settlement, Pastures), *Hearthguard* (a new unit line, auras, Folwark) and *Tidecallers* (Harbor, Krepost, two unique units, a hero). `test_showcase_civs.py` builds them into one mod. They are ordinary saved civs, so they open in the app too.
+- **`km_civ()`**: a civ in KrakenMeister's list format.
+
+Don't read `my_civs/` or `ignore/` in a new test. Both are gitignored, so the
+test would only check anything on one computer. (Two older tests use extra game
+files kept in `ignore/`, and skip without them.)
 
 ### Before a release only: Windows-style file encoding
 
@@ -63,7 +93,10 @@ accessors in `civ_appender` are the entire compatibility layer between them. A
 reader written against one shape works fine until someone builds from the other,
 which is a release boundary, not a code path you stumble into locally.
 
-## What each file covers
+## Three of them in detail
+
+Every test file opens with a comment saying what it covers. These three are the
+ones whose design needs more room.
 
 **`test_editor_layout.js`** — loads `static/aoe2techtree/js/main.js` into Node
 with the browser globals stubbed, then calls its transforms directly.
@@ -80,8 +113,8 @@ The core invariant in both sweeps: **no node is lost, duplicated, or left
 pointing at a column that disagrees about owning it**, and every item in
 `units_techs` has exactly one grid cell.
 
-**`test_civtechtrees.py`** — runs `build_civ._apply_regional_camp_swaps` over all
-59 files in `CivTechTrees/` x 5 combinations. Same invariant, plus: every
+**`test_civtechtrees.py`** — runs `build_civ._apply_regional_camp_swaps` over every
+file in the game's `CivTechTrees/` folder x 5 combinations. Same invariant, plus: every
 building that ends up owning a tech has to actually exist as a node in the file.
 
 **`test_civ_def_formats.py`** — the format-agnostic accessors in `civ_appender`
@@ -91,10 +124,10 @@ building that ends up owning a tech has to actually exist as a node in the file.
 - Writes one civ twice, wizard and KM, and asserts all six accessors return the
   same thing. Anything that reads civ_def directly instead of through these will
   drift out from under this check, which is the point.
-- Sweeps the 15 saved civ files committed to the repo (`*.civbuilder.json`,
-  `my_civs/`, `civbuilder_civs/`) through every accessor, and asserts the corpus
-  still contains both shapes — a fixture set that quietly becomes all-wizard
-  stops testing the split.
+- Sweeps the saved civ files (`fixtures/`, `*.civbuilder.json`,
+  `civbuilder_civs/`, and `my_civs/` where there is one) through every accessor,
+  and asserts the corpus still contains both shapes — a fixture set that quietly
+  becomes all-wizard stops testing the split.
 - Malformed input degrades rather than crashes: absent / `null` / empty / wrongly
   typed `tree` and `bonuses`. These accessors sit on every read path and their
   input arrives from user uploads and hand edits.
@@ -109,7 +142,6 @@ value, so the `len()` on the next line raised.
 
 ## Notes
 
-- No test touches the DAT, so they all run in about a second.
 - `test_civtechtrees.py` prints a `note` line for three known-dead entries in
   `_OPT_IN_UNIT_NODE_SOURCES` (1133, 1371, 1302). Those are reported rather than
   asserted — see the comment there for why they never resolve.

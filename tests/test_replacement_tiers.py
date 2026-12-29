@@ -13,13 +13,13 @@ Armenians' own bonus does.  DAT-gated.
 """
 import contextlib
 import io
-import json
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from civ_fixtures import base_tree  # noqa: E402
 failures = 0
 
 
@@ -59,9 +59,8 @@ try:
     dat_path = find_game_dat()
 except Exception:                                            # noqa: BLE001
     dat_path = None
-civ_file = ROOT / "my_civs" / "19_Cannoneers.json"
-if dat_path is None or not civ_file.exists():
-    print("  skip  no game DAT (or my_civs/19_Cannoneers.json) found")
+if dat_path is None:
+    print("  skip  no game DAT found")
     print("\nPASS" if not failures else "\nFAIL", f"({failures} failure(s))")
     sys.exit(1 if failures else 0)
 
@@ -71,7 +70,7 @@ from wizard_build import _draft_to_civ_def  # noqa: E402
 
 print("=== build ===")
 SLOT = 1
-units, buildings, techs = json.loads(civ_file.read_text(encoding="utf-8"))["tree"]
+units, buildings, techs = base_tree(PALADIN)
 draft = {
     "alias": "Pikes", "architecture": 2, "language": 0, "bonuses": [], "team_bonuses": [],
     "unique_unit": {"km_idx": 11},
