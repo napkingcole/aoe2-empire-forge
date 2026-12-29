@@ -171,6 +171,9 @@ with tempfile.TemporaryDirectory() as tmp:
             if n.endswith(".zip"):
                 with zipfile.ZipFile(io.BytesIO(z.read(n))) as inner:
                     parts.update({m: inner.read(m) for m in inner.namelist()})
+        report = z.read("showcase-build-report.txt").decode("utf-8")
+    check("the build report names every civ and the one it replaces",
+          all(f"{a} (replaces {REPLACES[a]})" in report for a in CIVS), report)
     dat_name = next((n for n in parts if n.endswith("empires2_x2_p1.dat")), None)
     check("it holds a DAT", dat_name is not None, sorted(parts)[:10])
     (tmp / "empires2_x2_p1.dat").write_bytes(parts[dat_name])

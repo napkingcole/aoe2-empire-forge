@@ -124,8 +124,10 @@
 </div>
 {% endfor %}
 
+{% if report %}{% include "_build_report.html" %}{% endif %}
+
 {% if has_download %}
-<div class="d-grid mt-2">
+<div class="d-grid mt-3">
   <a href="{{ url_for('download') }}" class="btn btn-success btn-lg">
     <i class="fa-solid fa-download"></i> Download {{ out_name }}
   </a>
@@ -150,10 +152,11 @@
       You must install <em>both</em> as separate mods — the game needs each one active at the same time.
     </p>
     <ol class="small mb-3">
-      <li class="mb-1">Unzip <strong>{{ out_name }}</strong> — you'll find two files inside:
+      <li class="mb-1">Unzip <strong>{{ out_name }}</strong> — you'll find these files inside:
         <ul class="mt-1">
           <li><code>{{ out_name | replace('.zip', '') }}-data.zip</code> — modified game data (DAT, tech trees)</li>
           <li><code>{{ out_name | replace('.zip', '') }}-ui.zip</code> — civ names, icons, AI stubs</li>
+          <li><code>{{ out_name | replace('.zip', '') }}-build-report.txt</code> — versions and warnings, for when you ask for help. Don't install this one.</li>
         </ul>
       </li>
       <li class="mb-1">Unzip both of these to your local mods folder - usually located in <code>C:\Users\yourname\Games\Age of Empires 2 DE\12345678\mods\local</code>, where '12345678' is the folder for profile. You may have to test. <br/>

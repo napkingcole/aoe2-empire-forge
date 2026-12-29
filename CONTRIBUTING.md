@@ -2,7 +2,7 @@
 
 How to run Empire Forge from source, test a change and make a release. Players don't need any of this: see the [README](README.md) for the download.
 
-Found a bug instead? [Open an issue](https://github.com/napkingcole/aoe2-empire-forge/issues) and attach your `.civbuilder.json`. Most bugs are found by building the reporter's own civ.
+Found a bug instead? [Open an issue](https://github.com/napkingcole/aoe2-empire-forge/issues) and attach your `.civbuilder.json` with the build report (**Copy report** on the results page, or `-build-report.txt` in the mod zip). Most bugs are found by building the reporter's own civ.
 
 ## Set up
 

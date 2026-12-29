@@ -32,6 +32,7 @@ from pathlib import Path
 from dat_reader import find_game_dat, load_dat, dat_info
 import custom_bonus
 from voice_source import voice_clips
+import build_report
 from version import __version__ as _APP_VERSION
 from civ_schema import is_civbuilder_v1, is_empireforge, to_draft as _schema_to_draft
 from civ_overrides import apply_civ_with_overrides
@@ -813,6 +814,7 @@ def build_mod(config_path: Path, dat_path: Path, out_path: Path) -> None:
     # (vanilla-first, custom-last) did not — even with no duplicate IDs.
 
     lang_assignments: list[tuple[int, int]] = []
+    report_civs: list[dict] = []        # build_report.civ_entry, one per civ
 
     for entry in civ_defs:
         json_path    = Path(entry["json"])
@@ -820,6 +822,8 @@ def build_mod(config_path: Path, dat_path: Path, out_path: Path) -> None:
 
         if not json_path.exists():
             print(f"  ERROR: {json_path} not found — skipping")
+            report_civs.append(build_report.civ_entry(
+                json_path.stem, replace_name, file=json_path.name, error="file not found"))
             continue
 
         raw     = json.loads(json_path.read_text(encoding="utf-8"))
@@ -833,6 +837,8 @@ def build_mod(config_path: Path, dat_path: Path, out_path: Path) -> None:
         slot = _find_civ_slot(dat, replace_name)
         if slot is None:
             print(f"  ERROR: No civ named {replace_name!r} in DAT — skipping {alias!r}")
+            report_civs.append(build_report.civ_entry(
+                alias, replace_name, file=json_path.name, error="that civ isn't in the game data"))
             continue
 
         ui_civ_name = dat.civs[slot].name
@@ -843,12 +849,18 @@ def build_mod(config_path: Path, dat_path: Path, out_path: Path) -> None:
             print(f"  ERROR: no civ-picker name string id for {replace_name!r} "
                   f"(DAT name {ui_civ_name!r}, slot {slot}) — is civilizations.json "
                   f"missing beside the DAT? Skipping {alias!r}.")
+            report_civs.append(build_report.civ_entry(
+                alias, replace_name, file=json_path.name, error="no civ-picker name for that civ"))
             continue
 
         print(f"\n  [{slot}] {replace_name!r} → {alias!r}  (string ID {name_sid})")
 
         # Apply civ to DAT (modifies dat in place).
-        civ_result, uu_info = apply_civ_with_overrides(dat, civ_def, slot)
+        with build_report.capture() as civ_log:
+            civ_result, uu_info = apply_civ_with_overrides(dat, civ_def, slot)
+        report_civs.append(build_report.civ_entry(
+            alias, replace_name, civ_result, log=civ_log.getvalue(), file=json_path.name,
+            saved=raw.get("saved_with")))
         lang_assignments.append((civ_result["civ_index"], civ_result["lang_val"]))
 
         # Resolve UT names from bonus IDs.
@@ -1228,26 +1240,29 @@ def build_mod(config_path: Path, dat_path: Path, out_path: Path) -> None:
         if lines
     }
 
-    # civilizations.json and unitlines.json, patched for the replaced civs.
-    dat_jsons = dat_json_files(dat_path, civs_overrides, per_civ_tt)
+    with build_report.capture() as pack_log:
+        # civilizations.json and unitlines.json, patched for the replaced civs.
+        dat_jsons = dat_json_files(dat_path, civs_overrides, per_civ_tt)
 
-    # Batch language/voice assignment using KM's 3-phase algorithm.
-    print("\nAssigning languages (KM 3-phase)…")
-    assign_all_languages(dat, lang_assignments)
+        # Batch language/voice assignment using KM's 3-phase algorithm.
+        print("\nAssigning languages (KM 3-phase)…")
+        assign_all_languages(dat, lang_assignments)
 
-    print(f"\nBuilding combined mod zip → {out_path}")
-    prefix = config.get("prefix", mod_name.lower().replace(" ", "_"))
-    data_zip = _build_combined_data_zip(dat, button_pngs, per_civ_tt, mod_name=mod_name,
-                                         dat_jsons=dat_jsons)
-    unique_lang_values = {lang_val for _, lang_val in lang_assignments}
-    ai_stubs.update(ai_script_files(dat_path, civs_overrides))       # the game's AI, patched (Pastures)
-    ui_zip   = _build_combined_ui_zip(ai_stubs, button_pngs, combined_strings, mod_name=mod_name,
-                                      lang_values=unique_lang_values, dat_path=dat_path,
-                                      icon_ids={ov.get("icon_id") for ov in civs_overrides.values()})
+        print(f"\nBuilding combined mod zip → {out_path}")
+        prefix = config.get("prefix", mod_name.lower().replace(" ", "_"))
+        data_zip = _build_combined_data_zip(dat, button_pngs, per_civ_tt, mod_name=mod_name,
+                                             dat_jsons=dat_jsons)
+        unique_lang_values = {lang_val for _, lang_val in lang_assignments}
+        ai_stubs.update(ai_script_files(dat_path, civs_overrides))       # the game's AI, patched (Pastures)
+        ui_zip   = _build_combined_ui_zip(ai_stubs, button_pngs, combined_strings, mod_name=mod_name,
+                                          lang_values=unique_lang_values, dat_path=dat_path,
+                                          icon_ids={ov.get("icon_id") for ov in civs_overrides.values()})
 
     with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as outer:
         outer.writestr(f"{prefix}-data.zip", data_zip)
         outer.writestr(f"{prefix}-ui.zip",   ui_zip)
+        outer.writestr(f"{prefix}-build-report.txt", build_report.make_report(
+            mod_name, dat_path, report_civs, log=pack_log.getvalue()))
 
     size_mb = out_path.stat().st_size / 1024 / 1024
     print(f"  → {out_path}  ({size_mb:.1f} MB)")

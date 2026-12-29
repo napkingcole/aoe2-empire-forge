@@ -11,6 +11,7 @@ import re
 import zipfile
 from pathlib import Path
 
+import build_report
 from build_all import (
     _kv_text, hero_string_lines, civ_tip_lines, civ_description, drop_unavailable, age_move_texts,
     ut_name_and_desc, ut_selection_text, ut_research_label,
@@ -179,6 +180,7 @@ def build_wizard_mod(draft: dict, dat_path: str, replace_civ: str) -> bytes:
     Returns the outer zip bytes containing two inner zips:
         {prefix}-data.zip  — DAT + CivTechTrees + civilizations.json
         {prefix}-ui.zip    — language strings + emblems + voice files + AI stubs
+    and {prefix}-build-report.txt (build_report.py).
     """
     civ_def  = _draft_to_civ_def(draft)
     alias    = civ_def["alias"]
@@ -202,7 +204,8 @@ def build_wizard_mod(draft: dict, dat_path: str, replace_civ: str) -> bytes:
 
     # ── Apply civ to DAT ────────────────────────────────────────────────────
     # UT costs, UU stat overrides and the hero read the draft itself.
-    civ_result, uu_info = apply_civ_with_overrides(dat, civ_def, slot, draft)
+    with build_report.capture() as civ_log:
+        civ_result, uu_info = apply_civ_with_overrides(dat, civ_def, slot, draft)
     print(f"       UU overrides: uu_info={uu_info}", flush=True)
 
     # ── Language (voice) assignment ─────────────────────────────────────────
@@ -556,4 +559,7 @@ def build_wizard_mod(draft: dict, dat_path: str, replace_civ: str) -> bytes:
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as outer:
         outer.writestr(f"{prefix}-data.zip", data_zip)
         outer.writestr(f"{prefix}-ui.zip",   ui_zip)
+        outer.writestr(f"{prefix}-build-report.txt", build_report.make_report(
+            mod_name, dat_path, [build_report.civ_entry(alias, replace_civ, civ_result,
+                                                        log=civ_log.getvalue())]))
     return buf.getvalue()

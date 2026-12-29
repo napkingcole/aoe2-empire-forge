@@ -5,6 +5,19 @@ Add a new entry here whenever a bug is fixed. Format: date patched, what broke, 
 
 ---
 
+## 2026-12-29 — one civ that couldn't be built stopped the whole mod
+
+**Symptom:** found by reading, not reported. On the Build Mod page, a civ whose uploaded file was
+missing, or whose vanilla civ wasn't in the DAT, was meant to show an error card while the others
+built. The whole build failed with `'civ_index'` instead.
+
+**Root cause:** `_run_build_job` read `civ_index` and `lang_val` from every result, and a civ that
+failed has only its error.
+
+**Fix:** the voice pass skips civs with an error. Pinned by `tests/test_build_report.py`.
+
+---
+
 ## 2026-09-22 — a correct DAT path looked exactly like a wrong one
 
 **Symptom:** a user's game is on `D:\SteamLibrary`, so auto-detection missed it — expected, since
