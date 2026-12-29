@@ -59,6 +59,9 @@ CIV_DEF = {
 }
 
 print("=== audit fixes, end to end ===")
+if find_game_dat() is None:
+    print("  skip  no game DAT found")
+    sys.exit(0)
 dat = load_dat(find_game_dat())
 n_techs_before = len(dat.techs)
 apply_civ(dat, CIV_DEF, target_slot=1)

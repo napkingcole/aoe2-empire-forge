@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from civ_fixtures import base_tree  # noqa: E402
 failures = 0
 
 
@@ -43,9 +44,8 @@ try:
     dat_path = find_game_dat()
 except Exception:                                            # noqa: BLE001
     dat_path = None
-civ_file = ROOT / "my_civs" / "19_Cannoneers.json"
-if dat_path is None or not civ_file.exists():
-    print("  skip  no game DAT (or my_civs/19_Cannoneers.json) found")
+if dat_path is None:
+    print("  skip  no game DAT found")
     print("\nPASS" if not failures else "\nFAIL", f"({failures} failure(s))")
     sys.exit(1 if failures else 0)
 
@@ -56,7 +56,7 @@ SLOT = 1
 GENITOUR, ELITE_GENITOUR, CONDOTTIERO = 1010, 1012, 882
 MISSIONARY, TURTLE, CARAVEL, FLAMING_CAMEL = 775, 831, 1004, 1263
 IMMORTAL, ELITE_IMMORTAL = 2101, 2102
-units, buildings, techs = json.loads(civ_file.read_text(encoding="utf-8"))["tree"]
+units, buildings, techs = base_tree()
 draft = {
     # Picked in today's tree, not left over from the old full seed (retired_cards.TREE_VERSION).
     "tree_version": 2,

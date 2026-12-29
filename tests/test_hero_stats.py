@@ -7,13 +7,13 @@ displayed range and reload both.  DAT-gated.
 """
 import contextlib
 import io
-import json
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from civ_fixtures import base_tree  # noqa: E402
 failures = 0
 
 
@@ -29,9 +29,8 @@ def check(label, cond, extra=""):
 from dat_reader import find_game_dat, load_dat              # noqa: E402
 
 dat_path = find_game_dat()
-civ_file = ROOT / "my_civs" / "19_Cannoneers.json"
-if dat_path is None or not civ_file.exists():
-    print("  skip  no game DAT (or my_civs/19_Cannoneers.json) found")
+if dat_path is None:
+    print("  skip  no game DAT found")
     sys.exit(0)
 
 import heroes                                                # noqa: E402
@@ -46,7 +45,7 @@ import app                                                    # noqa: E402
 cat = heroes.hero_catalog(dat, app._unit_stats_block, lambda u: names.get(u.language_dll_name))
 G = dat.civs[0].units
 hero = next(h["id"] for h in cat if G[h["id"]].type_50 is not None and G[h["id"]].type_50.max_range > 2)
-units, buildings, techs = json.loads(civ_file.read_text(encoding="utf-8"))["tree"]
+units, buildings, techs = base_tree()
 draft = {"alias": "Heroic", "architecture": 2, "language": 0, "bonuses": [], "team_bonuses": [],
          "unique_unit": {"km_idx": 11},
          "castle_ut": {"mode": "vanilla", "effects": [{"id": 3, "multiplier": 1}]},

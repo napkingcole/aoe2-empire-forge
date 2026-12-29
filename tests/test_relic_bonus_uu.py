@@ -31,6 +31,9 @@ def check(label, ok, detail=""):
 MANGUDAI, ELITE_MANGUDAI, LEITIS, ELITE_LEITIS = 11, 561, 1234, 1236
 PIERCE, MELEE = 3, 4
 
+if find_game_dat() is None:
+    print("  skip  no game DAT found")
+    sys.exit(0)
 dat = load_dat(find_game_dat())
 n_before = len(dat.techs)
 apply_civ(dat, {"alias": "RelicProbe", "bonuses": [{"id": 102, "multiplier": 1}],

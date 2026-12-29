@@ -20,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from civ_fixtures import base_tree  # noqa: E402
 failures = 0
 
 
@@ -37,9 +38,8 @@ try:
     dat_path = find_game_dat()
 except Exception:                                            # noqa: BLE001
     dat_path = None
-civ_file = ROOT / "my_civs" / "19_Cannoneers.json"
-if dat_path is None or not civ_file.exists():
-    print("  skip  no game DAT (or my_civs/19_Cannoneers.json) found")
+if dat_path is None:
+    print("  skip  no game DAT found")
     sys.exit(0)
 
 from civ_overrides import apply_civ_with_overrides, enabling_tech  # noqa: E402
@@ -49,7 +49,7 @@ from wizard_build import _draft_to_civ_def  # noqa: E402
 SLOT = 1
 WORKSHOP, UNIVERSITY, MONASTERY = 49, 209, 104
 FEUDAL = 101
-units, buildings, techs = json.loads(civ_file.read_text(encoding="utf-8"))["tree"]
+units, buildings, techs = base_tree()
 dat = load_dat(str(dat_path))
 draft = {"tree_version": TREE_VERSION, "alias": "Early", "architecture": 2, "language": 0,
          "bonuses": [], "team_bonuses": [], "unique_unit": {"km_idx": 2},

@@ -1,0 +1,281 @@
+{
+ "format": "empireforge_v2",
+ "schema_version": 2,
+ "_draftVer": 4,
+ "alias": "Hearthguard",
+ "tagline": "Infantry",
+ "description": "",
+ "share_description": "Infantry that fights in formation: a new Barracks line, healing auras, Folwarks for the fields.",
+ "architecture": 1,
+ "language": 0,
+ "wonder_model": -1,
+ "castle_model": -1,
+ "wonder": -1,
+ "castle": -1,
+ "emblem": "",
+ "hero_unit": null,
+ "unique_unit": {
+  "km_idx": 3,
+  "vanilla_id": null,
+  "name": "Hearth Sworn",
+  "description": "Slow, armored infantry that heals the infantry around it",
+  "advanced_flags": {
+   "aura": {
+    "stat": "regen",
+    "value": 30,
+    "affects": "infantry",
+    "range": 6
+   }
+  },
+  "edits": {
+   "base": {
+    "hp": 90,
+    "attack": 11,
+    "speed": 0.85,
+    "train": 14
+   },
+   "elite": {
+    "hp": 110,
+    "attack": 14,
+    "speed": 0.85
+   }
+  },
+  "appearance": 41
+ },
+ "second_uu": null,
+ "donjon_uu": null,
+ "bonuses": [
+  {
+   "id": 35,
+   "multiplier": 1
+  },
+  {
+   "id": 58,
+   "multiplier": 1
+  }
+ ],
+ "custom_bonuses": [
+  {
+   "targets": [
+    {
+     "type": "line",
+     "id": 1,
+     "name": "Shieldbearer"
+    }
+   ],
+   "effects": [
+    {
+     "attr": "hp",
+     "op": "add",
+     "value": 10,
+     "steps": {
+      "101": 10,
+      "102": 20,
+      "103": 30
+     }
+    }
+   ],
+   "text": "Shieldbearers +10/+20/+30 HP in the Feudal/Castle/Imperial Age",
+   "when": {
+    "steps": true
+   },
+   "target": {
+    "type": "line",
+    "id": 1,
+    "name": "Shieldbearer"
+   },
+   "id": "hearth-shield"
+  },
+  {
+   "targets": [
+    {
+     "type": "group",
+     "id": "farms"
+    }
+   ],
+   "effects": [
+    {
+     "attr": "farm_food",
+     "op": "add",
+     "value": 60
+    }
+   ],
+   "text": "Farms +60 food once a Monastery stands",
+   "when": {
+    "building": 104,
+    "building_name": "Monastery"
+   },
+   "target": {
+    "type": "group",
+    "id": "farms"
+   },
+   "id": "hearth-farm"
+  }
+ ],
+ "team_bonuses": [
+  {
+   "id": 12,
+   "multiplier": 1
+  }
+ ],
+ "custom_team_bonuses": [],
+ "castle_ut": {
+  "mode": "custom",
+  "vanilla_km_idx": null,
+  "name": "Rallying Horns",
+  "description": "Castles give nearby infantry +15% attack speed",
+  "cost": {
+   "food": 350,
+   "wood": 0,
+   "stone": 0,
+   "gold": 350
+  },
+  "time": 45,
+  "effects": [],
+  "custom_bonuses": [
+   {
+    "targets": [
+     {
+      "type": "unit",
+      "id": 82,
+      "name": "Castle",
+      "kind": "building"
+     }
+    ],
+    "effects": [
+     {
+      "attr": "aura",
+      "op": "add",
+      "value": 15,
+      "stat": "attack_speed",
+      "affects": "infantry",
+      "range": 10
+     }
+    ],
+    "text": "",
+    "target": {
+     "type": "unit",
+     "id": 82,
+     "name": "Castle",
+     "kind": "building"
+    },
+    "id": "hearth-horns"
+   }
+  ]
+ },
+ "imperial_ut": {
+  "mode": "vanilla",
+  "vanilla_km_idx": 0,
+  "name": "",
+  "description": "",
+  "cost": {
+   "food": 0,
+   "wood": 0,
+   "stone": 0,
+   "gold": 0
+  },
+  "time": 0,
+  "effects": [
+   {
+    "id": 0,
+    "multiplier": 1,
+    "tier": "imperial"
+   }
+  ],
+  "custom_bonuses": []
+ },
+ "tree": {
+  "units": [4, 6, 7, 13, 17, 21, 24, 38, 39, 74, 75, 77, 83, 93, 125, 128, 279, 280, 283, 331, 358, 359, 422, 440, 441, 442, 448, 473, 492, 527, 529, 532, 539, 542, 545, 546, 548, 550, 567, 1103, 1104, 1105, 1258, 2626, 2627, 2628],
+  "buildings": [12, 45, 49, 50, 70, 72, 79, 82, 84, 87, 101, 103, 104, 109, 117, 155, 209, 234, 235, 276, 487, 562, 584, 598, 621, 792, 1734],
+  "techs": [8, 12, 13, 14, 15, 17, 22, 23, 34, 35, 39, 45, 46, 47, 48, 50, 51, 54, 55, 63, 65, 67, 68, 74, 75, 76, 77, 80, 81, 82, 93, 101, 102, 103, 140, 182, 194, 199, 200, 201, 202, 203, 211, 212, 213, 215, 219, 221, 230, 231, 233, 249, 252, 278, 279, 280, 315, 316, 319, 321, 322, 374, 375, 377, 379, 380, 408, 435, 437, 438, 439, 441, 602, 608, 906, 907, 908, 909]
+ },
+ "tree_version": 3,
+ "long_range_ship": null,
+ "long_range_ship_elite": true,
+ "starting_scout": null,
+ "monk_skin": null,
+ "monastery_skin_building": null,
+ "waypoint_flag": null,
+ "trade_cart_skin": null,
+ "king_skin": null,
+ "villager_skin": null,
+ "building_ages": null,
+ "unit_edits": {
+  "38": {
+   "hp": 80,
+   "age": 2
+  },
+  "49": {
+   "age": 2
+  }
+ },
+ "tech_edits": {},
+ "added_lines": [
+  {
+   "id": 1,
+   "building": 12,
+   "base": 93,
+   "role": null,
+   "appearance": null,
+   "description": "Shield infantry that holds the line",
+   "tiers": [
+    {
+     "age": 2,
+     "name": "Shieldbearer",
+     "edits": {
+      "hp": 55,
+      "attack": 5,
+      "melee": 1,
+      "pierce": 1,
+      "cost": {
+       "food": 45,
+       "wood": 0,
+       "stone": 0,
+       "gold": 20
+      }
+     }
+    },
+    {
+     "age": 3,
+     "name": "Veteran Shieldbearer",
+     "edits": {
+      "hp": 70,
+      "attack": 8,
+      "pierce": 2
+     },
+     "upgrade": {
+      "cost": {
+       "food": 250,
+       "wood": 0,
+       "stone": 0,
+       "gold": 120
+      },
+      "time": 40
+     }
+    },
+    {
+     "age": 4,
+     "name": "Elite Shieldbearer",
+     "edits": {
+      "hp": 90,
+      "attack": 11,
+      "pierce": 4
+     },
+     "upgrade": {
+      "cost": {
+       "food": 750,
+       "wood": 0,
+       "stone": 0,
+       "gold": 450
+      },
+      "time": 70
+     }
+    }
+   ]
+  }
+ ],
+ "building_upgrades": [],
+ "unit_overrides": [],
+ "button_moves": [],
+ "free_techs": []
+}

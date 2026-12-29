@@ -16,6 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from civ_fixtures import base_tree  # noqa: E402
+
 failures = 0
 
 
@@ -51,8 +53,7 @@ check("every audited card is retired", AUDIT_RETIRED <= RETIRED, sorted(AUDIT_RE
 check("nothing else is (replacements and earlier-age cards stay cards)",
       not RETIRED & STILL_CARDS and RETIRED <= AUDIT_RETIRED, sorted(RETIRED - AUDIT_RETIRED))
 
-units, buildings, techs = json.loads((ROOT / "my_civs" / "19_Cannoneers.json").read_text(encoding="utf-8"))["tree"] \
-    if (ROOT / "my_civs" / "19_Cannoneers.json").exists() else ([4, 24, 36, 330, 542, 1134, 1372, 331], [], [])
+units, buildings, techs = base_tree()
 for u in (36, 330, 542, 1134, 1372, 331, 473, 567, 569, 441, 532, 39, 474):   # extended / replaced
     if u not in units:
         units = units + [u]
@@ -110,7 +111,9 @@ for bid in sorted(AUDIT_RETIRED):
     where = home_of(bid, d)
     if where is None or any(b["id"] == bid for b in d["bonuses"]):
         lost[bid] = (where, [b["id"] for b in d["bonuses"]])
-check(f"all {len(AUDIT_RETIRED)} cards moved, none kept", not lost, lost)
+# These two become an extension whose upgrade is read from the game's own.
+NEED_DAT = {53, 286} if dat is None else set()          # Imperial Camel Rider, Houfnice
+check(f"all {len(AUDIT_RETIRED)} cards moved, none kept", not set(lost) - NEED_DAT, lost)
 
 print("\n=== the details ===")
 d = draft_with(309, 405, 3)

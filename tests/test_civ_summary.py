@@ -19,6 +19,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from civ_fixtures import km_civ  # noqa: E402
+
 import civ_summary as cs                                    # noqa: E402
 from civ_schema import FORMAT_KEY, to_draft                 # noqa: E402
 
@@ -90,7 +92,10 @@ tt = {b["building"]: b for b in s["tech_tree"]["buildings"]}
 barracks_missing = tt.get("Barracks", {}).get("missing", [])
 check("regional units aren't 'missing' (no Eagle Warrior, no Fire Lancer)",
       not ({"Eagle Scout", "Fire Lancer", "Champi Scout"} & set(barracks_missing)), f"{barracks_missing}")
-check("a standard tech the civ lacks is missing (Gambesons)", "Gambesons" in barracks_missing, f"{barracks_missing}")
+if cs._standard_nodes():
+    check("a standard tech the civ lacks is missing (Gambesons)", "Gambesons" in barracks_missing, f"{barracks_missing}")
+else:
+    print("  skip  no game found — what a standard civ has is read from its trees")
 regional = cs.summarize(dict(copy.deepcopy(CIV), tree={**STANDARD, "units": STANDARD["units"] + [1132, 1134]}),
                         UU_CATALOG, TECHTREE)
 stable = {b["building"]: b for b in regional["tech_tree"]["buildings"]}.get("Stable", {})
@@ -123,16 +128,10 @@ for label, body in (("Empire Forge file", copy.deepcopy(CIV)),
     check(f"{label}: 200 with summary, markdown and text",
           r.status_code == 200 and d["summary"]["name"] == "Testers" and d["markdown"] and d["text"],
           f"{r.status_code} {d.get('error')}")
-km_files = [f for f in sorted((ROOT / "my_civs").glob("*.json"))
-            if "format" not in json.loads(f.read_text(encoding="utf-8"))]
-if km_files:
-    km = json.loads(km_files[0].read_text(encoding="utf-8"))
-    r = c.post("/api/civ/summary", json={"civ": km})
-    d = r.get_json()
-    check(f"KM file ({km_files[0].name}): 200 with bonuses",
-          r.status_code == 200 and d["summary"]["civ_bonuses"], f"{r.status_code} {d.get('error')}")
-else:
-    print("  skip  no KM-format civ in my_civs/")
+r = c.post("/api/civ/summary", json={"civ": km_civ()})
+d = r.get_json()
+check("KrakenMeister file: 200 with bonuses",
+      r.status_code == 200 and d["summary"]["civ_bonuses"], f"{r.status_code} {d.get('error')}")
 print("\n=== edits and options reach the copies (/api/civ/render) ===")
 shared = dict(copy.deepcopy(CIV), share_description="Raiders of the test suite.")
 summ = c.post("/api/civ/summary", json={"civ": shared}).get_json()["summary"]

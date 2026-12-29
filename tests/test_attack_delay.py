@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from civ_fixtures import base_tree  # noqa: E402
 failures = 0
 
 
@@ -62,8 +63,7 @@ check("...which is the most the panel offers",
       abs(attack_delay_max(U[ARCHER], dat.graphics) - (gr.frame_count - 1) * gr.frame_duration) < 0.002)
 
 print("\n=== the build ===")
-civ_file = ROOT / "my_civs" / "19_Cannoneers.json"
-units, buildings, techs = json.loads(civ_file.read_text(encoding="utf-8"))["tree"]
+units, buildings, techs = base_tree()
 draft = {"alias": "Quickdraw", "tree_version": TREE_VERSION, "architecture": 2, "language": 0,
          "bonuses": [], "team_bonuses": [], "custom_bonuses": [],
          "unique_unit": {"km_idx": 11, "overrides": {"attack_delay_base": 0.2}},

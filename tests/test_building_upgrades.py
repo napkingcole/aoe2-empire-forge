@@ -20,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from civ_fixtures import base_tree  # noqa: E402
 from civ_schema import FORMAT_KEY, from_draft, norm_building_upgrades, to_draft   # noqa: E402
 
 failures = 0
@@ -57,9 +58,8 @@ check("Fort Walls: Castle, 200 food + 150 wood (City Walls' 350), 50 s; built af
 from dat_reader import find_game_dat, load_dat              # noqa: E402
 
 dat_path = find_game_dat()
-civ_file = ROOT / "my_civs" / "19_Cannoneers.json"
-if dat_path is None or not civ_file.exists():
-    print("  skip  no game DAT (or my_civs/19_Cannoneers.json) found")
+if dat_path is None:
+    print("  skip  no game DAT found")
     sys.exit(1 if failures else 0)
 from build_civ import _patch_per_civ_techtree               # noqa: E402
 from civ_overrides import apply_civ_with_overrides          # noqa: E402
@@ -67,7 +67,7 @@ from retired_cards import TREE_VERSION                       # noqa: E402
 from wizard_build import _draft_to_civ_def                   # noqa: E402
 
 SLOT, PALISADE, FORT_PALISADE, TC = 1, 72, 119, 109
-units, buildings, techs = json.loads(civ_file.read_text(encoding="utf-8"))["tree"]
+units, buildings, techs = base_tree()
 
 
 def build(blds, ups, unit_edits=None):

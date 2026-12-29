@@ -13,13 +13,13 @@ what the card built.  DAT-gated for the builds.
 import contextlib
 import copy
 import io
-import json
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from civ_fixtures import base_tree  # noqa: E402
 import civ_appender as ca                                   # noqa: E402
 from civ_schema import FORMAT_KEY                           # noqa: E402
 
@@ -36,8 +36,7 @@ def check(label, cond, extra=""):
 
 
 LONGSHIP, DEMO = {250, 533}, {1104, 527, 528}
-units, buildings, techs = json.loads(
-    (ROOT / "my_civs" / "14_Barracks Enjoyers.json").read_text(encoding="utf-8"))["tree"]
+units, buildings, techs = base_tree(*DEMO)
 BASE = {"format": FORMAT_KEY, "alias": "Ship", "architecture": 2, "language": 0,
         "tree": {"units": sorted(set(units) - LONGSHIP), "buildings": buildings, "techs": techs}}
 CARD = dict(BASE, bonuses=[{"id": 51, "multiplier": 1}])

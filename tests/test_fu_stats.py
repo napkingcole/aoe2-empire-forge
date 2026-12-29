@@ -14,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from civ_fixtures import base_tree  # noqa: E402
 failures = 0
 
 
@@ -128,8 +129,7 @@ import contextlib, copy, io, json                          # noqa: E402,E401
 from civ_appender import apply_civ                          # noqa: E402
 from civ_schema import FORMAT_KEY                           # noqa: E402
 
-units, buildings, techs = json.loads(
-    (ROOT / "my_civs" / "14_Barracks Enjoyers.json").read_text(encoding="utf-8"))["tree"]
+units, buildings, techs = base_tree()
 TREE = {"units": sorted(set(units) | {448, 546, 441, 38, 283, 569, 39, 474}),
         "buildings": sorted(set(buildings) | {101}),
         "techs": sorted(set(techs) | {435, 39, 81, 82, 80, 437, 436, 75, 254, 428, 209})}

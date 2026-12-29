@@ -15,6 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from civ_fixtures import base_tree  # noqa: E402
+
 failures = 0
 
 
@@ -69,8 +71,7 @@ from civ_schema import FORMAT_KEY, to_draft                  # noqa: E402
 from civ_overrides import apply_civ_with_overrides          # noqa: E402
 from retired_cards import TREE_VERSION                        # noqa: E402
 from wizard_build import _draft_to_civ_def                    # noqa: E402
-units_, buildings_, techs_ = json.loads((Path(__file__).resolve().parent.parent / "my_civs"
-                                         / "19_Cannoneers.json").read_text(encoding="utf-8"))["tree"]
+units_, buildings_, techs_ = base_tree()
 draft = to_draft({
     "format": FORMAT_KEY, "alias": "Sailors", "tree_version": TREE_VERSION, "architecture": 2, "language": 0,
     "bonuses": [], "team_bonuses": [], "custom_bonuses": [], "unique_unit": {"km_idx": 11},

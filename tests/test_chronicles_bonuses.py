@@ -48,6 +48,9 @@ check("every bonus _create_bonus_handler dispatches is in HANDLED_BONUS_IDS",
       sorted(dispatched_handler_ids() - HANDLED_BONUS_IDS))
 
 SLOT = 1
+if find_game_dat() is None:
+    print("  skip  no game DAT found")
+    sys.exit(0)
 dat = load_dat(find_game_dat())
 n_techs = len(dat.techs)
 with contextlib.redirect_stdout(io.StringIO()):
