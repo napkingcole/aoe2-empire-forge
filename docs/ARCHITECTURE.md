@@ -30,7 +30,7 @@ Three functions turn civs into a zip:
 | Route | Used by |
 |---|---|
 | `app._run_build_job` | The **Build Mod** page: one or more saved civs. The one players use most. |
-| `wizard_build.build_wizard_mod` | The build button at the end of the wizard: one civ |
+| `wizard_build.build_wizard_mod` | One civ from a wizard draft. No page calls it now (the wizard saves the civ, and Build Mod builds it); `/builder/build` and the tests do |
 | `build_all.build_mod` | The command line and the QA scripts |
 
 **They share the DAT work, but each writes its own strings.** `apply_civ_with_overrides` is common to all three, so a gameplay change made there reaches every route. Text shown in the game (civ description, unique tech names, tooltips) is written by each route separately: put the logic in a shared helper in `build_all.py` and call it from all three. `tests/test_ut_description_routes.py` builds through every route. Merging them is planned in [PLAN-refactor-build-pipeline.md](PLAN-refactor-build-pipeline.md).
@@ -61,6 +61,7 @@ Three functions turn civs into a zip:
 | `km_custom_uu.py` | KrakenMeister's invented unique units |
 | `build_civ.py` | Civ slots, emblems, and the in-game (F2) tech tree JSON. Also a one-civ command line |
 | `build_all.py`, `wizard_build.py` | Build routes, zip packaging, shared string helpers |
+| `build_report.py` | The build report in each zip and on the results page, and the `saved_with` stamp in saved civs. Everything in it goes through `scrub`, which removes folders |
 
 **Data**
 

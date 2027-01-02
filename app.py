@@ -57,6 +57,7 @@ from civ_appender import (assign_all_languages, button_layout_preview,
 from dat_reader import (find_game_dat, find_civtechtrees, load_civ_era_exclusions, load_dat,
                          remember_dat_path)
 from update_check import check_for_update
+import build_report
 from version import __version__
 
 app = Flask(__name__)
@@ -867,6 +868,7 @@ def build_progress():
         "total": len(job["lines"]),
         "done": job["done"],
         "error": job.get("error"),
+        "report": job.get("report"),        # a failed build's; the results page reads its own
     }
 
     if job["done"] and not job.get("error"):
@@ -882,6 +884,7 @@ def build_progress():
 
 
 def _run_build_job(job_id, sd, dat_path, civs_meta, ordered, replace_map, mod_name):
+    report_civs: list[dict] = []        # build_report.civ_entry, one per civ
     try:
         _progress_push(job_id, "Loading game data…")
         dat = load_dat(dat_path)
@@ -945,6 +948,8 @@ def _run_build_job(job_id, sd, dat_path, civs_meta, ordered, replace_map, mod_na
             if not civ_path.exists():
                 build_results.append({"name": meta["name"], "replace": replace,
                                       "error": f"Uploaded file missing: {fn}"})
+                report_civs.append(build_report.civ_entry(
+                    meta["name"], replace, file=fn, error="uploaded file missing"))
                 _progress_push(job_id, f"[{done_count}/{total}] {meta['name']}: "
                                        f"ERROR — uploaded file missing")
                 continue
@@ -954,6 +959,8 @@ def _run_build_job(job_id, sd, dat_path, civs_meta, ordered, replace_map, mod_na
             if slot is None:
                 build_results.append({"name": meta["name"], "replace": replace,
                                       "error": f"Vanilla civ '{replace}' not found in DAT"})
+                report_civs.append(build_report.civ_entry(
+                    meta["name"], replace, file=fn, error="that civ isn't in the game data"))
                 _progress_push(job_id, f"[{done_count}/{total}] {meta['name']}: "
                                        f"ERROR — '{replace}' not found in DAT")
                 continue
@@ -971,6 +978,9 @@ def _run_build_job(job_id, sd, dat_path, civs_meta, ordered, replace_map, mod_na
             result["replace"] = replace
             result["log"]     = log_buf.getvalue()
             build_results.append(result)
+            report_civs.append(build_report.civ_entry(
+                result["alias"], replace, result, log=result["log"], file=fn,
+                saved=civ_def.get("saved_with")))
 
             alias = result["alias"]
             # Slot-keyed via the live roster: a civ a DLC added gets its own
@@ -1293,11 +1303,14 @@ def _run_build_job(job_id, sd, dat_path, civs_meta, ordered, replace_map, mod_na
         # validates this file's entry count against the DAT civ count and
         # silently drops modded-strings civ-picker overrides without it.
         # unitlines.json too (dat_json_files: one function for all three routes).
-        dat_jsons = dat_json_files(dat_path_obj, civs_overrides, per_civ_tt)
+        log_buf = _LiveLogWriter(job_id)
+        with contextlib.redirect_stdout(log_buf):
+            dat_jsons = dat_json_files(dat_path_obj, civs_overrides, per_civ_tt)
 
         # Batch language/voice assignment using KM's 3-phase algorithm.
-        lang_assignments = [(r["civ_index"], r["lang_val"]) for r in build_results]
-        log_buf = _LiveLogWriter(job_id)
+        # A civ that couldn't be built has only its error.
+        lang_assignments = [(r["civ_index"], r["lang_val"]) for r in build_results
+                            if not r.get("error")]
         with contextlib.redirect_stdout(log_buf):
             assign_all_languages(dat, lang_assignments)
 
@@ -1318,10 +1331,13 @@ def _run_build_job(job_id, sd, dat_path, civs_meta, ordered, replace_map, mod_na
                                               dat_path=dat_path,
                                               icon_ids={ov.get("icon_id") for ov in civs_overrides.values()})
 
+        report = build_report.make_report(mod_name, dat_path, report_civs, log=log_buf.getvalue())
         out_path = sd / f"{prefix}.zip"
         with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as outer:
             outer.writestr(f"{prefix}-data.zip", data_zip)
             outer.writestr(f"{prefix}-ui.zip",   ui_zip)
+            outer.writestr(f"{prefix}-build-report.txt", report)
+        (sd / "report.txt").write_text(report, encoding="utf-8")
 
         # Store results in a file — logs make them too large for a cookie session.
         results_path = sd / "results.json"
@@ -1334,8 +1350,17 @@ def _run_build_job(job_id, sd, dat_path, civs_meta, ordered, replace_map, mod_na
     except Exception as e:
         import traceback
         traceback.print_exc()  # still goes to the real console for debugging
+        with _BUILD_JOBS_LOCK:
+            last_lines = list((_BUILD_JOBS.get(job_id) or {}).get("lines") or [])[-15:]
+        # The civs it never reached, or stopped on, belong in the report too.
+        reported = {c["file"] for c in report_civs}
+        report_civs += [build_report.civ_entry(civs_meta[fn]["name"], replace_map[fn], file=fn)
+                        for fn in ordered
+                        if fn in civs_meta and replace_map.get(fn) and fn not in reported]
         _progress_push(job_id, f"ERROR: {e}")
-        _progress_finish(job_id, error=str(e))
+        _progress_finish(job_id, error=str(e) or type(e).__name__,
+                         report=build_report.make_report(mod_name, dat_path, report_civs,
+                                                         exc=e, last_lines=last_lines))
 
 
 @app.route("/results")
@@ -1344,10 +1369,13 @@ def results():
     build_results = []
     if results_path and Path(results_path).exists():
         build_results = json.loads(Path(results_path).read_text(encoding="utf-8"))
+    report_path   = Path(results_path).with_name("report.txt") if results_path else None
+    report        = (report_path.read_text(encoding="utf-8")
+                     if report_path and report_path.exists() else "")
     has_download  = bool(session.get("out_file") and
                          Path(session["out_file"]).exists())
     out_name      = session.get("out_name", "mod.zip")
-    return render_template("results.html", results=build_results,
+    return render_template("results.html", results=build_results, report=report,
                            has_download=has_download, out_name=out_name,
                            mod_name=session.get("mod_name") or out_name.removesuffix(".zip"),
                            bonus_name=bonus_name, skip_reason=skip_reason)
@@ -4653,6 +4681,8 @@ def builder_export():
         schema = from_draft(draft)
     except Exception as e:
         return jsonify({"error": f"Export failed: {e}"}), 500
+    # The versions this civ was saved with, for debugging a player's file.
+    schema["saved_with"] = build_report.saved_with(_resolve_dat_path(draft.get("dat_path")))
 
     alias    = draft.get("alias", "custom_civ")
     filename = re.sub(r"[^A-Za-z0-9_-]", "_", alias).lower() or "custom_civ"

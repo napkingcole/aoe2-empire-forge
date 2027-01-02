@@ -22,6 +22,7 @@
     <a href="{{ url_for('configure') }}" class="btn btn-sm btn-outline-danger">← Back to Configure</a>
   </div>
 </div>
+<div id="build-error-report" class="d-none">{% include "_build_report.html" %}</div>
 {% endblock %}
 
 {% block scripts %}
@@ -44,6 +45,10 @@
         if (data.error) {
           errText.textContent = data.error;
           errBox.classList.remove("d-none");
+          if (data.report) {
+            document.getElementById("build-report").textContent = data.report;
+            document.getElementById("build-error-report").classList.remove("d-none");
+          }
           return;
         }
         if (data.done) {

@@ -184,6 +184,7 @@ TESTS: list[tuple[str, str, str]] = [
     ("Krepost, Donjon, Harbor and the other buildings in the tree (2.8.0)", "test_tree_buildings.py", "build"),
     ("Hero range, reload, accuracy, sight (#177)", "test_hero_stats.py", "build"),
     ("showcase civs: whole civs, one mod", "test_showcase_civs.py", "build"),
+    ("build report", "test_build_report.py", "build"),
     ("blank-civ seed (python)",         "test_full_seed.py",            "build"),
     ("Longship in the tree",            "test_longship_tree.py",        "build"),
     ("AI unique unit lines",            "test_unit_lines.py",           "build"),

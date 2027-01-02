@@ -1,0 +1,29 @@
+{# The build report (build_report.py) to copy: results.html and building.html. #}
+<div class="card mt-3" id="build-report-card">
+  <div class="card-body small">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-copy-report">
+        <i class="fa-solid fa-copy me-1" aria-hidden="true"></i>Copy report
+      </button>
+      <span id="copy-report-status" role="status">Asking for help? Paste this along with your saved civ file.</span>
+    </div>
+    <details class="mt-2">
+      <summary class="text-secondary fw-semibold" style="cursor:pointer;">See the report</summary>
+      <pre class="build-log mt-2 mb-0" id="build-report">{{ report or "" }}</pre>
+    </details>
+  </div>
+</div>
+<script>
+  document.getElementById("btn-copy-report").addEventListener("click", async () => {
+    const pre = document.getElementById("build-report");
+    const status = document.getElementById("copy-report-status");
+    try {
+      await navigator.clipboard.writeText(pre.textContent);
+      status.textContent = "Report copied. Paste it into Discord or a GitHub issue.";
+    } catch {
+      pre.closest("details").open = true;
+      getSelection().selectAllChildren(pre);
+      status.textContent = "Your browser blocked the copy. The report is selected below: press Ctrl+C (Cmd+C on a Mac).";
+    }
+  });
+</script>
