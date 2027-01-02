@@ -51,6 +51,11 @@ for text, want in [
     ("Shieldbearers +10/+20/+30 HP; HP 70/90/110", "Shieldbearers +10/+20/+30 HP; HP 70/90/110"),
     ("Mill/Lumber Camp and https://empireforge.app/extend/", "Mill/Lumber Camp and https://empireforge.app/extend/"),
     ("WARNING: Range/LOS: 5/7", "WARNING: Range/LOS: 5/7"),
+    ("about ~40% more HP/LOS", "about ~40% more HP/LOS"),
+    # ...and quickly: these hung the build for good (2026-12-31)
+    ("WARNING: Tech tree effect has 195 commands (soft limit 185, engine limit ~189). The game may crash at startup",
+     "WARNING: Tech tree effect has 195 commands (soft limit 185, engine limit ~189). The game may crash at startup"),
+    ("C:/" + "a long name with no folder after it " * 20, "…/" + "a long name with no folder after it " * 20),
 ]:
     check(repr(text), br.scrub(text) == want, repr(br.scrub(text)))
 

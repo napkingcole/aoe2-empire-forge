@@ -28,9 +28,12 @@ _LOG_PROBLEM = re.compile(r"^\s*(?:Hero unit: )?(?:WARNING|ERROR)\b[\s:—-]*(.+
 
 _HOME = re.compile(r"(?:(?<![A-Za-z])[A-Za-z]:)?[\\/]+(?:Users|home|Documents and Settings)"
                    r"[\\/]+[^\\/\n\"'<>|*?:]+(?=[\\/])", re.I)
-_FOLDERS = re.compile(r"(?:~|(?<![A-Za-z])[A-Za-z]:(?=[\\/])|(?<![\w:\\])\\\\(?=\w)"
+# Each folder must end in a slash: with the slash optional, a "~" in plain text
+# ("~40% more HP ...") backtracked for hours.
+_FOLDERS = re.compile(r"(?:~(?=[\\/])|(?<![A-Za-z])[A-Za-z]:(?=[\\/])"
+                      r"|(?<![\w:\\])\\\\(?=\w[^\\/\n\"<>|*?:]*[\\/])"
                       r"|(?<![\w/])/(?=(?:Volumes|private|tmp|var|mnt|media|opt|run|Applications)/))"
-                      r"(?:[\\/]*[^\\/\n\"<>|*?:]+)*[\\/]+")
+                      r"[\\/]*(?:[^\\/\n\"<>|*?:]+[\\/]+)*")
 
 
 def scrub(text: object) -> str:
